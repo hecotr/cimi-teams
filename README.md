@@ -9,7 +9,7 @@ Cimi Teams 是面向企业的多人、多 Agent 协作能力。团队成员围�
 | 分类 | 文档 |
 | --- | --- |
 | 产品 | [产品蓝图及规划](docs/product/blueprint.md) · [可视化讲解](docs/product/blueprint-guide.html) |
-| 技术架构 | [总体架构设计](docs/architecture/design.md) · [可视化讲解](docs/architecture/design-guide.html) |
+| 技术架构 | [总体架构设计](docs/architecture/design.md) · [跨语言分层与契约](docs/architecture/backend-implementation.md) · [Java 后端技术架构](docs/architecture/java/backend-java-imple.md) · [Java 应用功能清单](docs/architecture/java/backend-java-features.md) · [Agent 接入：opencode + ACP](docs/architecture/java/agent-access-opencode-acp.md) · [Java 分期排期](docs/architecture/java/java-delivery-plan.md) · [可视化讲解](docs/architecture/design-guide.html) |
 | 调研 | [建设必要性](docs/research/construction-rationale.html) · [核心能力对比](docs/research/capability-comparison.html) |
 
 Markdown 可以在 GitHub 上直接阅读。HTML 可以下载后用浏览器打开。
