@@ -2,6 +2,8 @@
 
 Cimi Teams 是面向企业的多人、多 Agent 协作能力。团队成员围绕同一任务分工、沟通、共享上下文与产物，并跟踪进度和验收交付。Cimi Teams 管理团队、任务和协作过程，Cimi Harness 提供 Agent 执行能力。
 
+首期由 Cimi Pack 委托项目内已启用且已授权的团队。Teams 跟踪每版产物和协作验收，Pack 记录最终业务验收。独立发布、分享及 Team as Agent 安排在后续开放阶段。
+
 ## 文档入口
 
 | 分类 | 文档 |
@@ -11,6 +13,8 @@ Cimi Teams 是面向企业的多人、多 Agent 协作能力。团队成员围�
 | 调研 | [建设必要性](docs/research/construction-rationale.html) · [核心能力对比](docs/research/capability-comparison.html) |
 
 Markdown 可以在 GitHub 上直接阅读。HTML 可以下载后用浏览器打开。
+
+首个试点覆盖开发提交、独立测试、需求变更和业务驳回。[产品试点与对照口径](docs/product/blueprint.md#pilot-comparison)列出三条对照路线和四项指标，[架构验收用例](docs/architecture/design.md#s21)列出版本、待办及返工的预期行为。
 
 ## 协作开发
 

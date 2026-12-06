@@ -1,9 +1,9 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cimi Teams | 产品蓝图讲解版</title><style>
 :root{--ink:#182b36;--sub:#596a73;--line:#dce5e4;--paper:#f5f7f6;--white:#fff;--teal:#0c766e;--deep:#123b3c;--mint:#e3f3ee;--orange:#a65b22;--side:#122b31;--shadow:0 12px 36px #15353b09}*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:24px}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.75 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif}button,input{font:inherit}button{cursor:pointer}a{color:var(--teal);text-decoration:none}a:hover{text-decoration:underline}aside{position:fixed;inset:0 auto 0 0;width:236px;background:var(--side);color:#d6e6e3;padding:28px 20px;display:flex;flex-direction:column;overflow:auto;z-index:5}.brand{font-size:24px;font-weight:780;letter-spacing:-.8px;color:white}.brand span{color:#70d0b6}.side-kicker{font-size:11px;letter-spacing:2px;color:#a8c5c2;margin:4px 0 28px}.nav a{display:flex;gap:13px;align-items:center;color:#b9cfcd;font-size:13px;padding:10px 9px;border-radius:6px;text-decoration:none;margin:1px 0}.nav a:hover,.nav a.active{background:#24464a;color:#fff}.nav a span{font-size:11px;color:#8caaa7;font-variant-numeric:tabular-nums}.side-bottom{margin-top:auto;padding-top:35px;color:#9bb6b2;font-size:12px}.side-bottom button{margin-top:12px;border:1px solid #52716f;background:transparent;color:white;border-radius:6px;padding:7px 10px;width:100%}main{margin-left:236px;padding:0 46px 64px;max-width:1580px}.top{display:flex;justify-content:space-between;align-items:center;padding:21px 0;font-size:12px;letter-spacing:.5px;color:var(--sub)}.hero{position:relative;overflow:hidden;background:#143d3f;color:#f4fbf7;border-radius:18px;padding:40px 42px 30px;box-shadow:var(--shadow);background-image:radial-gradient(ellipse at 100% 0%,#29776a80,transparent 65%)}.eyebrow{font-weight:750;letter-spacing:2px;font-size:11px;text-transform:uppercase;color:var(--teal);margin-bottom:7px}.hero .eyebrow{color:#9de1cc}.hero h1{margin:10px 0 16px;font-size:clamp(34px,4vw,55px);line-height:1.18;letter-spacing:-1.8px}.hero h1 span{color:#a4e3cc}.hero p{max-width:800px;color:#d4e9e4;font-size:17px;margin:10px 0 28px}.hero-foot{border-top:1px solid #ffffff24;display:grid;grid-template-columns:repeat(4,1fr);padding-top:20px;gap:15px}.hero-foot b{display:block;font-size:30px;font-weight:650;line-height:1.2;font-variant-numeric:tabular-nums}.hero-foot small{color:#b9d4ce;font-size:12px}.section{margin-top:51px}.sec-head{display:flex;gap:20px;align-items:flex-start;margin-bottom:19px}.num{font-size:12px;color:var(--teal);border-top:2px solid var(--teal);padding-top:6px;min-width:35px;font-weight:700}.sec-head h2{font-size:27px;margin:0;line-height:1.35;letter-spacing:-.5px}.sec-head p{margin:6px 0 0;color:var(--sub);font-size:14px}.panel{background:white;border:1px solid var(--line);border-radius:13px;padding:24px;box-shadow:var(--shadow)}.grid2,.grid3,.grid4{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}.grid3{grid-template-columns:repeat(3,minmax(0,1fr))}.grid4{grid-template-columns:repeat(4,minmax(0,1fr))}.tile{border:1px solid var(--line);background:#fff;border-radius:10px;padding:18px}.tile h3{font-size:17px;margin:0 0 6px}.tile p{margin:0;color:var(--sub);font-size:13px}.tile .mini{display:block;color:var(--teal);font-size:11px;letter-spacing:1px;margin-bottom:7px;font-weight:700}.arrow{text-align:center;color:#65837e;font-size:19px;line-height:1.4;margin:5px}.layer{border-radius:11px;background:#f0f6f4;border:1px solid #d3e5e0;padding:16px;text-align:center}.layer.primary{background:var(--deep);border-color:var(--deep);color:#fff}.layer.primary .desc{color:#bbdbd2}.layer b{font-size:20px}.desc{display:block;color:var(--sub);font-size:12px}.chips{display:flex;flex-wrap:wrap;justify-content:center;gap:7px;margin-top:12px}.chips span{background:#ffffff15;border:1px solid #ffffff35;border-radius:5px;font-size:12px;padding:4px 9px}.note{border-left:3px solid var(--teal);padding:10px 14px;background:#e9f4ef;margin-top:16px;border-radius:0 7px 7px 0;font-size:13px;color:#31584f}.note.warn{border-color:#b77437;background:#fcf2e7;color:#704b29}.split{display:grid;grid-template-columns:1fr 1fr;gap:14px}.flow{display:flex;align-items:stretch;gap:6px;flex-wrap:wrap}.step{flex:1;min-width:100px;background:#f5f8f7;border:1px solid var(--line);border-radius:7px;padding:12px;text-align:center;font-size:13px}.step b{display:block;color:var(--deep);font-size:14px}.flow .arr{align-self:center;color:#77948d}.tasks{display:grid;grid-template-columns:1fr 1fr;gap:12px}.task{border:1px solid #d5e4df;border-radius:9px;padding:16px;background:#f9fbfa}.task b{display:block}.task .members{font-size:12px;color:var(--sub);margin-top:9px}.mode-tabs,.filters{display:flex;gap:7px;flex-wrap:wrap;margin:0 0 15px}.mode-tabs button,.filters button,.demo-ctrl button{border:1px solid var(--line);background:white;border-radius:6px;padding:7px 13px;color:var(--sub);font-size:13px}.mode-tabs button[aria-pressed=true],.filters button[aria-pressed=true],.demo-ctrl button.primary-btn{background:var(--teal);color:#fff;border-color:var(--teal)}button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #eab46e;outline-offset:3px}.demo{display:grid;grid-template-columns:1fr 1fr;gap:15px}.chat{border:1px solid var(--line);background:#f7f9f8;padding:17px;border-radius:10px;min-height:220px}.chat-line{margin:0 0 12px;display:flex;align-items:flex-start;gap:9px}.avatar{width:30px;height:30px;flex:none;background:#d9e8e3;color:#245b50;border-radius:7px;display:grid;place-items:center;font-size:11px;font-weight:bold}.bubble{background:white;border:1px solid var(--line);padding:8px 11px;border-radius:7px;font-size:13px}.bubble small{display:block;color:var(--sub);font-size:11px}.status-title{font-weight:700;margin-bottom:12px}.status-line{display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line);gap:8px;font-size:13px}.status{background:#edf0f1;color:#53666a;font-size:11px;padding:3px 8px;border-radius:5px;white-space:nowrap}.status.on{background:#dff3e8;color:#166849}.status.wait{background:#fcf0de;color:#875415}.demo-ctrl{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:15px 0}.demo-ctrl button:disabled{opacity:.4;cursor:default}.scene-explain{background:#e8f3ef;border-radius:8px;padding:13px;color:#325b51;font-size:13px;margin-top:13px}.stage-row{display:grid;grid-template-columns:repeat(5,1fr);gap:7px;margin:12px 0}.stage-row div{padding:13px 9px;border:1px solid var(--line);border-radius:7px;background:#f8faf9;font-size:12px}.stage-row b{display:block;color:var(--teal);font-size:18px}.stage-row .current{border:2px solid var(--teal);background:#e1f2eb}.cap-tools{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:12px}.cap-tools input{border:1px solid var(--line);border-radius:7px;padding:8px 12px;background:white;min-width:200px}.cap-tools .filters{margin:0}details.cap,details.case{background:white;border:1px solid var(--line);border-radius:10px;margin:9px 0;overflow:hidden;box-shadow:0 3px 12px #15353b04}summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:13px;padding:15px 18px}summary::-webkit-details-marker{display:none}summary:hover{background:#f6faf8}.cap-id{font-size:12px;color:var(--teal);font-weight:700;min-width:34px}.cap-main{flex:1;min-width:0}.cap-main b{display:block;font-size:16px}.cap-main span{display:block;color:var(--sub);font-size:13px}.cap-prio{color:var(--sub);white-space:nowrap;font-size:11px}.plus{font-size:20px;font-weight:400;color:#7c928b;margin-left:auto}details[open] .plus{transform:rotate(45deg)}.cap-body{padding:4px 23px 20px;border-top:1px solid var(--line);font-size:14px}.cap-body p{margin:13px 0}.cap-body ul{padding-left:23px}.cap-body li{margin:6px 0}.cap-body strong{color:var(--deep)}.tablewrap{overflow:auto;border:1px solid var(--line);border-radius:9px;background:white}table{border-collapse:collapse;width:100%;font-size:13px;line-height:1.65}th,td{text-align:left;padding:11px 12px;border-bottom:1px solid var(--line);vertical-align:top}th{background:#eef4f1;color:#36544f;font-size:12px;font-weight:700}tr:last-child td{border-bottom:0}td:first-child{color:#4f6c64}.cap-body table{margin:12px 0}.mono{font-variant-numeric:tabular-nums;font-family:ui-monospace,monospace}.p{display:inline-block;padding:2px 8px;font-size:11px;border-radius:4px;background:#edf1f0;color:#526a63}.p.P0{background:#dff2e9;color:#20694f}.p.P1{background:#e8f0f6;color:#3f6380}.p.P2{background:#f1eeeb;color:#77685b}.road-stats b{display:block;font-size:27px;color:var(--deep);line-height:1.3}.road-stats span{color:var(--sub);font-size:12px}.batch{display:grid;grid-template-columns:110px 1fr;gap:10px;align-items:start;padding:13px 0;border-top:1px solid var(--line)}.batch b{color:var(--teal)}.batch p{margin:0;font-size:13px}.foot{margin-top:45px;border-top:1px solid var(--line);padding-top:20px;color:var(--sub);font-size:12px}.foot strong{color:var(--ink)}[hidden]{display:none!important}@media(max-width:1050px){aside{width:198px;padding:23px 13px}main{margin-left:198px;padding:0 25px 45px}.grid4{grid-template-columns:repeat(2,1fr)}}@media(max-width:760px){aside{position:relative;width:auto;padding:15px 18px}.brand{font-size:20px}.side-kicker{margin:0 0 8px}.nav{display:flex;overflow:auto;gap:5px;white-space:nowrap}.nav a{padding:6px;font-size:12px}.nav a span{display:none}.side-bottom{display:none}main{margin:0;padding:0 15px 30px}.hero{padding:25px 20px}.hero-foot{grid-template-columns:repeat(2,1fr)}.grid3,.grid2,.split,.demo{grid-template-columns:1fr}.panel{padding:16px}.stage-row{grid-template-columns:repeat(3,1fr)}.cap-tools input{width:100%}.tasks{grid-template-columns:1fr}.cap-body{padding:5px 14px 15px;overflow:auto}.cap-main b{font-size:14px}.cap-main span{font-size:12px}.cap-prio{display:none}summary{padding:12px;gap:8px}.sec-head h2{font-size:23px}.section{margin-top:34px}.top{font-size:11px}}@media print{aside,.top,.filters,.mode-tabs,.demo-ctrl,.cap-tools,.side-bottom{display:none}main{margin:0;padding:0;max-width:none}.hero{background:#fff!important;color:#172b35;box-shadow:none;border:1px solid #ccc}.hero h1 span,.hero p,.hero .eyebrow,.hero-foot small{color:#172b35}.panel,.tile,details{box-shadow:none}.section{break-before:auto}.cap,.case{break-inside:avoid}body{background:white;font-size:12px}.tablewrap{overflow:visible}}
-</style></head><body><aside><div class="brand">Cimi <span>Teams</span></div><div class="side-kicker">PRODUCT BLUEPRINT</div><nav class="nav"><a href="#overview"><span>01</span>产品定位</a><a href="#model"><span>02</span>核心对象</a><a href="#experience"><span>03</span>产品形态</a><a href="#play"><span>04</span>协作演示</a><a href="#capabilities"><span>05</span>能力详解</a><a href="#cases"><span>06</span>业务场景</a><a href="#roadmap"><span>07</span>版本规划</a><a href="#acceptance"><span>08</span>验收与边界</a></nav><div class="side-bottom">2026.12.01 · 产品讨论稿<br>独立公共协作能力层<br><button id="print">打印 / 保存 PDF</button></div></aside><main><div class="top"><span>PRODUCT STRATEGY &amp; ROADMAP</span><span>内部产品讨论 · 非技术选型</span></div><header class="hero"><div class="eyebrow">Cimi ecosystem / collaboration layer</div><h1>让人和 Agent<br><span>真正成为一个团队。</span></h1><p>以任务为驱动，支持多人、多 Agent 动态协作。对内是可复用的团队组织，对外是可发布、可授权、可调用的独立能力。</p><div class="hero-foot"><div><b>18</b><small>核心能力模块</small></div><div><b>42</b><small>建议需求拆解</small></div><div><b>6</b><small>典型业务场景</small></div><div><b>15</b><small>端到端验收用例</small></div></div></header>
-<section class="section" id="overview"><div class="sec-head"><span class="num">01</span><div><h2>我们到底要做什么？</h2><p>不是把 Agent 拉进一个群，也不是再造一个单 Agent Runtime。</p></div></div><div class="grid3"><div class="tile"><span class="mini">单 Agent 执行</span><h3>Cimi Harness</h3><p>一个 Agent 如何理解、调用工具、运行和完成工作。</p></div><div class="tile" style="border-color:#5caa94;background:#f0f8f3"><span class="mini">多人 × 多 Agent 协作</span><h3>Cimi Teams</h3><p>多个成员如何分工、共享成果、等待彼此、推进和验收任务。</p></div><div class="tile"><span class="mini">业务价值</span><h3>Cimi One / Ship</h3><p>让用户在真实的个人和团队工作场景中使用这些能力。</p></div></div><div class="panel" style="margin-top:14px"><div class="grid3"><div class="layer"><b>Cimi One</b><span class="desc">个人智能入口</span></div><div class="layer"><b>Cimi Ship</b><span class="desc">团队任务协作入口</span></div><div class="layer"><b>业务系统 / Agent</b><span class="desc">API 与事件集成</span></div></div><div class="arrow">↕</div><div class="layer primary"><b>Cimi Teams</b><span class="desc">统一协作能力层</span><div class="chips"><span>团队组织</span><span>协作编排</span><span>动态任务</span><span>共享 Workspace</span><span>事件与 Hooks</span><span>产物</span><span>权限</span><span>观测</span></div></div><div class="arrow">↕</div><div class="layer"><b>Cimi Harness</b><span class="desc">Agent Session · Runtime · Sandbox · Tools · SubAgent</span></div><div class="arrow">↕</div><div class="grid3"><div class="layer">Agent Hub</div><div class="layer">Skills / Tools Hub</div><div class="layer">知识 / 记忆 / 文件</div></div><div class="note warn"><b>双路线：</b>当前 Matrix AgentTeams 保持并行建设；新 Teams 不将 Matrix / IM 协议作为必要依赖。验证成熟后再逐步迁移，未决定退役日期和历史迁移方式。</div></div></section>
+</style></head><body><aside><div class="brand">Cimi <span>Teams</span></div><div class="side-kicker">PRODUCT BLUEPRINT</div><nav class="nav"><a href="#overview"><span>01</span>产品定位</a><a href="#model"><span>02</span>核心对象</a><a href="#experience"><span>03</span>产品形态</a><a href="#play"><span>04</span>协作演示</a><a href="#capabilities"><span>05</span>能力详解</a><a href="#cases"><span>06</span>业务场景</a><a href="#roadmap"><span>07</span>版本规划</a><a href="#acceptance"><span>08</span>验收与边界</a></nav><div class="side-bottom">2026.12.06 · 产品设计<br>独立公共协作能力层<br><button id="print">打印 / 保存 PDF</button></div></aside><main><div class="top"><span>PRODUCT STRATEGY &amp; ROADMAP</span><span>内部产品讨论 · 非技术选型</span></div><header class="hero"><div class="eyebrow">Cimi ecosystem / collaboration layer</div><h1>让人和 Agent<br><span>真正成为一个团队。</span></h1><p>首期由 Pack 委托项目内已授权的团队。人与 Agent 围绕共享任务提交和验证产物，业务负责人在 Pack 验收最终交付。</p><div class="hero-foot"><div><b>18</b><small>核心能力模块</small></div><div><b>42</b><small>建议需求拆解</small></div><div><b>6</b><small>典型业务场景</small></div><div><b>20</b><small>端到端验收用例</small></div></div></header>
+<section class="section" id="overview"><div class="sec-head"><span class="num">01</span><div><h2>我们到底要做什么？</h2><p>不是把 Agent 拉进一个群，也不是再造一个单 Agent Runtime。</p></div></div><div class="grid3"><div class="tile"><span class="mini">单 Agent 执行</span><h3>Cimi Harness</h3><p>一个 Agent 如何理解、调用工具、运行和完成工作。</p></div><div class="tile" style="border-color:#5caa94;background:#f0f8f3"><span class="mini">多人 × 多 Agent 协作</span><h3>Cimi Teams</h3><p>多个成员如何分工、共享成果、等待彼此、推进和验收任务。</p></div><div class="tile"><span class="mini">业务价值</span><h3>Cimi Pack</h3><p>管理项目和业务目标，委托团队并验收最终交付。</p></div></div><div class="panel" style="margin-top:14px"><div class="grid3"><div class="layer"><b>Cimi One</b><span class="desc">后续个人入口</span></div><div class="layer"><b>Cimi Pack</b><span class="desc">首期业务入口</span></div><div class="layer"><b>业务系统 / Agent</b><span class="desc">后续开放集成</span></div></div><div class="arrow">↕</div><div class="layer primary"><b>Cimi Teams</b><span class="desc">统一协作能力层</span><div class="chips"><span>团队组织</span><span>协作编排</span><span>动态任务</span><span>共享 Workspace</span><span>事件与 Hooks</span><span>产物</span><span>权限</span><span>观测</span></div></div><div class="arrow">↕</div><div class="layer"><b>Cimi Harness</b><span class="desc">Agent Session · Runtime · Sandbox · Tools · SubAgent</span></div><div class="arrow">↕</div><div class="grid3"><div class="layer">Agent Hub</div><div class="layer">Skills / Tools Hub</div><div class="layer">知识 / 记忆 / 文件</div></div><div class="note warn"><b>双路线：</b>当前 Matrix AgentTeams 保持并行建设；新 Teams 不将 Matrix / IM 协议作为必要依赖。验证成熟后再逐步迁移，未决定退役日期和历史迁移方式。</div></div></section>
 <section class="section" id="model"><div class="sec-head"><span class="num">02</span><div><h2>Team 是组织，Task 是工作</h2><p>用同一个团队做不同事情，而不是每次启动都重新建队。</p></div></div><div class="panel"><div class="layer"><b>Team Template</b><span class="desc">可以复制的角色、协作规则、阶段、Hooks 与资源配置</span></div><div class="arrow">↓ 创建 / 复用</div><div class="layer primary"><b>研发 Team · v1</b><span class="desc">真人负责人 · 产品 Agent · 开发 Agent · 测试 Agent</span></div><div class="arrow">↓ 并行承接任务 ↓</div><div class="tasks"><div class="task"><b>Task A · 开发订单功能</b><span class="desc">Team Session A / 独立运行现场</span><div class="members">成员 Session A · 子任务 A · 文件 A · 决策 A</div><div class="chips" style="justify-content:start"><span style="background:#e1f2eb;border:0;color:#23664e">进行中</span></div></div><div class="task"><b>Task B · 优化库存接口</b><span class="desc">Team Session B / 独立运行现场</span><div class="members">成员 Session B · 子任务 B · 文件 B · 决策 B</div><div class="chips" style="justify-content:start"><span style="background:#f7e9d4;border:0;color:#875415">待验收</span></div></div></div><div class="note">团队配置可以共享；任务进度、临时文件、成员会话与执行权限必须隔离。Task 完成后释放运行资源，保留可授权查看的记录，固定 Team 仍然可复用。</div></div><div class="panel" style="margin-top:14px"><h3 style="margin:0 0 12px">Task 生命周期（建议）</h3><div class="flow"><div class="step"><b>未开始</b>已建立目标</div><span class="arr">→</span><div class="step"><b>进行中</b>动态协作</div><span class="arr">→</span><div class="step"><b>待验收</b>提交交付</div><span class="arr">→</span><div class="step"><b>已完成</b>保留历史</div></div><div class="grid3" style="margin-top:13px"><div class="tile"><span class="mini">正常等待</span><h3>等待中</h3><p>等待依赖、事件、信息或授权。</p></div><div class="tile"><span class="mini">异常需要处理</span><h3>阻塞 / 失败</h3><p>无法继续，需修复、交接或结束。</p></div><div class="tile"><span class="mini">人主动控制</span><h3>暂停 / 取消</h3><p>停止新调度，明确在途操作状态。</p></div></div></div></section>
-<section class="section" id="experience"><div class="sec-head"><span class="num">03</span><div><h2>同一 Team，两种使用体验</h2><p>普通用户不必理解背后的协作复杂度；构建者可以掌控规则。</p></div></div><div class="grid2"><div class="panel"><div class="eyebrow">形态 A / Open collaboration</div><h3>开放式协作空间</h3><div class="layer">真人 A + 真人 B + 多个 Agent</div><div class="arrow">↕</div><div class="layer primary"><b>Task Workspace</b><span class="desc">讨论 · 任务 · 产物 · 决策</span></div><p>人可以加入讨论、直接 @ Agent、动态委派任务、查看产物、暂停或验收。</p></div><div class="panel"><div class="eyebrow">形态 B / Team as Agent</div><h3>封装式团队服务</h3><div class="layer">用户 / 其他 Agent / 业务系统</div><div class="arrow">↓</div><div class="layer primary"><b>Leader Agent</b><span class="desc">识别意图 · 按需调度</span></div><div class="arrow">↓</div><div class="grid2"><div class="layer">简单问答<br><small>直接或单 Agent</small></div><div class="layer">复杂任务<br><small>启动团队协作</small></div></div><p>用户只与 Leader 对话，不需要每条消息都启动全队。普通 Agent 仍可独立提供问答。</p></div></div><div class="panel" style="margin-top:14px"><h3 style="margin:0 0 12px">Team Builder · 从创建到发布</h3><div class="flow"><div class="step"><b>01 创建</b>名称、目标</div><span class="arr">→</span><div class="step"><b>02 组装</b>选择 Hub Agent</div><span class="arr">→</span><div class="step"><b>03 编排</b>模板 / 画布 / 自然语言</div><span class="arr">→</span><div class="step"><b>04 治理</b>资源、角色、事件</div><span class="arr">→</span><div class="step"><b>05 发布</b>版本、分享、授权</div></div><div class="note">V1 必须由人工确认和增删成员；不支持动态生成 Agent。自然语言可以帮助生成配置，但不能自动扩大权限。</div></div></section>
+<section class="section" id="experience"><div class="sec-head"><span class="num">03</span><div><h2>同一 Team，两种使用体验</h2><p>普通用户不必理解背后的协作复杂度；构建者可以掌控规则。</p></div></div><div class="grid2"><div class="panel"><div class="eyebrow">首期 · 项目内协作</div><h3>开放式协作空间</h3><div class="layer">真人 A + 真人 B + 多个 Agent</div><div class="arrow">↕</div><div class="layer primary"><b>Task Workspace</b><span class="desc">讨论 · 任务 · 产物 · 决策</span></div><p>人可以加入讨论、直接 @ Agent、动态委派任务、查看产物、暂停或验收。</p></div><div class="panel"><div class="eyebrow">后续 · Team as Agent</div><h3>封装式团队服务</h3><div class="layer">用户 / 其他 Agent / 业务系统</div><div class="arrow">↓</div><div class="layer primary"><b>Leader Agent</b><span class="desc">识别意图 · 按需调度</span></div><div class="arrow">↓</div><div class="grid2"><div class="layer">简单问答<br><small>直接或单 Agent</small></div><div class="layer">复杂任务<br><small>启动团队协作</small></div></div><p>用户只与 Leader 对话，不需要每条消息都启动全队。普通 Agent 仍可独立提供问答。</p></div></div><div class="panel" style="margin-top:14px"><h3 style="margin:0 0 12px">Team Builder · 从创建到项目委托</h3><div class="flow"><div class="step"><b>01 创建</b>名称、目标</div><span class="arr">→</span><div class="step"><b>02 组装</b>选择 Hub Agent</div><span class="arr">→</span><div class="step"><b>03 编排</b>模板 / 画布 / 自然语言</div><span class="arr">→</span><div class="step"><b>04 治理</b>资源、角色、事件</div><span class="arr">→</span><div class="step"><b>05 启用</b>确认版本、项目授权</div></div><div class="note">构建者确认配置版本和项目授权后，Pack 即可委托。对外发布另行选择版本和受众。成员变更由真人确认。</div></div><div class="panel"><h3>从一场讨论交办两项工作</h3><p>同一条销量讨论可分别交办“查华东退货原因”和“修报表口径”，也可关联已有任务。选择各任务要引用的消息和附件版本，分别授权。原消息下的卡片按查看人的权限回显进展。</p><p>任务显示业务负责人、当前执行者、验收人和下一步等待的决定。财务在群里确认报告口径后，Pack 和待办中心同步显示同一次决定。</p></div></section>
 <section class="section" id="play"><div class="sec-head"><span class="num">04</span><div><h2>交互演示：一条消息，谁来工作？</h2><p>协作模式与消息响应策略是两个独立的产品能力。以下为交互示意，不连接真实 Agent。</p></div></div><div class="panel"><div class="mode-tabs" id="modes"><button data-mode="leader" aria-pressed="true">Leader 响应</button><button data-mode="mention" aria-pressed="false">指定响应</button><button data-mode="human" aria-pressed="false">人工讨论</button><button data-mode="smart" aria-pressed="false">智能路由</button><button data-mode="auto" aria-pressed="false">自主响应</button></div><div class="demo"><div class="chat" id="mode-chat"></div><div><div class="status-title">成员响应状态</div><div id="mode-status"></div><div class="scene-explain" id="mode-info"></div></div></div><div class="note">第一版优先稳定 Leader、指定响应、人工静默；智能路由和完整自主参与逐步增强。看到消息、发言和实际执行需要分别授权。</div></div><div class="panel" style="margin-top:14px"><h3 style="margin-top:0">事件驱动的 N1—N5 协作演示</h3><p style="color:var(--sub)">点击下一步，查看阶段门禁、动态任务、事件订阅及产物如何协同工作。N1—N5 是业务模板，不是 Teams 内置的唯一流程。</p><div class="stage-row" id="stages"><div><b>N1</b>意图锁定</div><div><b>N2</b>生成—验证</div><div><b>N3</b>交付确认</div><div><b>N4</b>部署执行</div><div><b>N5</b>持续反馈</div></div><div class="demo"><div class="chat" id="stage-chat"></div><div><div class="status-title">任务与事件状态</div><div id="stage-status"></div><div id="stage-note" class="scene-explain"></div></div></div><div class="demo-ctrl"><button id="prev">上一步</button><button id="next" class="primary-btn">下一步</button><button id="reset">重置演示</button><span id="stage-count" style="font-size:12px;color:var(--sub)"></span></div></div></section>
 <section class="section" id="capabilities"><div class="sec-head"><span class="num">05</span><div><h2>18 项产品能力详解</h2><p>按类别筛选或搜索，展开可看功能规则、实际示例与验收标准。</p></div></div><div class="cap-tools"><div id="cap-filters" class="filters"><button data-cat="全部" aria-pressed="true">全部</button><button data-cat="组织与空间" aria-pressed="false">组织与空间</button><button data-cat="协作与任务" aria-pressed="false">协作与任务</button><button data-cat="共享与交付" aria-pressed="false">共享与交付</button><button data-cat="执行与治理" aria-pressed="false">执行与治理</button><button data-cat="开放与演进" aria-pressed="false">开放与演进</button></div><input id="cap-search" type="search" placeholder="搜索能力 / 需求 / 关键词" aria-label="搜索能力"></div><div id="cap-count" style="color:var(--sub);font-size:12px"></div><details class="cap" data-cat="组织与空间" data-search="C01 团队组织、成员与角色管理 把已有 Agent 与真人组成可以反复使用的团队。 **目标：** 将既有 Agent 与真人组织成可复用的逻辑团队。
 
@@ -16,7 +16,7 @@
 
 **示例：** 研发 Team 配置产品、开发、测试 Agent 与真人负责人。Task A 额外需要 DBA，负责人从 Agent Hub 手动加入 DBA，仅影响 Task A。
 
-**验收：** 能创建并发布 Team；两个任务同时使用同一 Team，成员会话隔离；人工调整成员有审计记录；未授权用户不能添加 Agent。
+**验收：** 项目内已启用、已授权的 Team 可直接承接 Pack 委托。同一 Team 并行处理两个任务时成员会话隔离，人工调整成员有审计记录。
 
 "><summary><span class="cap-id">C01</span><span class="cap-main"><b>团队组织、成员与角色管理</b><span>把已有 Agent 与真人组成可以反复使用的团队。</span></span><span class="cap-prio">P0起</span><span class="plus">+</span></summary><div class="cap-body"><p><strong>目标：</strong> 将既有 Agent 与真人组织成可复用的逻辑团队。</p>
 <ul>
@@ -28,13 +28,14 @@
 <li>临时 Team 可从自然语言建议成员，人工确认后创建；任务结束后可归档或另存为固定团队。Agent 自主招募、动态生成 Agent 后续支持。</li>
 </ul>
 <p><strong>示例：</strong> 研发 Team 配置产品、开发、测试 Agent 与真人负责人。Task A 额外需要 DBA，负责人从 Agent Hub 手动加入 DBA，仅影响 Task A。</p>
-<p><strong>验收：</strong> 能创建并发布 Team；两个任务同时使用同一 Team，成员会话隔离；人工调整成员有审计记录；未授权用户不能添加 Agent。</p>
+<p><strong>验收：</strong> 项目内已启用、已授权的 Team 可直接承接 Pack 委托。同一 Team 并行处理两个任务时成员会话隔离，人工调整成员有审计记录。</p>
 </div></details><details class="cap" data-cat="组织与空间" data-search="C02 Task 协作空间与并行运行 每一件工作有独立的现场，多个任务并行互不干扰。 **目标：** 将一次实际工作完整归属到独立 Task 和 Team Session。
 
-- 从 Teams 页面、Leader 对话或外部系统发起 Task；输入目标、背景、优先级、期望交付、成功条件、可选截止时间与发起身份。
+- 首期从 Pack 委托或在项目协作讨论中显式创建 Task，输入目标、背景、优先级、期望交付、成功条件、业务负责人和可选截止时间。后续可从已发布的入口发起。
 - 选择 Team 及版本、可选协作策略；对临时队伍先确认成员。任务启动时创建独立协作空间、成员执行上下文、文件区及事件范围。
 - 一个 Team 可以并行承接多个 Task，展示其各自进度、资源和状态；成员可以参与多个任务但必须明确上下文归属。
 - 支持任务搜索、筛选、归档、历史查看；任务完成或取消后停止相关活跃执行并保留历史。重复外部请求不应无意生成两个任务。
+- 同一来源讨论可新建多个 Task，也可关联已存在的 Task。任务卡展示当前查看人可见的进展和交付版本，跨入口保留来源与任务的双向引用。
 - Task 的目标变更、计划变更、审批与取消均形成可追溯记录；任务从对话转为后台执行时保持可回到原入口的关联。
 
 **示例：** 同一个数据 Team 并行生成周报和季度预测，两个 Task 独立运行，各自使用不同数据授权和文件。
@@ -43,10 +44,11 @@
 
 "><summary><span class="cap-id">C02</span><span class="cap-main"><b>Task 协作空间与并行运行</b><span>每一件工作有独立的现场，多个任务并行互不干扰。</span></span><span class="cap-prio">P0起</span><span class="plus">+</span></summary><div class="cap-body"><p><strong>目标：</strong> 将一次实际工作完整归属到独立 Task 和 Team Session。</p>
 <ul>
-<li>从 Teams 页面、Leader 对话或外部系统发起 Task；输入目标、背景、优先级、期望交付、成功条件、可选截止时间与发起身份。</li>
+<li>首期从 Pack 委托或在项目协作讨论中显式创建 Task，输入目标、背景、优先级、期望交付、成功条件、业务负责人和可选截止时间。后续可从已发布的入口发起。</li>
 <li>选择 Team 及版本、可选协作策略；对临时队伍先确认成员。任务启动时创建独立协作空间、成员执行上下文、文件区及事件范围。</li>
 <li>一个 Team 可以并行承接多个 Task，展示其各自进度、资源和状态；成员可以参与多个任务但必须明确上下文归属。</li>
 <li>支持任务搜索、筛选、归档、历史查看；任务完成或取消后停止相关活跃执行并保留历史。重复外部请求不应无意生成两个任务。</li>
+<li>同一来源讨论可新建多个 Task，也可关联已存在的 Task。任务卡展示当前查看人可见的进展和交付版本，跨入口保留来源与任务的双向引用。</li>
 <li>Task 的目标变更、计划变更、审批与取消均形成可追溯记录；任务从对话转为后台执行时保持可回到原入口的关联。</li>
 </ul>
 <p><strong>示例：</strong> 同一个数据 Team 并行生成周报和季度预测，两个 Task 独立运行，各自使用不同数据授权和文件。</p>
@@ -65,6 +67,7 @@
 - 可配置成员职责、任务分配规则、并行/顺序、最大轮次/时间、响应策略、终止条件、阶段进入退出条件和 Hooks。
 - 阶段内允许动态新增子任务、并行执行、交接、等待事件；Agent 不得自行绕过审批或改变已授权的硬性约束。
 - 支持 Task 中人工变更策略、阶段回退与原因记录；高影响变更需确认。V1 优先实现中心化与基础阶段化，同时逐步交付其他策略能力；完全自主响应及高级策略插件后续深化（建议）。
+- 成员意见冲突时，记录争议、各自证据及其版本。指定一项能区分两种结论的验证工作，记明执行者和停止条件。验证后仍有分歧，把选项、影响和缺失证据交给指定负责人裁决，决定和依据写入 Decision。
 - 开放协作策略扩展点是产品演进方向；不要为每种新模式重建整套 Teams。
 
 **示例：** N1 圆桌澄清，N2 Leader 组织开发与测试，N3 独立评审，N4 审批部署，N5 持续反馈。N2 中动态插入数据库优化任务，而不修改其他阶段。
@@ -75,36 +78,36 @@
 <table>
 <thead>
 <tr>
-<th>策略</th>
-<th>适用场景</th>
-<th>平台应提供的行为</th>
+  <th>策略</th>
+  <th>适用场景</th>
+  <th>平台应提供的行为</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>中心化编排</td>
-<td>有明确 Leader、追求统一输出</td>
-<td>Leader 拆解、分派、收集、调整与汇总；成员可在授权范围直接协作</td>
+  <td>中心化编排</td>
+  <td>有明确 Leader、追求统一输出</td>
+  <td>Leader 拆解、分派、收集、调整与汇总；成员可在授权范围直接协作</td>
 </tr>
 <tr>
-<td>去中心化协作</td>
-<td>研究探索、自主分工</td>
-<td>成员自行认领或提出工作，依赖、责任、冲突、完成条件可见</td>
+  <td>去中心化协作</td>
+  <td>研究探索、自主分工</td>
+  <td>成员自行认领或提出工作，依赖、责任、冲突、完成条件可见</td>
 </tr>
 <tr>
-<td>圆桌讨论</td>
-<td>需求澄清、评审、专家会诊</td>
-<td>定义参与者、发言规则、讨论轮次或停止条件、结论整理</td>
+  <td>圆桌讨论</td>
+  <td>需求澄清、评审、专家会诊</td>
+  <td>定义参与者、发言规则、讨论轮次或停止条件、结论整理</td>
 </tr>
 <tr>
-<td>阶段化/流程化</td>
-<td>研发阶段门、业务审批</td>
-<td>定义阶段目标、参与角色、进入退出条件、分支、回退、人工门禁</td>
+  <td>阶段化/流程化</td>
+  <td>研发阶段门、业务审批</td>
+  <td>定义阶段目标、参与角色、进入退出条件、分支、回退、人工门禁</td>
 </tr>
 <tr>
-<td>混合策略</td>
-<td>不同阶段需要不同组织方式</td>
-<td>阶段级默认策略与 Task 级策略组合，显式控制变更范围</td>
+  <td>混合策略</td>
+  <td>不同阶段需要不同组织方式</td>
+  <td>阶段级默认策略与 Task 级策略组合，显式控制变更范围</td>
 </tr>
 </tbody>
 </table>
@@ -113,6 +116,7 @@
 <li>可配置成员职责、任务分配规则、并行/顺序、最大轮次/时间、响应策略、终止条件、阶段进入退出条件和 Hooks。</li>
 <li>阶段内允许动态新增子任务、并行执行、交接、等待事件；Agent 不得自行绕过审批或改变已授权的硬性约束。</li>
 <li>支持 Task 中人工变更策略、阶段回退与原因记录；高影响变更需确认。V1 优先实现中心化与基础阶段化，同时逐步交付其他策略能力；完全自主响应及高级策略插件后续深化（建议）。</li>
+<li>成员意见冲突时，记录争议、各自证据及其版本。指定一项能区分两种结论的验证工作，记明执行者和停止条件。验证后仍有分歧，把选项、影响和缺失证据交给指定负责人裁决，决定和依据写入 Decision。</li>
 <li>开放协作策略扩展点是产品演进方向；不要为每种新模式重建整套 Teams。</li>
 </ul>
 <p><strong>示例：</strong> N1 圆桌澄清，N2 Leader 组织开发与测试，N3 独立评审，N4 审批部署，N5 持续反馈。N2 中动态插入数据库优化任务，而不修改其他阶段。</p>
@@ -141,30 +145,30 @@
 <table>
 <thead>
 <tr>
-<th>响应策略</th>
-<th>行为</th>
+  <th>响应策略</th>
+  <th>行为</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Leader 响应</td>
-<td>未指定对象时由 Leader 判断是否响应或委派</td>
+  <td>Leader 响应</td>
+  <td>未指定对象时由 Leader 判断是否响应或委派</td>
 </tr>
 <tr>
-<td>指定响应</td>
-<td>仅明确 @、委派或邀请的 Agent 响应</td>
+  <td>指定响应</td>
+  <td>仅明确 @、委派或邀请的 Agent 响应</td>
 </tr>
 <tr>
-<td>智能路由</td>
-<td>系统依据职责、上下文和意图选择有限参与者</td>
+  <td>智能路由</td>
+  <td>系统依据职责、上下文和意图选择有限参与者</td>
 </tr>
 <tr>
-<td>自主响应</td>
-<td>有资格的 Agent 判断是否值得发言，受轮次、频率和权限限制</td>
+  <td>自主响应</td>
+  <td>有资格的 Agent 判断是否值得发言，受轮次、频率和权限限制</td>
 </tr>
 <tr>
-<td>人工讨论</td>
-<td>默认不唤醒 Agent；用户可按需邀请；是否能读取须独立授权</td>
+  <td>人工讨论</td>
+  <td>默认不唤醒 Agent；用户可按需邀请；是否能读取须独立授权</td>
 </tr>
 </tbody>
 </table>
@@ -184,6 +188,7 @@
 - 子任务展示目标、责任成员、当前状态、依赖、相关文件与结果；依赖未满足不得误标可执行；循环依赖需提示。
 - 支持动态插入、取消、变更优先级和重新规划；并发认领同一工作项须有明确唯一责任或显式共同负责规则。
 - 主任务完成必须校验必要任务、业务成功条件和配置的验收要求，不能仅依据子任务数量或 Agent 自述。
+- 根任务显示对业务结果负责的人。每个工作项另记当前执行者（人或 Agent）及验收人或验收规则。委派改变执行者，转移业务责任或变更验收人须另行确认。
 - 支持等待、阻塞及超时反馈；任务进度可由阶段、工作项和证据共同反映，不用虚假精确百分比替代真实状态。
 
 **示例：** 目标是 P95 响应时延不超过 1 秒。优化代码已完成，但压测结果仍不达标，主任务保持未完成，新增分析工作项。
@@ -197,6 +202,7 @@
 <li>子任务展示目标、责任成员、当前状态、依赖、相关文件与结果；依赖未满足不得误标可执行；循环依赖需提示。</li>
 <li>支持动态插入、取消、变更优先级和重新规划；并发认领同一工作项须有明确唯一责任或显式共同负责规则。</li>
 <li>主任务完成必须校验必要任务、业务成功条件和配置的验收要求，不能仅依据子任务数量或 Agent 自述。</li>
+<li>根任务显示对业务结果负责的人。每个工作项另记当前执行者（人或 Agent）及验收人或验收规则。委派改变执行者，转移业务责任或变更验收人须另行确认。</li>
 <li>支持等待、阻塞及超时反馈；任务进度可由阶段、工作项和证据共同反映，不用虚假精确百分比替代真实状态。</li>
 </ul>
 <p><strong>示例：</strong> 目标是 P95 响应时延不超过 1 秒。优化代码已完成，但压测结果仍不达标，主任务保持未完成，新增分析工作项。</p>
@@ -234,7 +240,7 @@
 
 - 上下文与权威事实区分；任务状态、验收结果和版本以对应资源为准，摘要不覆盖事实。
 - Agent 能获取当前目标、角色、待处理工作、依赖和必要共享内容；按需获取历史，不要求每次注入所有消息或文件。
-- 支持共享知识库和记忆资源的绑定、来源显示、访问控制；同一资源在不同 Task 中仍需校验发起者或执行者权限。
+- 共享知识库与记忆保留来源和当前授权。跨 Task 使用同一资源时，根据该任务的 Team 授权或显式个人委托重新校验。
 - 团队长期记忆支持候选经验提取、人工查看/编辑/删除、来源与适用范围；冲突或过时经验应可标记。P0 先支持授权的团队背景和显式记忆读取，自动沉淀与审核流程 P1。
 - 任务结束可生成协作摘要，候选经验不应未经授权自动成为跨团队或组织共享记忆。
 
@@ -246,38 +252,38 @@
 <table>
 <thead>
 <tr>
-<th>层级</th>
-<th>内容</th>
-<th>可见范围</th>
+  <th>层级</th>
+  <th>内容</th>
+  <th>可见范围</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Team</td>
-<td>目标、职责、默认规则、公共知识资源</td>
-<td>具备对应授权的团队/任务成员</td>
+  <td>Team</td>
+  <td>目标、职责、默认规则、公共知识资源</td>
+  <td>具备对应授权的团队/任务成员</td>
 </tr>
 <tr>
-<td>Task</td>
-<td>需求、阶段、讨论摘要、任务状态、决策、产物索引</td>
-<td>当前 Task 内按权限共享</td>
+  <td>Task</td>
+  <td>需求、阶段、讨论摘要、任务状态、决策、产物索引</td>
+  <td>当前 Task 内按权限共享</td>
 </tr>
 <tr>
-<td>Member Session</td>
-<td>独立执行会话、私有草稿、工具反馈</td>
-<td>成员自身与授权观察者</td>
+  <td>Member Session</td>
+  <td>独立执行会话、私有草稿、工具反馈</td>
+  <td>成员自身与授权观察者</td>
 </tr>
 <tr>
-<td>Team Memory</td>
-<td>经许可沉淀的长期经验、方法、历史结论</td>
-<td>按团队记忆授权跨 Task 复用</td>
+  <td>Team Memory</td>
+  <td>经许可沉淀的长期经验、方法、历史结论</td>
+  <td>按团队记忆授权跨 Task 复用</td>
 </tr>
 </tbody>
 </table>
 <ul>
 <li>上下文与权威事实区分；任务状态、验收结果和版本以对应资源为准，摘要不覆盖事实。</li>
 <li>Agent 能获取当前目标、角色、待处理工作、依赖和必要共享内容；按需获取历史，不要求每次注入所有消息或文件。</li>
-<li>支持共享知识库和记忆资源的绑定、来源显示、访问控制；同一资源在不同 Task 中仍需校验发起者或执行者权限。</li>
+<li>共享知识库与记忆保留来源和当前授权。跨 Task 使用同一资源时，根据该任务的 Team 授权或显式个人委托重新校验。</li>
 <li>团队长期记忆支持候选经验提取、人工查看/编辑/删除、来源与适用范围；冲突或过时经验应可标记。P0 先支持授权的团队背景和显式记忆读取，自动沉淀与审核流程 P1。</li>
 <li>任务结束可生成协作摘要，候选经验不应未经授权自动成为跨团队或组织共享记忆。</li>
 </ul>
@@ -311,7 +317,7 @@
 
 - 支持文档、代码变更、数据、报告、图片、链接、结构化结果等产物类型；成员可发布产物并关联 Task、子任务、阶段和作者。
 - 产物有名称、说明、版本、来源、权限、状态和验收记录；支持预览、下载或跳转授权资源。
-- 支持草稿→提交→待验收→通过/驳回的流程（按业务配置），驳回附原因并产生后续任务；新版本不覆盖旧审批事实。
+- 提交、验收和驳回均绑定产物版本、输入版本及验收依据。测试 v2 期间提交 v3，迟到的 v2 报告留在 v2，v3 显示待验证。Pack 业务驳回时，以被退交付版本、原因和受影响工作项开启一次返工，保留其余已通过且输入未变的证据。
 - 记录关键讨论结论、计划变更、方案取舍、人工批准/拒绝及依据。无需保存模型私有推理过程，记录的是对协作有用的公开事实与决策理由。
 - 对外返回明确交付清单和可授权访问的链接；主任务完成时输出工作摘要、验收结果和未解决事项。
 
@@ -323,7 +329,7 @@
 <ul>
 <li>支持文档、代码变更、数据、报告、图片、链接、结构化结果等产物类型；成员可发布产物并关联 Task、子任务、阶段和作者。</li>
 <li>产物有名称、说明、版本、来源、权限、状态和验收记录；支持预览、下载或跳转授权资源。</li>
-<li>支持草稿→提交→待验收→通过/驳回的流程（按业务配置），驳回附原因并产生后续任务；新版本不覆盖旧审批事实。</li>
+<li>提交、验收和驳回均绑定产物版本、输入版本及验收依据。测试 v2 期间提交 v3，迟到的 v2 报告留在 v2，v3 显示待验证。Pack 业务驳回时，以被退交付版本、原因和受影响工作项开启一次返工，保留其余已通过且输入未变的证据。</li>
 <li>记录关键讨论结论、计划变更、方案取舍、人工批准/拒绝及依据。无需保存模型私有推理过程，记录的是对协作有用的公开事实与决策理由。</li>
 <li>对外返回明确交付清单和可授权访问的链接；主任务完成时输出工作摘要、验收结果和未解决事项。</li>
 </ul>
@@ -346,6 +352,7 @@
 - 用户可预先定义事件过滤条件、处理动作、执行身份、次数与超时规则；Agent 可在运行时注册与撤销本 Task 范围内的订阅，注册需要授权，任务结束后自动清理。
 - 区分 Event（已发生事实）、Subscription（关注条件）、Hook（指定生命周期节点的扩展/校验）和 Action（实际操作）。Hooks 可分为前置校验与后置通知/动作；失败处理、是否阻断、超时、重试和权限须明确。
 - 支持等待事件后停止当前活跃推理，条件满足时重新调度并读取最新事实；应处理重复、乱序、订阅前已发生的事实及过期订阅，不能仅靠事件到达顺序判断状态。
+- Leader 的 @ 与订阅同时要求同一工作项验证同一输入版本、同一验收目的时，合并到同一次测试并保留两个来源。新版本、独立复核或获准重试使用单独记录。
 - 防止 Hook 或订阅之间循环触发、无界创建 Task 与无限唤醒。外部事件可能不可信，需认证并校验调用权限。
 - P1 扩展 Heartbeat、定时任务、例行工作、业务事件自动创建 Task。它们是可配置能力，并非所有 Team 都默认后台自主运行；明确时间窗口、责任人、预算、去重和停用方式。
 
@@ -357,51 +364,51 @@
 <table>
 <thead>
 <tr>
-<th>事件域</th>
-<th>典型事件</th>
-<th>典型动作</th>
+  <th>事件域</th>
+  <th>典型事件</th>
+  <th>典型动作</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Team</td>
-<td>创建、发布、成员加入或退出</td>
-<td>通知、刷新配置或权限</td>
+  <td>Team</td>
+  <td>创建、发布、成员加入或退出</td>
+  <td>通知、刷新配置或权限</td>
 </tr>
 <tr>
-<td>Task / Subtask</td>
-<td>创建、认领、完成、失败、阻塞、取消</td>
-<td>分配后续工作、更新状态、通知负责人</td>
+  <td>Task / Subtask</td>
+  <td>创建、认领、完成、失败、阻塞、取消</td>
+  <td>分配后续工作、更新状态、通知负责人</td>
 </tr>
 <tr>
-<td>Stage</td>
-<td>进入、完成、待批准、回退</td>
-<td>检查准入退出条件、启动下一阶段</td>
+  <td>Stage</td>
+  <td>进入、完成、待批准、回退</td>
+  <td>检查准入退出条件、启动下一阶段</td>
 </tr>
 <tr>
-<td>Message</td>
-<td>被明确 @、收到委派、收到协作请求</td>
-<td>按响应策略唤醒成员</td>
+  <td>Message</td>
+  <td>被明确 @、收到委派、收到协作请求</td>
+  <td>按响应策略唤醒成员</td>
 </tr>
 <tr>
-<td>Member execution</td>
-<td>开始、完成、异常、等待</td>
-<td>刷新状态、触发受控重试或交接</td>
+  <td>Member execution</td>
+  <td>开始、完成、异常、等待</td>
+  <td>刷新状态、触发受控重试或交接</td>
 </tr>
 <tr>
-<td>Artifact</td>
-<td>创建、提交、变更、验收</td>
-<td>通知消费者、触发验证</td>
+  <td>Artifact</td>
+  <td>创建、提交、变更、验收</td>
+  <td>通知消费者、触发验证</td>
 </tr>
 <tr>
-<td>Timer / external</td>
-<td>定时、超时、业务系统事件</td>
-<td>提醒、按授权发起 Task 或执行动作</td>
+  <td>Timer / external</td>
+  <td>定时、超时、业务系统事件</td>
+  <td>提醒、按授权发起 Task 或执行动作</td>
 </tr>
 <tr>
-<td>Custom</td>
-<td>业务自定义事实</td>
-<td>运行授权配置的动作</td>
+  <td>Custom</td>
+  <td>业务自定义事实</td>
+  <td>运行授权配置的动作</td>
 </tr>
 </tbody>
 </table>
@@ -410,6 +417,7 @@
 <li>用户可预先定义事件过滤条件、处理动作、执行身份、次数与超时规则；Agent 可在运行时注册与撤销本 Task 范围内的订阅，注册需要授权，任务结束后自动清理。</li>
 <li>区分 Event（已发生事实）、Subscription（关注条件）、Hook（指定生命周期节点的扩展/校验）和 Action（实际操作）。Hooks 可分为前置校验与后置通知/动作；失败处理、是否阻断、超时、重试和权限须明确。</li>
 <li>支持等待事件后停止当前活跃推理，条件满足时重新调度并读取最新事实；应处理重复、乱序、订阅前已发生的事实及过期订阅，不能仅靠事件到达顺序判断状态。</li>
+<li>Leader 的 @ 与订阅同时要求同一工作项验证同一输入版本、同一验收目的时，合并到同一次测试并保留两个来源。新版本、独立复核或获准重试使用单独记录。</li>
 <li>防止 Hook 或订阅之间循环触发、无界创建 Task 与无限唤醒。外部事件可能不可信，需认证并校验调用权限。</li>
 <li>P1 扩展 Heartbeat、定时任务、例行工作、业务事件自动创建 Task。它们是可配置能力，并非所有 Team 都默认后台自主运行；明确时间窗口、责任人、预算、去重和停用方式。</li>
 </ul>
@@ -447,15 +455,15 @@
 |---|---|---|
 | Team 资源 | 发现、使用、编辑、发布、分享、停用、管理 | 分动作授权，复用企业权限体系 |
 | 成员角色 | 讨论、委派、认领、改计划、加成员、审批、暂停 | 最小权限；Leader 不自动获得所有权限 |
-| 执行身份 | 调用模型、工具、数据与外部系统 | 默认任务发起者身份；独立操作以对应授权主体身份执行 |
+| 执行身份 | 调用工具、数据与外部系统 | 默认取项目和任务内的 Team 授权，映射到已授权的项目账号。访问个人资源另取明确委托 |
 | 共享资源 | 读写 Workspace、知识、记忆、产物 | 每次访问校验；共享空间不等于全员可读 |
 | 操作审批 | 高风险写入、发布、部署、扩大权限 | 明确授权对象、范围、期限与版本 |
 
-- V1 复用 Cimi Harness 用户身份透传及现有资源授权机制；暂不引入 Team 独立服务身份。不继承 Team 创建者或其他成员更高权限。
+- 首期复用 Harness 已有身份、凭证托管及授权服务。每次访问取 Team 授权、项目和任务范围、成员职责及外部账号实际权限的交集，并保留发起人和授权来源。
 - 调用已发布 Team 只获得其服务使用权，成员 Agent、工具、知识等具体访问仍遵守各自授权规则；底层资源不一定暴露给调用者。
 - 多人独立发起操作时明确实际授权主体、任务关联和责任人；委派或交接不自动转移个人权限。
 - 数据进入共享空间、消息、产物或跨 Task 记忆前，需要校验目标受众权限。无权用户不应从摘要、文件名、日志、通知中间接获得受限信息。
-- 权限撤销后禁止新的访问与执行；已缓存、下载或外部传输数据的处置需按企业规则明确，不能承诺自动撤回所有副本。
+- 撤权或目标受众变化时重新检查访问和发布范围。含已撤权资料的成员会话停止用于公共回复，用当前可见的事实重建会话。已开始执行的结果在发布时重新鉴权，历史摘要、缓存和任务卡同样按当前受众过滤。已合法披露的副本按企业留存规则处理。
 - 对涉及敏感数据、生产写入、外部发送等操作支持人工审批；审批与具体输入、作用范围及产物版本绑定，内容实质变化后重新确认。
 - 审计记录包含真实操作者、代理执行者、授权来源、操作、对象、结果与时间；审计查看本身也需要权限。
 
@@ -467,45 +475,45 @@
 <table>
 <thead>
 <tr>
-<th>权限类别</th>
-<th>典型动作</th>
-<th>建议默认原则</th>
+  <th>权限类别</th>
+  <th>典型动作</th>
+  <th>建议默认原则</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Team 资源</td>
-<td>发现、使用、编辑、发布、分享、停用、管理</td>
-<td>分动作授权，复用企业权限体系</td>
+  <td>Team 资源</td>
+  <td>发现、使用、编辑、发布、分享、停用、管理</td>
+  <td>分动作授权，复用企业权限体系</td>
 </tr>
 <tr>
-<td>成员角色</td>
-<td>讨论、委派、认领、改计划、加成员、审批、暂停</td>
-<td>最小权限；Leader 不自动获得所有权限</td>
+  <td>成员角色</td>
+  <td>讨论、委派、认领、改计划、加成员、审批、暂停</td>
+  <td>最小权限；Leader 不自动获得所有权限</td>
 </tr>
 <tr>
-<td>执行身份</td>
-<td>调用模型、工具、数据与外部系统</td>
-<td>默认任务发起者身份；独立操作以对应授权主体身份执行</td>
+  <td>执行身份</td>
+  <td>调用工具、数据与外部系统</td>
+  <td>默认取项目和任务内的 Team 授权，映射到已授权的项目账号。访问个人资源另取明确委托</td>
 </tr>
 <tr>
-<td>共享资源</td>
-<td>读写 Workspace、知识、记忆、产物</td>
-<td>每次访问校验；共享空间不等于全员可读</td>
+  <td>共享资源</td>
+  <td>读写 Workspace、知识、记忆、产物</td>
+  <td>每次访问校验；共享空间不等于全员可读</td>
 </tr>
 <tr>
-<td>操作审批</td>
-<td>高风险写入、发布、部署、扩大权限</td>
-<td>明确授权对象、范围、期限与版本</td>
+  <td>操作审批</td>
+  <td>高风险写入、发布、部署、扩大权限</td>
+  <td>明确授权对象、范围、期限与版本</td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li>V1 复用 Cimi Harness 用户身份透传及现有资源授权机制；暂不引入 Team 独立服务身份。不继承 Team 创建者或其他成员更高权限。</li>
+<li>首期复用 Harness 已有身份、凭证托管及授权服务。每次访问取 Team 授权、项目和任务范围、成员职责及外部账号实际权限的交集，并保留发起人和授权来源。</li>
 <li>调用已发布 Team 只获得其服务使用权，成员 Agent、工具、知识等具体访问仍遵守各自授权规则；底层资源不一定暴露给调用者。</li>
 <li>多人独立发起操作时明确实际授权主体、任务关联和责任人；委派或交接不自动转移个人权限。</li>
 <li>数据进入共享空间、消息、产物或跨 Task 记忆前，需要校验目标受众权限。无权用户不应从摘要、文件名、日志、通知中间接获得受限信息。</li>
-<li>权限撤销后禁止新的访问与执行；已缓存、下载或外部传输数据的处置需按企业规则明确，不能承诺自动撤回所有副本。</li>
+<li>撤权或目标受众变化时重新检查访问和发布范围。含已撤权资料的成员会话停止用于公共回复，用当前可见的事实重建会话。已开始执行的结果在发布时重新鉴权，历史摘要、缓存和任务卡同样按当前受众过滤。已合法披露的副本按企业留存规则处理。</li>
 <li>对涉及敏感数据、生产写入、外部发送等操作支持人工审批；审批与具体输入、作用范围及产物版本绑定，内容实质变化后重新确认。</li>
 <li>审计记录包含真实操作者、代理执行者、授权来源、操作、对象、结果与时间；审计查看本身也需要权限。</li>
 </ul>
@@ -517,8 +525,8 @@
 - 任务视图：目标、阶段、依赖、责任人、状态、阻塞原因和交付物；成员协作关系展示谁委派给谁、谁依赖谁、谁正在并行。
 - 事件时间线：任务变化、消息请求、阶段门禁、Hooks、人工操作、决策及产物版本。关联 Harness 可用的执行详情、模型/工具调用及 Sandbox 信息，按授权展示，不暴露隐藏推理或敏感参数。
 - 异常识别：长期阻塞、重复认领、无进展循环、连续失败、超时、预算接近上限、消息触发风暴。基础规则 P0，模型辅助诊断与可配置自动干预 P1。
-- 注意力中心：统一汇总待审批、待验收、待补充信息、@我、阻塞、交接与超限提醒；按用户、Task、优先级筛选，并提供直达处理入口。
-- 提供通知已读/处理状态、合并去重、提醒偏好、历史记录；已解决事件不重复骚扰用户。上层产品通过 API/事件复用待办数据。
+- 注意力中心显示待确认事项的具体问题、处理人、关联版本、截止时间及超时升级人。例如，报告 Agent 编写报告，财务确认退货口径，业务负责人验收报告。财务在群里确认后，Pack 和待办中心随即显示同一结果。转派或版本变化后，旧卡片显示最新状态，再次点击只返回已有结果或提示刷新。
+- 已读、已处理分别记录。每项待办由拥有该决定的系统保存一次，其他入口显示投影。逾期先提醒或转交指定升级人，只有合格处理人实际作出决定后才解除相应等待。
 
 **示例：** 用户参与十个 Task，某个部署任务等待批准、某个分析任务缺少数据权限，注意力中心汇总两个待处理事项，点击直达相应任务。
 
@@ -530,8 +538,8 @@
 <li>任务视图：目标、阶段、依赖、责任人、状态、阻塞原因和交付物；成员协作关系展示谁委派给谁、谁依赖谁、谁正在并行。</li>
 <li>事件时间线：任务变化、消息请求、阶段门禁、Hooks、人工操作、决策及产物版本。关联 Harness 可用的执行详情、模型/工具调用及 Sandbox 信息，按授权展示，不暴露隐藏推理或敏感参数。</li>
 <li>异常识别：长期阻塞、重复认领、无进展循环、连续失败、超时、预算接近上限、消息触发风暴。基础规则 P0，模型辅助诊断与可配置自动干预 P1。</li>
-<li>注意力中心：统一汇总待审批、待验收、待补充信息、@我、阻塞、交接与超限提醒；按用户、Task、优先级筛选，并提供直达处理入口。</li>
-<li>提供通知已读/处理状态、合并去重、提醒偏好、历史记录；已解决事件不重复骚扰用户。上层产品通过 API/事件复用待办数据。</li>
+<li>注意力中心显示待确认事项的具体问题、处理人、关联版本、截止时间及超时升级人。例如，报告 Agent 编写报告，财务确认退货口径，业务负责人验收报告。财务在群里确认后，Pack 和待办中心随即显示同一结果。转派或版本变化后，旧卡片显示最新状态，再次点击只返回已有结果或提示刷新。</li>
+<li>已读、已处理分别记录。每项待办由拥有该决定的系统保存一次，其他入口显示投影。逾期先提醒或转交指定升级人，只有合格处理人实际作出决定后才解除相应等待。</li>
 </ul>
 <p><strong>示例：</strong> 用户参与十个 Task，某个部署任务等待批准、某个分析任务缺少数据权限，注意力中心汇总两个待处理事项，点击直达相应任务。</p>
 <p><strong>验收：</strong> 用户可定位阻塞原因和责任人；异常触发可理解提醒；处理待办后状态更新；执行详情和通知不泄露无权信息。</p>
@@ -557,54 +565,54 @@
 </ul>
 <p><strong>示例：</strong> Team 并发上限为 5，同时有 8 个可运行工作项，剩余工作进入队列；预算不足时通知负责人，不自动启动下一批工作。</p>
 <p><strong>验收：</strong> 超限后新调度受控，用户知道排队原因；预算变更有权限和审计；消耗可按 Task 查询并与 Harness 口径对齐。</p>
-</div></details><details class="cap" data-cat="开放与演进" data-search="C15 团队模板、版本、发布与资源市场 将优秀的团队配置沉淀、版本化、发布和分享。 **目标：** 让一个有效的团队协作方式成为可被发现、分享、复用的独立企业资源。
+</div></details><details class="cap" data-cat="开放与演进" data-search="C15 团队模板、版本、发布与资源市场 先启用项目内版本，后续再选择对外发布和分享。 **目标：** 首期支持团队配置版本、项目内启用和授权复用。独立发布、分享及资源市场属于后续开放阶段。
 
-- Team Template 可沉淀角色、成员建议、协作策略、阶段、Hooks、资源引用和验收规则；实例化时重新校验成员、知识、工具、资源与权限，不复制私有凭据或历史任务数据。
-- Team 草稿编辑与发布版本分离；保存配置不影响已发布版本。展示成员与规则变更摘要；停用、撤回、回滚发布版本有记录。
-- 默认新 Task 使用已选择的发布版本；已运行 Task 不自动迁移到新规则（建议）。需要变更时由授权用户显式确认并记录差异。
-- Teams Hub 或统一资源市场展示能力描述、适用场景、输入输出、入口、负责人、版本、使用授权与可用状态；支持组织/部门/指定用户分享。
+- Team Template 可保存角色、成员建议、协作规则、资源引用和验收规则。实例化须重新校验资源与权限，凭证和私有运行历史留在原授权范围内。
+- 团队草稿、项目内启用版本、对外发布记录分别管理。草稿可预览差异。项目管理员确认版本并授权后，Pack 即可委托。后续发布可单独停用或撤回。
+- 新 Task 使用在项目内选定的配置版本，已有 Task 保持启动快照。授权用户调整在途配置时确认影响并记录差异，资源撤权即时重新校验。
+- 后续的 Teams Hub 或统一资源市场展示能力描述、输入输出、版本、负责人及调用授权，支持按组织、部门或指定用户分享。
 - 发布权限和使用权限分开；允许发布为开放式协作团队、封装式 Agent 服务或两者。调用者按授权选择入口，内部成员细节按可见权限展示。
 - 支持调用统计、任务关联、停用策略；发布一个 Team 不自动发布其内部 Agent，也不自动授予其所有底层资源权限。
 
-**示例：** 研发负责人把 N1—N5 Team 发布给部门；新 Task 使用 v2，正在运行的旧 Task 继续使用 v1，除非负责人批准迁移。
+**示例：** 项目负责人在研发项目内启用 v2，Pack 可立即委托。已有任务保留 v1 快照。后续开放阶段可另选 v2 分享给部门。
 
-**验收：** 用户能发现、申请或获得授权、使用已发布 Team；草稿修改不破坏旧任务；未授权者不能调用；模板复制不复制秘密数据。
+**验收：** 首期验证项目内授权委托、草稿隔离、版本快照和模板复制。开放阶段再验证发现、发布、分享及撤回。
 
-"><summary><span class="cap-id">C15</span><span class="cap-main"><b>团队模板、版本、发布与资源市场</b><span>将优秀的团队配置沉淀、版本化、发布和分享。</span></span><span class="cap-prio">P0起</span><span class="plus">+</span></summary><div class="cap-body"><p><strong>目标：</strong> 让一个有效的团队协作方式成为可被发现、分享、复用的独立企业资源。</p>
+"><summary><span class="cap-id">C15</span><span class="cap-main"><b>团队模板、版本、发布与资源市场</b><span>先启用项目内版本，后续再选择对外发布和分享。</span></span><span class="cap-prio">P0起</span><span class="plus">+</span></summary><div class="cap-body"><p><strong>目标：</strong> 首期支持团队配置版本、项目内启用和授权复用。独立发布、分享及资源市场属于后续开放阶段。</p>
 <ul>
-<li>Team Template 可沉淀角色、成员建议、协作策略、阶段、Hooks、资源引用和验收规则；实例化时重新校验成员、知识、工具、资源与权限，不复制私有凭据或历史任务数据。</li>
-<li>Team 草稿编辑与发布版本分离；保存配置不影响已发布版本。展示成员与规则变更摘要；停用、撤回、回滚发布版本有记录。</li>
-<li>默认新 Task 使用已选择的发布版本；已运行 Task 不自动迁移到新规则（建议）。需要变更时由授权用户显式确认并记录差异。</li>
-<li>Teams Hub 或统一资源市场展示能力描述、适用场景、输入输出、入口、负责人、版本、使用授权与可用状态；支持组织/部门/指定用户分享。</li>
+<li>Team Template 可保存角色、成员建议、协作规则、资源引用和验收规则。实例化须重新校验资源与权限，凭证和私有运行历史留在原授权范围内。</li>
+<li>团队草稿、项目内启用版本、对外发布记录分别管理。草稿可预览差异。项目管理员确认版本并授权后，Pack 即可委托。后续发布可单独停用或撤回。</li>
+<li>新 Task 使用在项目内选定的配置版本，已有 Task 保持启动快照。授权用户调整在途配置时确认影响并记录差异，资源撤权即时重新校验。</li>
+<li>后续的 Teams Hub 或统一资源市场展示能力描述、输入输出、版本、负责人及调用授权，支持按组织、部门或指定用户分享。</li>
 <li>发布权限和使用权限分开；允许发布为开放式协作团队、封装式 Agent 服务或两者。调用者按授权选择入口，内部成员细节按可见权限展示。</li>
 <li>支持调用统计、任务关联、停用策略；发布一个 Team 不自动发布其内部 Agent，也不自动授予其所有底层资源权限。</li>
 </ul>
-<p><strong>示例：</strong> 研发负责人把 N1—N5 Team 发布给部门；新 Task 使用 v2，正在运行的旧 Task 继续使用 v1，除非负责人批准迁移。</p>
-<p><strong>验收：</strong> 用户能发现、申请或获得授权、使用已发布 Team；草稿修改不破坏旧任务；未授权者不能调用；模板复制不复制秘密数据。</p>
-</div></details><details class="cap" data-cat="开放与演进" data-search="C16 对外服务、开放接口与集成 对外像一个 Agent 或服务，上层产品复用统一协作能力。 **目标：** 将 Teams 作为公共能力层提供给上层产品、其他 Agent 和业务系统。
+<p><strong>示例：</strong> 项目负责人在研发项目内启用 v2，Pack 可立即委托。已有任务保留 v1 快照。后续开放阶段可另选 v2 分享给部门。</p>
+<p><strong>验收：</strong> 首期验证项目内授权委托、草稿隔离、版本快照和模板复制。开放阶段再验证发现、发布、分享及撤回。</p>
+</div></details><details class="cap" data-cat="开放与演进" data-search="C16 对外服务、开放接口与集成 首期连接 Pack，后续向其他 Agent 和业务系统开放。 **目标：** 将 Teams 作为公共能力层提供给上层产品、其他 Agent 和业务系统。
 
-- 提供对外对话入口（可选 Leader），普通问答直接回复或调用单 Agent，复杂工作创建 Task；允许调用方显式选择团队任务模式。
-- 第一版支持 Agent 调用已发布 Team 作为一个整体服务，返回进度、状态与产物；不支持 Team 作为内部成员嵌套，也不支持递归调用绕过该限制。跨服务调用的深度、授权与循环约束待架构设计。
+- 首期内部 API 服务于 Pack 的任务委托、进度查询、待办和产物回传。后续开放 Team 对话服务，可按意图直接回答、调用单 Agent 或创建团队任务。
+- 后续允许其他 Agent 将已发布 Team 作为整体服务调用，返回进度、状态与产物。嵌套、调用深度、授权与循环约束在开放前单独评审。
 - 内部 API 应覆盖团队发现/详情、任务创建与查询、消息/补充信息、执行控制、待办、产物、事件订阅等；明确调用身份、请求关联、重复提交处理和错误反馈。
 - 上层产品可复用 Teams 管理与运行界面，也可自建 UI；事件需支持进度、等待输入、失败、审批与产物更新，调用方断线后可恢复查询。
 - 飞书等外部渠道、业务事件触发、A2A 等标准化开放协议作为 P1 扩展方向；A2A 面向对外能力描述与任务交换，内部不必强制采用。
-- 接口应有版本、鉴权、授权范围、调用审计、限流与错误语义，避免对外暴露内部敏感执行细节。对于调用主体非真人的身份授权，V1 只允许现有可验证的授权链，不引入新的 Team 服务身份。
+- 接口明确版本、鉴权、授权范围、调用审计、限流和错误语义。Pack 内部调用和后续系统调用分别校验可信的授权链，服务调用者的权限由实际项目与资源委托决定。
 
-**示例：** Cimi One 用户问「本周业务怎么样」，Leader 可直接回答或调用数据 Agent；用户进一步要求完整分析报告时，Team 创建后台 Task，Cimi One 显示进度和交付链接。Cimi Ship 也可调用同一 Team。
+**示例：** 首期 Cimi Pack 发起研发委托并查询真实进度。后续 Cimi One 的用户可向已发布的分析 Team 询问本周业务情况，提交分析请求后获取报告。
 
-**验收：** 至少一个上层产品能端到端发起、补充、查询、控制任务并获取产物；普通问答不无条件启动全队；未授权调用被拒绝；断线后仍可查询状态。
+**验收：** 首期通过 Pack 端到端发起、补充、查询、控制任务并获取产物，断线后可查回同一任务。后续另验普通问答与 Team as Agent 的任务分流。
 
-"><summary><span class="cap-id">C16</span><span class="cap-main"><b>对外服务、开放接口与集成</b><span>对外像一个 Agent 或服务，上层产品复用统一协作能力。</span></span><span class="cap-prio">P0起</span><span class="plus">+</span></summary><div class="cap-body"><p><strong>目标：</strong> 将 Teams 作为公共能力层提供给上层产品、其他 Agent 和业务系统。</p>
+"><summary><span class="cap-id">C16</span><span class="cap-main"><b>对外服务、开放接口与集成</b><span>首期连接 Pack，后续向其他 Agent 和业务系统开放。</span></span><span class="cap-prio">P0起</span><span class="plus">+</span></summary><div class="cap-body"><p><strong>目标：</strong> 将 Teams 作为公共能力层提供给上层产品、其他 Agent 和业务系统。</p>
 <ul>
-<li>提供对外对话入口（可选 Leader），普通问答直接回复或调用单 Agent，复杂工作创建 Task；允许调用方显式选择团队任务模式。</li>
-<li>第一版支持 Agent 调用已发布 Team 作为一个整体服务，返回进度、状态与产物；不支持 Team 作为内部成员嵌套，也不支持递归调用绕过该限制。跨服务调用的深度、授权与循环约束待架构设计。</li>
+<li>首期内部 API 服务于 Pack 的任务委托、进度查询、待办和产物回传。后续开放 Team 对话服务，可按意图直接回答、调用单 Agent 或创建团队任务。</li>
+<li>后续允许其他 Agent 将已发布 Team 作为整体服务调用，返回进度、状态与产物。嵌套、调用深度、授权与循环约束在开放前单独评审。</li>
 <li>内部 API 应覆盖团队发现/详情、任务创建与查询、消息/补充信息、执行控制、待办、产物、事件订阅等；明确调用身份、请求关联、重复提交处理和错误反馈。</li>
 <li>上层产品可复用 Teams 管理与运行界面，也可自建 UI；事件需支持进度、等待输入、失败、审批与产物更新，调用方断线后可恢复查询。</li>
 <li>飞书等外部渠道、业务事件触发、A2A 等标准化开放协议作为 P1 扩展方向；A2A 面向对外能力描述与任务交换，内部不必强制采用。</li>
-<li>接口应有版本、鉴权、授权范围、调用审计、限流与错误语义，避免对外暴露内部敏感执行细节。对于调用主体非真人的身份授权，V1 只允许现有可验证的授权链，不引入新的 Team 服务身份。</li>
+<li>接口明确版本、鉴权、授权范围、调用审计、限流和错误语义。Pack 内部调用和后续系统调用分别校验可信的授权链，服务调用者的权限由实际项目与资源委托决定。</li>
 </ul>
-<p><strong>示例：</strong> Cimi One 用户问「本周业务怎么样」，Leader 可直接回答或调用数据 Agent；用户进一步要求完整分析报告时，Team 创建后台 Task，Cimi One 显示进度和交付链接。Cimi Ship 也可调用同一 Team。</p>
-<p><strong>验收：</strong> 至少一个上层产品能端到端发起、补充、查询、控制任务并获取产物；普通问答不无条件启动全队；未授权调用被拒绝；断线后仍可查询状态。</p>
+<p><strong>示例：</strong> 首期 Cimi Pack 发起研发委托并查询真实进度。后续 Cimi One 的用户可向已发布的分析 Team 询问本周业务情况，提交分析请求后获取报告。</p>
+<p><strong>验收：</strong> 首期通过 Pack 端到端发起、补充、查询、控制任务并获取产物，断线后可查回同一任务。后续另验普通问答与 Team as Agent 的任务分流。</p>
 </div></details><details class="cap" data-cat="开放与演进" data-search="C17 云端、本地与异构 Agent 扩展 支持未来本地、云端和不同执行环境的 Agent 协作。 **目标：** Teams 从产品上不绑定某个 Agent 的执行位置，为未来云端与本地协作提供统一模型。
 
 - Agent 能力描述应包含可支持的协作操作、可用状态和必要授权；不同 Agent 可以有不同能力，不要求所有成员都支持相同操作。
@@ -639,6 +647,7 @@
 **示例：** 对同一批研发任务比较中心化与阶段化配置的验收通过率和成本，结合人工评审选择策略。
 
 **验收（后续）：** 能重复运行测试集、记录可比较指标并追溯配置版本；扩展策略无法绕过平台约束。
+
 "><summary><span class="cap-id">C18</span><span class="cap-main"><b>团队调试、评估与策略扩展（演进能力）</b><span>在真实协作数据之上建设专用调试、评估和策略扩展。</span></span><span class="cap-prio">P2起</span><span class="plus">+</span></summary><div class="cap-body"><p><strong>目标：</strong> 用可验证的方式持续提升团队协作效果，避免仅靠经验更换 Agent 或规则。</p>
 <ul>
 <li>专用调试：发布前试运行、模拟事件、检查成员配置、阶段、依赖、Hook 和响应策略冲突；支持受控测试资源。</li>
@@ -651,55 +660,55 @@
 <p><strong>示例：</strong> 对同一批研发任务比较中心化与阶段化配置的验收通过率和成本，结合人工评审选择策略。</p>
 <p><strong>验收（后续）：</strong> 能重复运行测试集、记录可比较指标并追溯配置版本；扩展策略无法绕过平台约束。</p>
 </div></details></section>
-<section class="section" id="cases"><div class="sec-head"><span class="num">06</span><div><h2>六个真实业务场景</h2><p>把能力放回实际工作中，理解为什么需要这些模块。</p></div></div><details class="case"><summary><span>6.1 场景 A：一个 Leader Agent 对外服务，内部多个 Agent 工作</span><span class="plus">+</span></summary><div class="cap-body"><p>用户从 Agent/Teams Hub 找到「业务分析团队」，直接与 Leader 对话。团队包含数据查询、业务分析和报告 Agent。</p>
+<section class="section" id="cases"><div class="sec-head"><span class="num">06</span><div><h2>六个业务场景</h2><p>把能力放回实际工作中，理解为什么需要这些模块。</p></div></div><details class="case"><summary><span>6.1 场景 A：封装式团队服务（后续开放）</span><span class="plus">+</span></summary><div class="cap-body"><p>用户从 Agent/Teams Hub 找到「业务分析团队」，直接与 Leader 对话。团队包含数据查询、业务分析和报告 Agent。</p>
 <table>
 <thead>
 <tr>
-<th>步骤</th>
-<th>用户/团队行为</th>
-<th>Teams 能力</th>
+  <th>步骤</th>
+  <th>用户/团队行为</th>
+  <th>Teams 能力</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>1</td>
-<td>用户问：昨天销量如何？</td>
-<td>Leader 识别为简单问答，直接或调用单 Agent 回答</td>
+  <td>1</td>
+  <td>用户问：昨天销量如何？</td>
+  <td>Leader 识别为简单问答，直接或调用单 Agent 回答</td>
 </tr>
 <tr>
-<td>2</td>
-<td>用户要求：分析下降原因，形成报告与行动建议</td>
-<td>创建 Task、绑定发布版本与发起身份</td>
+  <td>2</td>
+  <td>用户要求：分析下降原因，形成报告与行动建议</td>
+  <td>创建 Task、绑定发布版本与发起身份</td>
 </tr>
 <tr>
-<td>3</td>
-<td>Leader 拆出数据查询、归因、报告任务</td>
-<td>动态任务中心、依赖与并行调度</td>
+  <td>3</td>
+  <td>Leader 拆出数据查询、归因、报告任务</td>
+  <td>动态任务中心、依赖与并行调度</td>
 </tr>
 <tr>
-<td>4</td>
-<td>数据 Agent 将授权结果提交 Workspace</td>
-<td>文件共享与访问控制、产物版本</td>
+  <td>4</td>
+  <td>数据 Agent 将授权结果提交 Workspace</td>
+  <td>文件共享与访问控制、产物版本</td>
 </tr>
 <tr>
-<td>5</td>
-<td>分析 Agent 等待数据完成事件，随后继续</td>
-<td>动态事件订阅与异步唤醒</td>
+  <td>5</td>
+  <td>分析 Agent 等待数据完成事件，随后继续</td>
+  <td>动态事件订阅与异步唤醒</td>
 </tr>
 <tr>
-<td>6</td>
-<td>报告 Agent 发现口径不明，请用户确认</td>
-<td>定向协作请求、注意力中心</td>
+  <td>6</td>
+  <td>报告 Agent 发现口径不明，请用户确认</td>
+  <td>定向协作请求、注意力中心</td>
 </tr>
 <tr>
-<td>7</td>
-<td>用户补充口径并验收报告</td>
-<td>执行引导、成功条件、产物验收</td>
+  <td>7</td>
+  <td>用户补充口径并验收报告</td>
+  <td>执行引导、成功条件、产物验收</td>
 </tr>
 <tr>
-<td>8</td>
-<td>Task 完成，历史保留</td>
-<td>释放资源、交付结果、可追溯记录</td>
+  <td>8</td>
+  <td>Task 完成，历史保留</td>
+  <td>释放资源、交付结果、可追溯记录</td>
 </tr>
 </tbody>
 </table>
@@ -708,144 +717,198 @@
 <table>
 <thead>
 <tr>
-<th>阶段</th>
-<th>目标</th>
-<th>协作方式（示例）</th>
-<th>门禁/事件（示例）</th>
-<th>产物</th>
+  <th>阶段</th>
+  <th>目标</th>
+  <th>协作方式（示例）</th>
+  <th>门禁/事件（示例）</th>
+  <th>产物</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>N1 意图锁定</td>
-<td>需求目标与边界清晰</td>
-<td>圆桌讨论、人工确认</td>
-<td>需求与验收条件齐备后批准</td>
-<td>需求、决策、验收条件</td>
+  <td>N1 意图锁定</td>
+  <td>需求目标与边界清晰</td>
+  <td>圆桌讨论、人工确认</td>
+  <td>需求与验收条件齐备后批准</td>
+  <td>需求、决策、验收条件</td>
 </tr>
 <tr>
-<td>N2 生成—验证循环</td>
-<td>实现并验证方案</td>
-<td>Leader 编排、并行、动态任务</td>
-<td>开发完成唤醒测试；失败创建返工</td>
-<td>代码、测试证据</td>
+  <td>N2 生成—验证循环</td>
+  <td>实现并验证方案</td>
+  <td>Leader 编排、并行、动态任务</td>
+  <td>开发完成唤醒测试；失败创建返工</td>
+  <td>代码、测试证据</td>
 </tr>
 <tr>
-<td>N3 交付确认</td>
-<td>核查成功条件</td>
-<td>交叉评审、人工验收</td>
-<td>必要产物与测试通过</td>
-<td>验收报告、交付清单</td>
+  <td>N3 交付确认</td>
+  <td>核查成功条件</td>
+  <td>交叉评审、人工验收</td>
+  <td>必要产物与测试通过</td>
+  <td>验收报告、交付清单</td>
 </tr>
 <tr>
-<td>N4 部署执行</td>
-<td>受控发布</td>
-<td>顺序执行与人工审批</td>
-<td>授权校验、部署成功/失败事件</td>
-<td>发布记录、验证结果</td>
+  <td>N4 部署执行</td>
+  <td>受控发布</td>
+  <td>顺序执行与人工审批</td>
+  <td>授权校验、部署成功/失败事件</td>
+  <td>发布记录、验证结果</td>
 </tr>
 <tr>
-<td>N5 持续反馈</td>
-<td>收集反馈与后续计划</td>
-<td>事件驱动、定期检查</td>
-<td>反馈触发新工作；明确本 Task 结束条件</td>
-<td>反馈摘要、改进任务</td>
+  <td>N5 持续反馈</td>
+  <td>收集反馈与后续计划</td>
+  <td>事件驱动、定期检查</td>
+  <td>反馈触发新工作；明确本 Task 结束条件</td>
+  <td>反馈摘要、改进任务</td>
 </tr>
 </tbody>
 </table>
 <p>N5 的长期反馈可以由后续例行任务实现；当前交付 Task 不必无限保持运行。任务中成员可动态创建工作项、等待事件、提交版本；不可擅自跳过 N3/N4 的人工门禁。</p>
+<p>首个试点采用其中的开发、独立测试和真人验收。安排一次需求变更和一次业务驳回，追踪 v2、v3 各自的测试证据、新一轮返工及未受影响的已验工作。Pack 记录最终业务决定，Teams 保留每轮协作交付。</p>
 </div></details><details class="case"><summary><span>6.3 场景 C：多人、多 Agent 圆桌讨论</span><span class="plus">+</span></summary><div class="cap-body"><p>两位产品负责人、架构师和三个专家 Agent 共同评审方案。初始消息响应策略为人工讨论，只有明确邀请的 Agent 才参与。主持人切换到圆桌模式，让专家 Agent 依次给意见，设定讨论轮次与结论输出。结束后重新回到人工模式。会议结论形成 Decision，后续工作成为子任务，而非仅留在聊天记录。</p>
 </div></details><details class="case"><summary><span>6.4 场景 D：临时团队与人工调整成员</span><span class="plus">+</span></summary><div class="cap-body"><p>用户说「帮我排查订单超时并输出原因」。系统建议日志分析 Agent、数据库 Agent、服务诊断 Agent，用户确认后形成临时 Team。执行中发现需要网络专家，V1 由真人从 Agent Hub 添加；系统可提示缺少该能力，但不得自主添加。排查完成后保留报告与任务历史，临时 Team 归档，用户可选择沉淀为模板。</p>
 </div></details><details class="case"><summary><span>6.5 场景 E：并行复用、故障与恢复</span><span class="plus">+</span></summary><div class="cap-body"><p>同一研发 Team 同时执行三个 Task。Task B 的测试 Agent 故障，Teams 显示阻塞和恢复尝试；Task A、C 不受影响。已完成的开发产物继续保留，恢复后只重新处理未确认的测试工作；预算不足则进入等待，负责人通过注意力中心处理。</p>
-</div></details><details class="case"><summary><span>6.6 场景 F：公共能力层的跨产品调用</span><span class="plus">+</span></summary><div class="cap-body"><p>Cimi Ship 提交研发任务并展示协作进度；Cimi One 的个人助理调用已发布分析 Team 获取报告；业务系统通过 API 发起任务并订阅交付事件。三者可使用不同交互界面，但 Teams 负责统一的任务、权限、状态、产物与协作控制。V1 不支持 Team 内部嵌套 Team，不因跨产品入口而改变权限规则。</p>
+</div></details><details class="case"><summary><span>6.6 场景 F：公共能力层的跨产品调用</span><span class="plus">+</span></summary><div class="cap-body"><p>首期由 Cimi Pack 委托研发任务，并从 Teams 收到协作进度、待办和版本化证据。Pack 保存最终业务验收。后续 Cimi One 的助理和业务系统可调用已发布 Team，沿用同一套任务与资源授权规则。</p>
 </div></details></section>
-<section class="section" id="roadmap"><div class="sec-head"><span class="num">07</span><div><h2>版本规划：先跑通闭环，再增强</h2><p>P0 为第一版核心能力，P1 为后续增强，P2 为明确延后及长期演进。</p></div></div><div class="grid3 road-stats"><div class="tile"><span>P0 · 核心底座</span><b>30 项</b><span>按批次逐步交付</span></div><div class="tile"><span>P1 · 扩展能力</span><b>8 项</b><span>闭环稳定后增强</span></div><div class="tile"><span>P2 · 长期演进</span><b>4 项</b><span>独立专项评审</span></div></div><div class="panel" style="margin:14px 0"><div class="batch"><b>V1-A</b><p><strong>协作内核</strong> · 建队、多任务隔离、动态任务、消息与权限；先跑通一个可复用团队。</p></div><div class="batch"><b>V1-B</b><p><strong>完整受控协作</strong> · 阶段、Hooks、事件等待、Workspace、交付、恢复、注意力中心；验证 N1—N5 示例。</p></div><div class="batch"><b>V1-C</b><p><strong>资源发布与开放</strong> · 版本、发布、授权、Team as Agent、上层产品集成。</p></div><div class="batch"><b>V1.x / V2+</b><p><strong>增强与演进</strong> · 主动运行、本地 Agent、团队记忆、评估、招募和嵌套等按专项规划。</p></div><div class="note warn">优先级和批次为建议，未给出具体研发人力与日期。V1 不支持动态创建 Agent、自动招募、Team 嵌套及独立 Team 服务身份；专用团队调试评估明确延后。</div></div><div class="filters" id="road-filters"><button data-prio="all" aria-pressed="true">全部 42 项</button><button data-prio="P0" aria-pressed="false">P0 · 30</button><button data-prio="P1" aria-pressed="false">P1 · 8</button><button data-prio="P2" aria-pressed="false">P2 · 4</button></div><div class="tablewrap"><table id="road-table"><thead><tr><th>编号</th><th>需求</th><th>优先级</th><th>交付要点</th></tr></thead><tbody><tr data-prio="P0"><td class="mono">T01</td><td><b>固定/临时 Team、基本配置、归档</b></td><td><span class="p P0">P0</span></td><td>逻辑组织可复用，临时团队历史可查</td></tr><tr data-prio="P0"><td class="mono">T02</td><td><b>Agent Hub 选择、真人成员、角色和人工增删</b></td><td><span class="p P0">P0</span></td><td>V1 禁止自动招募、动态创建</td></tr><tr data-prio="P0"><td class="mono">T03</td><td><b>Task、Team Session、成员 Session 隔离</b></td><td><span class="p P0">P0</span></td><td>同 Team 多任务并发，状态互不污染</td></tr><tr data-prio="P0"><td class="mono">T04</td><td><b>Task 生命周期与成功条件</b></td><td><span class="p P0">P0</span></td><td>目标、等待/阻塞、验收、取消和归档</td></tr><tr data-prio="P0"><td class="mono">T05</td><td><b>动态子任务、认领、委派、依赖</b></td><td><span class="p P0">P0</span></td><td>人与 Agent 可动态管理、责任唯一</td></tr><tr data-prio="P0"><td class="mono">T06</td><td><b>任务交接与人工接管</b></td><td><span class="p P0">P0</span></td><td>上下文包、责任变更、回交</td></tr><tr data-prio="P0"><td class="mono">T07</td><td><b>Leader 中心化编排与基本自由协作</b></td><td><span class="p P0">P0</span></td><td>分配、并行、汇总、直接协作</td></tr><tr data-prio="P0"><td class="mono">T08</td><td><b>阶段化编排、条件、门禁</b></td><td><span class="p P0">P0</span></td><td>阶段内动态任务、必要人工确认</td></tr><tr data-prio="P0"><td class="mono">T09</td><td><b>基础可视化与自然语言配置</b></td><td><span class="p P0">P0</span></td><td>同一配置可预览、修改、确认</td></tr><tr data-prio="P1"><td class="mono">T10</td><td><b>高级圆桌、智能路由、自主响应及混合策略</b></td><td><span class="p P1">P1</span></td><td>在已提供基本策略基础上加强灵活性和发言控制</td></tr><tr data-prio="P0"><td class="mono">T11</td><td><b>公共/定向消息与基础响应策略</b></td><td><span class="p P0">P0</span></td><td>Leader、指定、人工静默；类型与触发分离</td></tr><tr data-prio="P0"><td class="mono">T12</td><td><b>消息治理、去重、循环限制</b></td><td><span class="p P0">P0</span></td><td>引用不触发、避免重复分配和唤醒</td></tr><tr data-prio="P0"><td class="mono">T13</td><td><b>Team/Task/成员上下文与资源绑定</b></td><td><span class="p P0">P0</span></td><td>权威事实、隔离、按需访问</td></tr><tr data-prio="P0"><td class="mono">T14</td><td><b>基础团队记忆引用</b></td><td><span class="p P0">P0</span></td><td>授权背景与显式长期记忆读取</td></tr><tr data-prio="P1"><td class="mono">T15</td><td><b>团队记忆自动沉淀、审核与冲突处理</b></td><td><span class="p P1">P1</span></td><td>候选经验、来源与跨任务许可</td></tr><tr data-prio="P0"><td class="mono">T16</td><td><b>共享 Workspace 与私有空间</b></td><td><span class="p P0">P0</span></td><td>文件共享、权限、归档</td></tr><tr data-prio="P0"><td class="mono">T17</td><td><b>基础文件版本及并发冲突防护</b></td><td><span class="p P0">P0</span></td><td>防静默覆盖、可追溯修改</td></tr><tr data-prio="P1"><td class="mono">T18</td><td><b>高级合并、共享浏览器/数据/环境</b></td><td><span class="p P1">P1</span></td><td>按资源种类适配</td></tr><tr data-prio="P0"><td class="mono">T19</td><td><b>产物、版本、验收与决策记录</b></td><td><span class="p P0">P0</span></td><td>交付可验证、历史不丢失</td></tr><tr data-prio="P0"><td class="mono">T20</td><td><b>事件目录、静态配置、Hooks</b></td><td><span class="p P0">P0</span></td><td>事件、订阅、动作与校验分离</td></tr><tr data-prio="P0"><td class="mono">T21</td><td><b>动态事件订阅、等待与唤醒</b></td><td><span class="p P0">P0</span></td><td>授权、过期、去重与取消清理</td></tr><tr data-prio="P1"><td class="mono">T22</td><td><b>定时/Heartbeat、业务事件自动创建任务</b></td><td><span class="p P1">P1</span></td><td>例行工作与主动运行</td></tr><tr data-prio="P0"><td class="mono">T23</td><td><b>执行控制、暂停恢复取消与基础 Steer</b></td><td><span class="p P0">P0</span></td><td>控制范围、在途动作状态明确</td></tr><tr data-prio="P0"><td class="mono">T24</td><td><b>局部故障恢复与基础检查点</b></td><td><span class="p P0">P0</span></td><td>状态持久化、不重复已完成工作</td></tr><tr data-prio="P1"><td class="mono">T25</td><td><b>高级回退/补偿及自动干预</b></td><td><span class="p P1">P1</span></td><td>风险动作确认、策略化恢复</td></tr><tr data-prio="P0"><td class="mono">T26</td><td><b>资源权限、角色权限、身份和数据授权</b></td><td><span class="p P0">P0</span></td><td>复用现有身份体系、不越权</td></tr><tr data-prio="P0"><td class="mono">T27</td><td><b>人工审批和审计</b></td><td><span class="p P0">P0</span></td><td>审批绑定作用范围和版本</td></tr><tr data-prio="P0"><td class="mono">T28</td><td><b>成员、任务、事件与协作观测</b></td><td><span class="p P0">P0</span></td><td>链接 Harness 运行详情</td></tr><tr data-prio="P0"><td class="mono">T29</td><td><b>异常检测、统一注意力中心</b></td><td><span class="p P0">P0</span></td><td>阻塞、待审批、重复循环和提醒</td></tr><tr data-prio="P0"><td class="mono">T30</td><td><b>并发、执行时长及基础预算限制</b></td><td><span class="p P0">P0</span></td><td>消耗可见、超限停止新调度</td></tr><tr data-prio="P1"><td class="mono">T31</td><td><b>精细成本分析与多级预算</b></td><td><span class="p P1">P1</span></td><td>分摊、趋势、精细阈值</td></tr><tr data-prio="P0"><td class="mono">T32</td><td><b>Team 模板、草稿和发布版本</b></td><td><span class="p P0">P0</span></td><td>可复用、版本稳定、配置可查</td></tr><tr data-prio="P0"><td class="mono">T33</td><td><b>Teams Hub、发布分享与授权</b></td><td><span class="p P0">P0</span></td><td>作为独立资源发现和调用</td></tr><tr data-prio="P0"><td class="mono">T34</td><td><b>Team as Agent：普通问答及团队任务</b></td><td><span class="p P0">P0</span></td><td>对外统一入口、内部按需协作</td></tr><tr data-prio="P0"><td class="mono">T35</td><td><b>内部 API、事件接口与上层产品集成</b></td><td><span class="p P0">P0</span></td><td>调用、查询、控制、待办、产物</td></tr><tr data-prio="P0"><td class="mono">T36</td><td><b>Agent 整体调用 Team</b></td><td><span class="p P0">P0</span></td><td>不嵌套、身份和递归限制</td></tr><tr data-prio="P1"><td class="mono">T37</td><td><b>A2A、飞书及外部业务集成扩展</b></td><td><span class="p P1">P1</span></td><td>标准开放与授权的触发入口</td></tr><tr data-prio="P1"><td class="mono">T38</td><td><b>本地 Agent / 异构 Agent 实际接入</b></td><td><span class="p P1">P1</span></td><td>V1 预留边界，后续实际验证</td></tr><tr data-prio="P2"><td class="mono">T39</td><td><b>专用团队调试、回放及评估平台</b></td><td><span class="p P2">P2</span></td><td>用户明确后续支持</td></tr><tr data-prio="P2"><td class="mono">T40</td><td><b>Agent 自主招募、动态创建 Agent</b></td><td><span class="p P2">P2</span></td><td>V1 明确不支持</td></tr><tr data-prio="P2"><td class="mono">T41</td><td><b>Team 嵌套、独立 Team 服务身份</b></td><td><span class="p P2">P2</span></td><td>需单独治理与架构评审</td></tr><tr data-prio="P2"><td class="mono">T42</td><td><b>高级协作策略扩展与插件</b></td><td><span class="p P2">P2</span></td><td>可扩展且受治理，不承诺 V1 插件生态</td></tr></tbody></table></div></section>
+<section class="section" id="roadmap"><div class="sec-head"><span class="num">07</span><div><h2>版本规划：先跑通闭环，再增强</h2><p>P0 为第一版核心能力，P1 为后续增强，P2 为明确延后及长期演进。</p></div></div><div class="grid3 road-stats"><div class="tile"><span>P0 · 核心底座</span><b>27 项</b><span>按批次逐步交付</span></div><div class="tile"><span>P1 · 扩展能力</span><b>8 项</b><span>闭环稳定后增强</span></div><div class="tile"><span>P2 · 长期演进</span><b>7 项</b><span>独立专项评审</span></div></div><div class="panel" style="margin:14px 0"><div class="batch"><b>V1-A</b><p><strong>协作内核</strong> · 建队、多任务隔离、动态任务、消息与权限；先跑通一个可复用团队。</p></div><div class="batch"><b>V1-B</b><p><strong>完整受控协作</strong> · 阶段、Hooks、事件等待、Workspace、交付、恢复、注意力中心；验证 N1—N5 示例。</p></div><div class="batch"><b>V1-C</b><p><strong>Pack 业务试点</strong> · 项目内委托、授权、需求变更、版本化返工与最终业务验收。</p></div><div class="batch"><b>V1.x / V2+</b><p><strong>增强与演进</strong> · 独立发布、分享和 Team as Agent 在内部试点后评审。主动运行、本地 Agent、团队记忆等按专项规划。</p></div><div class="note warn">首期映射已有项目服务账号，访问个人资源须显式委托。分批交付和开放时间取决于试点结果。</div></div><div class="filters" id="road-filters"><button data-prio="all" aria-pressed="true">全部 42 项</button><button data-prio="P0" aria-pressed="false">P0 · 27</button><button data-prio="P1" aria-pressed="false">P1 · 8</button><button data-prio="P2" aria-pressed="false">P2 · 7</button></div><div class="tablewrap"><table id="road-table"><thead><tr><th>编号</th><th>需求</th><th>优先级</th><th>交付要点</th></tr></thead><tbody><tr data-prio="P0"><td class="mono">T01</td><td><b>固定/临时 Team、基本配置、归档</b></td><td><span class="p P0">P0</span></td><td>逻辑组织可复用，临时团队历史可查</td></tr><tr data-prio="P0"><td class="mono">T02</td><td><b>Agent Hub 选择、真人成员、角色和人工增删</b></td><td><span class="p P0">P0</span></td><td>V1 禁止自动招募、动态创建</td></tr><tr data-prio="P0"><td class="mono">T03</td><td><b>讨论、Task 与成员会话隔离</b></td><td><span class="p P0">P0</span></td><td>一场讨论可关联多个 Task，各自保存上下文和授权</td></tr><tr data-prio="P0"><td class="mono">T04</td><td><b>Task 生命周期与成功条件</b></td><td><span class="p P0">P0</span></td><td>目标、等待/阻塞、验收、取消和归档</td></tr><tr data-prio="P0"><td class="mono">T05</td><td><b>动态子任务、认领、委派、依赖</b></td><td><span class="p P0">P0</span></td><td>人与 Agent 可动态管理、责任唯一</td></tr><tr data-prio="P0"><td class="mono">T06</td><td><b>任务交接与人工接管</b></td><td><span class="p P0">P0</span></td><td>上下文包、责任变更、回交</td></tr><tr data-prio="P0"><td class="mono">T07</td><td><b>Leader 中心化编排与基本自由协作</b></td><td><span class="p P0">P0</span></td><td>分配、并行、汇总、直接协作</td></tr><tr data-prio="P0"><td class="mono">T08</td><td><b>阶段化编排、条件、门禁</b></td><td><span class="p P0">P0</span></td><td>阶段内动态任务、必要人工确认</td></tr><tr data-prio="P0"><td class="mono">T09</td><td><b>基础可视化与自然语言配置</b></td><td><span class="p P0">P0</span></td><td>同一配置可预览、修改、确认</td></tr><tr data-prio="P1"><td class="mono">T10</td><td><b>高级圆桌、智能路由、自主响应及混合策略</b></td><td><span class="p P1">P1</span></td><td>在已提供基本策略基础上加强灵活性和发言控制</td></tr><tr data-prio="P0"><td class="mono">T11</td><td><b>公共/定向消息与基础响应策略</b></td><td><span class="p P0">P0</span></td><td>Leader、指定、人工静默；类型与触发分离</td></tr><tr data-prio="P0"><td class="mono">T12</td><td><b>消息治理、去重、循环限制</b></td><td><span class="p P0">P0</span></td><td>引用不触发、避免重复分配和唤醒</td></tr><tr data-prio="P0"><td class="mono">T13</td><td><b>Team/Task/成员上下文与资源绑定</b></td><td><span class="p P0">P0</span></td><td>权威事实、隔离、按需访问</td></tr><tr data-prio="P0"><td class="mono">T14</td><td><b>基础团队记忆引用</b></td><td><span class="p P0">P0</span></td><td>授权背景与显式长期记忆读取</td></tr><tr data-prio="P1"><td class="mono">T15</td><td><b>团队记忆自动沉淀、审核与冲突处理</b></td><td><span class="p P1">P1</span></td><td>候选经验、来源与跨任务许可</td></tr><tr data-prio="P0"><td class="mono">T16</td><td><b>共享 Workspace 与私有空间</b></td><td><span class="p P0">P0</span></td><td>文件共享、权限、归档</td></tr><tr data-prio="P0"><td class="mono">T17</td><td><b>基础文件版本及并发冲突防护</b></td><td><span class="p P0">P0</span></td><td>防静默覆盖、可追溯修改</td></tr><tr data-prio="P1"><td class="mono">T18</td><td><b>高级合并、共享浏览器/数据/环境</b></td><td><span class="p P1">P1</span></td><td>按资源种类适配</td></tr><tr data-prio="P0"><td class="mono">T19</td><td><b>产物、版本、验收与决策记录</b></td><td><span class="p P0">P0</span></td><td>按输入版本独立验证，业务驳回只重做受影响工作</td></tr><tr data-prio="P0"><td class="mono">T20</td><td><b>事件目录、静态配置、Hooks</b></td><td><span class="p P0">P0</span></td><td>事件、订阅、动作与校验分离</td></tr><tr data-prio="P0"><td class="mono">T21</td><td><b>动态事件订阅、等待与唤醒</b></td><td><span class="p P0">P0</span></td><td>授权、过期、去重与取消清理</td></tr><tr data-prio="P1"><td class="mono">T22</td><td><b>定时/Heartbeat、业务事件自动创建任务</b></td><td><span class="p P1">P1</span></td><td>例行工作与主动运行</td></tr><tr data-prio="P0"><td class="mono">T23</td><td><b>执行控制、暂停恢复取消与基础 Steer</b></td><td><span class="p P0">P0</span></td><td>控制范围、在途动作状态明确</td></tr><tr data-prio="P0"><td class="mono">T24</td><td><b>局部故障恢复与基础检查点</b></td><td><span class="p P0">P0</span></td><td>状态持久化、不重复已完成工作</td></tr><tr data-prio="P1"><td class="mono">T25</td><td><b>高级回退/补偿及自动干预</b></td><td><span class="p P1">P1</span></td><td>风险动作确认、策略化恢复</td></tr><tr data-prio="P0"><td class="mono">T26</td><td><b>项目与任务范围内的执行授权</b></td><td><span class="p P0">P0</span></td><td>项目账号与个人委托可追踪，撤权后隔离旧会话并复核发布</td></tr><tr data-prio="P0"><td class="mono">T27</td><td><b>人工审批和审计</b></td><td><span class="p P0">P0</span></td><td>审批绑定作用范围和版本</td></tr><tr data-prio="P0"><td class="mono">T28</td><td><b>成员、任务、事件与协作观测</b></td><td><span class="p P0">P0</span></td><td>链接 Harness 运行详情</td></tr><tr data-prio="P0"><td class="mono">T29</td><td><b>异常检测与统一真人待办</b></td><td><span class="p P0">P0</span></td><td>等待对象、时限和升级人明确，多入口只处理一次</td></tr><tr data-prio="P0"><td class="mono">T30</td><td><b>并发、执行时长及基础预算限制</b></td><td><span class="p P0">P0</span></td><td>消耗可见、超限停止新调度</td></tr><tr data-prio="P1"><td class="mono">T31</td><td><b>精细成本分析与多级预算</b></td><td><span class="p P1">P1</span></td><td>分摊、趋势、精细阈值</td></tr><tr data-prio="P0"><td class="mono">T32</td><td><b>团队模板、草稿与配置版本</b></td><td><span class="p P0">P0</span></td><td>项目内启用、授权和任务快照</td></tr><tr data-prio="P2"><td class="mono">T33</td><td><b>Teams Hub、独立发布与分享</b></td><td><span class="p P2">P2</span></td><td>面向更多受众的发现、发布和使用授权</td></tr><tr data-prio="P2"><td class="mono">T34</td><td><b>Team as Agent 对话服务</b></td><td><span class="p P2">P2</span></td><td>已发布入口的问答和团队任务分流</td></tr><tr data-prio="P0"><td class="mono">T35</td><td><b>Pack 内部 API 与事件</b></td><td><span class="p P0">P0</span></td><td>委托、查询、控制、待办、交付与业务验收反馈</td></tr><tr data-prio="P2"><td class="mono">T36</td><td><b>其他 Agent 调用已发布 Team</b></td><td><span class="p P2">P2</span></td><td>整体服务调用、授权和递归限制</td></tr><tr data-prio="P1"><td class="mono">T37</td><td><b>A2A、飞书及外部业务集成扩展</b></td><td><span class="p P1">P1</span></td><td>标准开放与授权的触发入口</td></tr><tr data-prio="P1"><td class="mono">T38</td><td><b>本地 Agent / 异构 Agent 实际接入</b></td><td><span class="p P1">P1</span></td><td>V1 预留边界，后续实际验证</td></tr><tr data-prio="P2"><td class="mono">T39</td><td><b>专用团队调试、回放及评估平台</b></td><td><span class="p P2">P2</span></td><td>用户明确后续支持</td></tr><tr data-prio="P2"><td class="mono">T40</td><td><b>Agent 自主招募、动态创建 Agent</b></td><td><span class="p P2">P2</span></td><td>V1 明确不支持</td></tr><tr data-prio="P2"><td class="mono">T41</td><td><b>Team 嵌套、独立外部服务账号体系</b></td><td><span class="p P2">P2</span></td><td>如需建设，单独评审。首期映射已有项目账号</td></tr><tr data-prio="P2"><td class="mono">T42</td><td><b>高级协作策略扩展与插件</b></td><td><span class="p P2">P2</span></td><td>可扩展且受治理，不承诺 V1 插件生态</td></tr></tbody></table></div></section>
 <section class="section" id="acceptance"><div class="sec-head"><span class="num">08</span><div><h2>怎样才算做成？</h2><p>先用真实协作场景验收，不以 Agent 数量或功能数量代替业务价值。</p></div></div><div class="tablewrap"><table>
 <thead>
 <tr>
-<th>用例</th>
-<th>关键操作</th>
-<th>通过条件</th>
+  <th>用例</th>
+  <th>关键操作</th>
+  <th>通过条件</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>E01 Team 复用</td>
-<td>同一 Team 发起两个不同 Task</td>
-<td>成员、消息、文件、授权、状态不串任务</td>
+  <td>E01 Team 复用</td>
+  <td>同一 Team 发起两个不同 Task</td>
+  <td>成员、消息、文件、授权、状态不串任务</td>
 </tr>
 <tr>
-<td>E02 临时组队</td>
-<td>自然语言提出目标并确认成员</td>
-<td>仅已授权 Hub Agent；人工增删；结束可归档</td>
+  <td>E02 临时组队</td>
+  <td>自然语言提出目标并确认成员</td>
+  <td>仅已授权 Hub Agent；人工增删；结束可归档</td>
 </tr>
 <tr>
-<td>E03 封装式服务</td>
-<td>普通问答再提交复杂任务</td>
-<td>问答不无条件启动全队，复杂任务可追踪产物</td>
+  <td>E03 项目委托</td>
+  <td>项目内启用并授权一个尚未上架的配置版本，由 Pack 委托</td>
+  <td>受理后可查同一协作任务及快照，未获项目授权的调用被拒绝</td>
 </tr>
 <tr>
-<td>E04 动态协作</td>
-<td>创建、认领、委派、插入、交接子任务</td>
-<td>责任与依赖一致，交接后不重复执行</td>
+  <td>E04 动态协作</td>
+  <td>创建、认领、委派、插入、交接子任务</td>
+  <td>责任与依赖一致，交接后不重复执行</td>
 </tr>
 <tr>
-<td>E05 多人讨论</td>
-<td>静默模式聊天，随后明确 @</td>
-<td>未邀请 Agent 不插话；引用消息不触发</td>
+  <td>E05 多人讨论</td>
+  <td>静默模式聊天，随后明确 @</td>
+  <td>未邀请 Agent 不插话；引用消息不触发</td>
 </tr>
 <tr>
-<td>E06 阶段门禁</td>
-<td>配置阶段、Hooks 和人工审批</td>
-<td>缺少条件不得越级，驳回可返工</td>
+  <td>E06 阶段门禁</td>
+  <td>配置阶段、Hooks 和人工审批</td>
+  <td>缺少条件不得越级，驳回可返工</td>
 </tr>
 <tr>
-<td>E07 事件等待</td>
-<td>测试等待开发完成，重复发送完成事件</td>
-<td>仅有效事件触发；等待不需活跃推理；取消后不唤醒</td>
+  <td>E07 事件等待</td>
+  <td>测试等待开发完成，重复发送完成事件</td>
+  <td>仅有效事件触发；等待不需活跃推理；取消后不唤醒</td>
 </tr>
 <tr>
-<td>E08 Workspace 冲突</td>
-<td>两成员修改同一文件</td>
-<td>无静默覆盖；版本可辨识且产物关联明确</td>
+  <td>E08 Workspace 冲突</td>
+  <td>两成员修改同一文件</td>
+  <td>无静默覆盖；版本可辨识且产物关联明确</td>
 </tr>
 <tr>
-<td>E09 故障恢复</td>
-<td>成员执行异常后恢复</td>
-<td>保留已完成结果；不盲重试外部写入</td>
+  <td>E09 故障恢复</td>
+  <td>成员执行异常后恢复</td>
+  <td>保留已完成结果；不盲重试外部写入</td>
 </tr>
 <tr>
-<td>E10 权限隔离</td>
-<td>不同数据权限用户调用同一 Team</td>
-<td>不继承高权成员或创建者权限，产物按授权可见</td>
+  <td>E10 权限隔离</td>
+  <td>不同数据权限用户调用同一 Team</td>
+  <td>不继承高权成员或创建者权限，产物按授权可见</td>
 </tr>
 <tr>
-<td>E11 控制与预算</td>
-<td>超并发、暂停、恢复、取消</td>
-<td>停止新调度，显示在途操作和排队原因</td>
+  <td>E11 控制与预算</td>
+  <td>超并发、暂停、恢复、取消</td>
+  <td>停止新调度，显示在途操作和排队原因</td>
 </tr>
 <tr>
-<td>E12 资源发布</td>
-<td>草稿修改、发布 v2、授权与撤权</td>
-<td>新旧任务版本明确；撤权阻止新访问/调用</td>
+  <td>E12 配置版本与撤权</td>
+  <td>修改草稿、在项目内启用 v2，随后撤权</td>
+  <td>新旧任务快照可区分，撤权阻止后续访问及发布受限结果</td>
 </tr>
 <tr>
-<td>E13 上层调用</td>
-<td>API 创建、查询、补充、控制、取产物</td>
-<td>断线可恢复查询；调用与事件可关联</td>
+  <td>E13 上层调用</td>
+  <td>API 创建、查询、补充、控制、取产物</td>
+  <td>断线可恢复查询；调用与事件可关联</td>
 </tr>
 <tr>
-<td>E14 注意力中心</td>
-<td>审批、阻塞、交接提醒</td>
-<td>正确归属，处理后不重复提醒，无越权泄漏</td>
+  <td>E14 注意力中心</td>
+  <td>审批、阻塞、交接提醒</td>
+  <td>正确归属，处理后不重复提醒，无越权泄漏</td>
 </tr>
 <tr>
-<td>E15 业务目标</td>
-<td>子任务完成但成功条件未达成</td>
-<td>主任务不误完成，提示缺失证据或返工</td>
+  <td>E15 业务目标</td>
+  <td>子任务完成但成功条件未达成</td>
+  <td>主任务不误完成，提示缺失证据或返工</td>
+</tr>
+<tr>
+  <td>E16 讨论交办</td>
+  <td>一条讨论中新建两个任务，再关联已有任务</td>
+  <td>原消息可按权限回访三项工作，各目标、材料和验收人独立</td>
+</tr>
+<tr>
+  <td>E17 多入口待办</td>
+  <td>财务从群里确认口径，随后在 Pack 点击同一待办</td>
+  <td>只记录一次有效决定，两个入口同步。超时和转派显示当前处理人</td>
+</tr>
+<tr>
+  <td>E18 版本与返工</td>
+  <td>v2 测试时提交 v3，订阅和 @ 同时要求验证 v3，Pack 驳回交付</td>
+  <td>v2 报告只证明 v2，v3 只启动一次相同测试。重复驳回只建一轮针对受影响工作的返工</td>
+</tr>
+<tr>
+  <td>E19 撤权与历史</td>
+  <td>成员读过受限材料，撤权后在原群询问，同时收到迟到结果</td>
+  <td>新会话只使用当前可见事实，在途结果按当前受众复核</td>
+</tr>
+<tr>
+  <td>E20 争议裁决</td>
+  <td>两名分析 Agent 给出相反结论，定向验证后仍有分歧</td>
+  <td>指定负责人收到选项、影响与缺失证据，裁决形成可追溯记录</td>
 </tr>
 </tbody>
 </table>
+</div><div class="panel" id="pilot-comparison"><h3>首次试点与三条对照路线</h3><p>选两类真实工作。研发场景由开发提交、独立测试、真人验收，中途安排一次需求变更和一次业务驳回。常规汇总场景选择单个 Agent 可完成的工作。分别用单 Agent、现有 Matrix 路线和新 Teams 处理同批样例，固定输入材料、可用权限、验收标准和变更时点，记录模型、工具与资源差异。三条路线均遵守同一独立验收要求，按场景分别报告结果。</p>
+<div class="tablewrap"><table>
+<thead>
+<tr>
+  <th>指标</th>
+  <th>统计口径</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>首轮业务验收通过率</td>
+  <td>首次提交即获业务验收通过的任务数 / 进入首次业务验收的任务数。另列未交付、失败及取消数，预设驳回样例单列</td>
+</tr>
+<tr>
+  <td>人工协调时间</td>
+  <td>合计人员用于催办、解释、交接及解决歧义的实际分钟数，另记等待时间与必要验收用时</td>
+</tr>
+<tr>
+  <td>交付耗时</td>
+  <td>从受理到最终业务验收通过的墙钟时间，包含等待与返工。尚未通过的任务单列</td>
+</tr>
+<tr>
+  <td>每个合格交付成本</td>
+  <td>同组全部尝试的执行成本（含失败、重试与返工）/ 最终业务验收通过的交付数。记录成本口径，无合格交付时报告总成本及零通过</td>
+</tr>
+</tbody>
+</table></div>
+<p>首次试点先走通 E18。结合每条路线的交付记录、人工时间和成本决定哪些任务适合团队执行。以上为采集方案，结果待试点取得。</p>
 </div><details class="case"><summary><b>产品风险与控制原则</b><span class="plus">+</span></summary><div class="cap-body"><table>
 <thead>
 <tr>
@@ -892,63 +955,83 @@
 </tr>
 </tbody>
 </table>
-</div></details><details class="case"><summary><b>外部参考与调研范围说明</b><span class="plus">+</span></summary><div class="cap-body"><p>以下用于后续架构与产品评审查阅，来自此前讨论中的项目入口；本次文档制作未逐个重新验证最新版本或部署实测，因此不将任何特定版本功能当作本稿承诺。</p>
+</div></details><details class="case"><summary><b>外部参考与调研范围说明</b><span class="plus">+</span></summary><div class="cap-body"><p>下表前半保留产品蓝图的调研线索。末四项及 Claude Code 对照采用 2026-12-06 查阅的官方公开说明，作为设计依据。试点效果以第 8.3 节的同条件对照为准。</p>
 <table>
 <thead>
 <tr>
-<th>产品/方向</th>
-<th>参考入口</th>
-<th>借鉴点</th>
+  <th>产品/方向</th>
+  <th>参考入口</th>
+  <th>借鉴点</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Claude Code Agent Teams</td>
-<td>https://code.claude.com/docs/en/agent-teams</td>
-<td>成员独立会话、共享任务、直接协作、计划控制</td>
+  <td>Claude Code Agent Teams</td>
+  <td><a href="https://code.claude.com/docs/en/agent-teams">官方协作指南</a></td>
+  <td>独立工作项可并行，强顺序依赖的任务用单 Agent 作对照</td>
 </tr>
 <tr>
-<td>Codex</td>
-<td>https://openai.com/index/introducing-the-codex-app/</td>
-<td>并行任务、独立修改空间及工作成果管理</td>
+  <td>Codex</td>
+  <td>https://openai.com/index/introducing-the-codex-app/</td>
+  <td>并行任务、独立修改空间及工作成果管理</td>
 </tr>
 <tr>
-<td>Grok Bot</td>
-<td>https://x.ai/bot</td>
-<td>主动参与、共享入口与跨渠道交互方向</td>
+  <td>Grok Bot</td>
+  <td>https://x.ai/bot</td>
+  <td>主动参与、共享入口与跨渠道交互方向</td>
 </tr>
 <tr>
-<td>DSH Bot / DSH Agent Teams（社区项目）</td>
-<td>https://github.com/omdsh-dev/dsh-bot ; https://github.com/NanmiCoder/dsh-agent-teams</td>
-<td>持久协作、分层记忆、任务调度及消息触发方向</td>
+  <td>DSH Bot / DSH Agent Teams（社区项目）</td>
+  <td>https://github.com/omdsh-dev/dsh-bot ; https://github.com/NanmiCoder/dsh-agent-teams</td>
+  <td>持久协作、分层记忆、任务调度及消息触发方向</td>
 </tr>
 <tr>
-<td>AgentScope AgentTeams</td>
-<td>https://github.com/agentscope-ai/AgentTeams</td>
-<td>现有 Matrix 路线、任务协作与迁移参照</td>
+  <td>AgentScope AgentTeams</td>
+  <td>https://github.com/agentscope-ai/AgentTeams</td>
+  <td>现有 Matrix 路线、任务协作与迁移参照</td>
 </tr>
 <tr>
-<td>Paperclip</td>
-<td>https://github.com/paperclipai/paperclip</td>
-<td>目标、长期运行、预算、组织治理方向</td>
+  <td>Paperclip</td>
+  <td>https://github.com/paperclipai/paperclip</td>
+  <td>目标、长期运行、预算、组织治理方向</td>
 </tr>
 <tr>
-<td>OpenAgents</td>
-<td>https://github.com/openagents-org/openagents</td>
-<td>人机工作空间、异构 Agent、共享资源方向</td>
+  <td>OpenAgents</td>
+  <td>https://github.com/openagents-org/openagents</td>
+  <td>人机工作空间、异构 Agent、共享资源方向</td>
 </tr>
 <tr>
-<td>A2A</td>
-<td>https://a2a-protocol.org/</td>
-<td>对外 Agent 能力描述与任务交换方向</td>
+  <td>A2A</td>
+  <td>https://a2a-protocol.org/</td>
+  <td>对外 Agent 能力描述与任务交换方向</td>
+</tr>
+<tr>
+  <td>Microsoft Teams / Planner</td>
+  <td><a href="https://support.microsoft.com/en-us/teams/platform/create-a-task-from-a-teams-message">从消息创建任务</a></td>
+  <td>从消息交办并把任务回执带回对话</td>
+</tr>
+<tr>
+  <td>Linear</td>
+  <td><a href="https://linear.app/now/our-approach-to-building-the-agent-interaction-sdk">Agent 委托模型</a></td>
+  <td>区分对结果负责的人与受托执行的 Agent</td>
+</tr>
+<tr>
+  <td>AgentScope AgentTeams v1.2.9</td>
+  <td><a href="https://github.com/agentscope-ai/AgentTeams/releases/tag/v1.2.9">官方发布说明</a></td>
+  <td>按已验版本解锁依赖，返工带回被拒版本和原因</td>
+</tr>
+<tr>
+  <td>Microsoft Magentic-One</td>
+  <td><a href="https://www.microsoft.com/en-us/research/articles/magentic-one-a-generalist-multi-agent-system-for-solving-complex-tasks/">规划与进展记录</a></td>
+  <td>持续无进展时重新规划，Cimi 将仍待裁决的分歧交给负责人</td>
 </tr>
 </tbody>
 </table>
-</div></details><div class="panel" style="margin-top:15px"><div class="eyebrow">下一阶段 / architecture review</div><h3 style="margin:0 0 10px">产品蓝图完成后，进入技术架构设计</h3><div class="grid2"><div class="tile"><h3>领域模型与执行</h3><p>权威状态归属、成员 Session 隔离、跨 Runtime 调度、事件等待与恢复。</p></div><div class="tile"><h3>通信与编排</h3><p>可靠消息、事件协议、去重、阶段门禁、策略扩展及循环防护。</p></div><div class="tile"><h3>共享资源与权限</h3><p>Workspace、版本冲突、身份、授权、审批、共享输出与审计。</p></div><div class="tile"><h3>开放与迁移</h3><p>接口、资源发布、上层接入、压测、Matrix 双路线与迁移门槛。</p></div></div><div class="note">本稿定义产品所需行为，不提前选择数据库、消息中间件或部署拓扑。外部产品信息沿用上一轮调研线索，未逐一重新核验最新版本或部署实测。</div></div></section><footer class="foot"><strong>Cimi Harness 解决单 Agent 如何工作；Cimi Teams 解决多人、多 Agent 如何共同完成任务。</strong><br>产品蓝图及规划 · 2026-12-01 · 自包含 HTML，无需联网 · 交互示例为模拟数据</footer></main><script>
+</div></details><div class="panel" style="margin-top:15px"><div class="eyebrow">首期架构与试点</div><h3 style="margin:0 0 10px">核对首期实现依赖</h3><div class="grid2"><div class="tile"><h3>领域模型与执行</h3><p>权威状态归属、成员 Session 隔离、跨 Runtime 调度、事件等待与恢复。</p></div><div class="tile"><h3>通信与编排</h3><p>可靠消息、事件协议、去重、阶段门禁、策略扩展及循环防护。</p></div><div class="tile"><h3>共享资源与权限</h3><p>Workspace、版本冲突、身份、授权、审批、共享输出与审计。</p></div><div class="tile"><h3>开放与迁移</h3><p>Pack 委托与驳回回执、同条件试点、Matrix 双路线与迁移门槛。</p></div></div><div class="note">架构基线与本页的产品规则相互对应。具体接口和试点结果需在真实环境验证。</div></div></section><footer class="foot"><strong>Cimi Harness 解决单 Agent 如何工作；Cimi Teams 解决多人、多 Agent 如何共同完成任务。</strong><br>产品蓝图及规划 · 2026-12-01 · 自包含 HTML，无需联网 · 交互示例为模拟数据</footer></main><script>
 const modeData={leader:{msgs:[['人A','用户 A','分析本周业务指标，给我建议。'],['L','Leader Agent','我来判断复杂度，必要时分配数据和分析工作。']],states:['响应','待委派','待委派'],note:'没有 @ 的消息默认由 Leader 判断是否需要执行或协调。'},mention:{msgs:[['人A','用户 A','@测试 Agent 帮我检查验收标准。'],['测','测试 Agent','收到，我先检查验收标准。']],states:['静默','静默','响应'],note:'明确 @ 只唤醒被指定且有权限的成员。引用历史 @ 不触发。'},human:{msgs:[['人A','用户 A','这个方案是否要调整？'],['人B','用户 B','先讨论一下目标，确定之后再叫 Agent。']],states:['静默','静默','静默'],note:'多人正在讨论，不应该让 Agent 每条消息都推理或插话。'},smart:{msgs:[['人A','用户 A','接口的测试覆盖够不够？'],['测','测试 Agent','路由给我，我来检查测试覆盖。']],states:['未选中','未选中','响应'],note:'系统根据意图和职责选择少量成员；此为 P1 增强方向。'},auto:{msgs:[['人A','用户 A','这个接口设计还有遗漏吗？'],['开','开发 Agent','我有一条关于边界条件的补充。'],['测','测试 Agent','我建议补充失败场景验证。']],states:['不发言','参与','参与'],note:'有资格的成员自主决定是否参与，受权限、轮次与预算限制；完整能力 P1。'}};
 function lines(el,msgs){el.replaceChildren();msgs.forEach(m=>{let d=document.createElement('div');d.className='chat-line';let a=document.createElement('span');a.className='avatar';a.textContent=m[0];let b=document.createElement('div');b.className='bubble';let s=document.createElement('small');s.textContent=m[1];b.append(s,document.createTextNode(m[2]));d.append(a,b);el.append(d);});}
 function statuses(el,rows){el.replaceChildren();rows.forEach(r=>{let d=document.createElement('div');d.className='status-line';let a=document.createElement('span');a.textContent=r[0];let b=document.createElement('span');b.className='status '+(/响应|参与|完成|通过|执行中|已提交/.test(r[1])?'on':/等待|待|阻塞/.test(r[1])?'wait':'');b.textContent=r[1];d.append(a,b);el.append(d);});}
 function mode(k){let x=modeData[k];lines(document.querySelector('#mode-chat'),x.msgs);statuses(document.querySelector('#mode-status'),['Leader Agent','开发 Agent','测试 Agent'].map((n,i)=>[n,x.states[i]]));document.querySelector('#mode-info').textContent=x.note;document.querySelectorAll('#modes button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===k)));}document.querySelectorAll('#modes button').forEach(b=>b.onclick=()=>mode(b.dataset.mode));mode('leader');
-const steps=[{stage:0,msg:[['人','PO','需求：降低订单接口时延，P95 ≤ 1 秒。'],['产','产品 Agent','已生成需求与验收标准，等待确认。']],state:[['需求文档','已提交'],['N1 门禁','等待审批'],['开发 Agent','等待']],note:'前置 Hook 检查验收标准与授权。未确认，不能进入 N2。'},{stage:1,msg:[['人','负责人','确认需求，允许进入 N2。'],['L','Leader','创建开发、测试子任务；开发先执行。']],state:[['需求确认','通过'],['开发任务','执行中'],['测试任务','等待开发完成事件']],note:'测试 Agent 注册动态订阅，释放活跃执行资源；不需要一直轮询。'},{stage:1,msg:[['开','开发 Agent','代码 v2 提交到共享 Workspace。'],['系','Teams','开发完成事件有效，唤醒测试 Agent。']],state:[['开发任务','完成'],['测试任务','执行中'],['Workspace','v2 已提交']],note:'事件需校验依赖和去重，重复投递不应触发重复测试。'},{stage:1,msg:[['测','测试 Agent','P95 仍为 1.3 秒，未达成功条件。'],['L','Leader','新增数据库优化子任务。']],state:[['测试任务','阻塞'],['优化任务','执行中'],['主任务','未完成']],note:'动态新增工作项。完成子任务不等于达到业务目标。'},{stage:2,msg:[['测','测试 Agent','v3 压测达标，P95 0.8 秒。'],['L','Leader','提交交付清单与测试证据。']],state:[['优化任务','完成'],['测试证据','已提交'],['N3 验收','待验收']],note:'产物验收绑定 v3 与实际测试证据，旧版本的批准不会自动转移。'},{stage:3,msg:[['人','负责人','验收通过，批准部署。'],['部','部署 Agent','按授权发布并回传验证结果。']],state:[['N3 验收','通过'],['部署任务','执行中'],['发布记录','等待结果']],note:'审批不是普通聊天。外部写入须有明确授权，状态不明时不能盲目重试。'},{stage:4,msg:[['部','部署 Agent','发布成功，验证通过。'],['L','Leader','交付 Task 完成，反馈纳入后续例行任务。']],state:[['部署验证','完成'],['主任务','完成'],['历史及产物','已提交']],note:'当前 Task 结束并保留记录；后续持续反馈可由 P1 例行任务能力发起。'}];let si=0;function stage(){let s=steps[si];lines(document.querySelector('#stage-chat'),s.msg);statuses(document.querySelector('#stage-status'),s.state);document.querySelector('#stage-note').textContent=s.note;document.querySelectorAll('#stages div').forEach((d,i)=>d.classList.toggle('current',i===s.stage));document.querySelector('#prev').disabled=si===0;document.querySelector('#next').disabled=si===steps.length-1;document.querySelector('#stage-count').textContent=`步骤 ${si+1} / ${steps.length}`;}document.querySelector('#prev').onclick=()=>{si--;stage()};document.querySelector('#next').onclick=()=>{si++;stage()};document.querySelector('#reset').onclick=()=>{si=0;stage()};stage();
+const steps=[{stage:0,msg:[['人','PO','需求：降低订单接口时延，P95 ≤ 1 秒。'],['产','产品 Agent','已生成需求与验收标准，等待确认。']],state:[['需求文档','已提交'],['N1 门禁','等待审批'],['开发 Agent','等待']],note:'前置 Hook 检查验收标准与授权。未确认，不能进入 N2。'},{stage:1,msg:[['人','负责人','确认需求，允许进入 N2。'],['L','Leader','创建开发、测试子任务；开发先执行。']],state:[['需求确认','通过'],['开发任务','执行中'],['测试任务','等待开发完成事件']],note:'测试 Agent 注册动态订阅，释放活跃执行资源；不需要一直轮询。'},{stage:1,msg:[['开','开发 Agent','代码 v2 提交到共享 Workspace。'],['系','Teams','订阅和 Leader 的 @ 指向同一项 v2 测试，合并派发。']],state:[['开发任务','完成'],['测试任务','执行中'],['Workspace','v2 已提交']],note:'保留两个来源，核对工作项、输入版本与验收目的。相同测试只执行一次。'},{stage:1,msg:[['测','测试 Agent','P95 仍为 1.3 秒，未达成功条件。'],['L','Leader','新增数据库优化子任务。']],state:[['测试任务','阻塞'],['优化任务','执行中'],['主任务','未完成']],note:'动态新增工作项。完成子任务不等于达到业务目标。'},{stage:2,msg:[['测','测试 Agent','v3 压测达标，P95 0.8 秒。'],['L','Leader','提交交付清单与测试证据。']],state:[['优化任务','完成'],['测试证据','已提交'],['N3 验收','待验收']],note:'产物验收绑定 v3 与实际测试证据，旧版本的批准不会自动转移。'},{stage:3,msg:[['人','负责人','验收通过，批准部署。'],['部','部署 Agent','按授权发布并回传验证结果。']],state:[['N3 验收','通过'],['部署任务','执行中'],['发布记录','等待结果']],note:'审批不是普通聊天。外部写入须有明确授权，状态不明时不能盲目重试。'},{stage:4,msg:[['部','部署 Agent','发布成功，验证通过。'],['L','Leader','交付 Task 完成，反馈纳入后续例行任务。']],state:[['部署验证','完成'],['主任务','完成'],['历史及产物','已提交']],note:'当前 Task 结束并保留记录；后续持续反馈可由 P1 例行任务能力发起。'}];let si=0;function stage(){let s=steps[si];lines(document.querySelector('#stage-chat'),s.msg);statuses(document.querySelector('#stage-status'),s.state);document.querySelector('#stage-note').textContent=s.note;document.querySelectorAll('#stages div').forEach((d,i)=>d.classList.toggle('current',i===s.stage));document.querySelector('#prev').disabled=si===0;document.querySelector('#next').disabled=si===steps.length-1;document.querySelector('#stage-count').textContent=`步骤 ${si+1} / ${steps.length}`;}document.querySelector('#prev').onclick=()=>{si--;stage()};document.querySelector('#next').onclick=()=>{si++;stage()};document.querySelector('#reset').onclick=()=>{si=0;stage()};stage();
 let cat='全部';function filterCaps(){let q=document.querySelector('#cap-search').value.toLowerCase().trim(),count=0;document.querySelectorAll('details.cap').forEach(d=>{let show=(cat==='全部'||d.dataset.cat===cat)&&d.dataset.search.toLowerCase().includes(q);d.hidden=!show;if(show)count++});document.querySelector('#cap-count').textContent=`显示 ${count} / 18 项能力 · 点击展开详细需求`;};document.querySelectorAll('#cap-filters button').forEach(b=>b.onclick=()=>{cat=b.dataset.cat;document.querySelectorAll('#cap-filters button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));filterCaps()});document.querySelector('#cap-search').oninput=filterCaps;filterCaps();document.querySelectorAll('#road-filters button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#road-filters button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));document.querySelectorAll('#road-table tbody tr').forEach(r=>r.hidden=b.dataset.prio!=='all'&&r.dataset.prio!==b.dataset.prio)});document.querySelector('#print').onclick=()=>{window.print()};if('IntersectionObserver'in window){const o=new IntersectionObserver(entries=>entries.forEach(e=>{if(e.isIntersecting){document.querySelectorAll('.nav a').forEach(a=>a.classList.toggle('active',a.getAttribute('href')==='#'+e.target.id))}}),{rootMargin:'-5% 0px -75% 0px'});document.querySelectorAll('section[id]').forEach(s=>o.observe(s));}
 </script></body></html>
