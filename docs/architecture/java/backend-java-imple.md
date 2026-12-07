@@ -466,14 +466,16 @@ flowchart TB
 
 | 概念 | 说明 |
 |---|---|
-| **Conversation（会话）** | 消息的容器。类型：`TEAM_CHANNEL`（团队群组，普通讨论）、`TASK_THREAD`（任务会话，对应 Team Session）、`SYSTEM`（系统通知）。首版不支持私聊 |
+| **Conversation（会话）** | 消息的容器。类型：`TEAM_CHANNEL`（团队群组，普通讨论）、`TASK_THREAD`（任务会话，对应 Team Session）、`SYSTEM`（系统通知）。会话级携带响应模式 `response_mode`（`LEADER_MANAGED` / `MENTION_ONLY` / `HUMAN_DISCUSSION`）及静默期可读开关 `agents_can_read`。首版不支持私聊 |
 | **Conversation Member** | 会话参与者，可以是人或 Agent，引用 team_member。记录加入时间、角色、免打扰设置、历史可见起点 |
-| **Message** | append-only 的不可变事实。类型：`TEXT`、`RICH`（Markdown）、`FILE`、`CARD`（任务卡、待办卡、审批卡、产物卡）、`SYSTEM`（成员加入、状态变更等）、`AGENT_OUTPUT`（Agent 的最终发言） |
+| **Message** | append-only 的不可变事实。类型：`TEXT`、`RICH`（Markdown）、`FILE`、`CARD`（任务卡、待办卡、审批卡、产物卡）、`SYSTEM`（成员加入、状态变更等）、`AGENT_OUTPUT`（Agent 的最终发言，携带 `draftId`/`attempt` 用于前端流式收敛）。每条消息携带确定性交互意图 `interaction_mode`（`NORMAL` / `ASIDE` / `FAST_ASK`），并预留 `visibility_scope`、`classifications` 与 `context_refs`（引用 DAG / 空间锚点） |
 | **Mention** | 结构化 @ 元数据：`member_id`，或特殊目标 `@all_humans`、`@leader`。**只有结构化 mention 才会触发路由，正文或引用中的 “@” 字符串不触发** |
-| **Reference** | 回复或引用的消息 ID（reply_to）、关联任务、关联产物 |
+| **Reference** | 回复或引用的消息 ID（reply_to）、关联任务、关联产物与 `context_refs` |
 | **Read Cursor** | 每个成员在每个会话中的 `last_read_seq` 与 `last_delivered_seq` |
 
-**关于 `@all`**：`@all` 只用于通知所有真人，**不会唤醒全体 Agent**，否则一条消息就可能触发 N 个 Turn。如需唤醒 Agent，由 Router 根据策略选择候选成员。
+**确定性交互意图（手动离合器）与 `@all`**：
+- 前端向用户提供直觉开关而非要求背诵命令：`ASIDE`（仅群聊/不唤醒 Agent）、会话级 `HUMAN_DISCUSSION`（人工讨论模式，配合 `agents_can_read` 控制静默段是否允许后续 Agent 读取）、`FAST_ASK`（快问）。Router 在 Stage 0（`<5ms`）确定性拦截 `ASIDE` 与未点名的 `HUMAN_DISCUSSION`，消除规则路由对普通闲聊与请求 Leader 之间的歧义。
+- `@all` 只用于通知所有真人，**不会唤醒全体 Agent**，否则一条消息就可能触发 N 个 Turn。如需唤醒 Agent，由 Router 根据策略选择候选成员。
 
 ### 8.3 顺序模型
 
@@ -525,15 +527,17 @@ sequenceDiagram
 ```text
 1. 连接建立: AUTH(token) → AUTH_OK
 2. 打开会话: SUB(conversationId, lastSeq)
-   服务端：若 lastSeq < 当前 seq，先返回 SYNC(messages[lastSeq+1..], hasMore)
+   服务端：若 lastSeq < 当前 seq，先返回 SYNC(messages[lastSeq+1..], nextSeq, hasMore)
+   （即使中间存在撤回/受众过滤/静默不可见消息，服务端仍推进 nextSeq，避免客户端死循环补拉）
 3. 实时消息: PUSH(message{seq})
-   客户端：若 seq == localSeq + 1 → 追加
-           若 seq >  localSeq + 1 → 发现空洞 → 调用 HTTP 拉取 /messages?afterSeq=localSeq
+   客户端：若 seq <= localSeq → 幂等丢弃
+           若 seq == localSeq + 1 → 追加并推进 localSeq
+           若 seq >  localSeq + 1 → 调用 HTTP 拉取 /messages?afterSeq=localSeq，按响应 nextSeq 推进游标（允许合理空洞）
 4. 已读: READ(conversationId, seq) → 更新 read_cursor（合并写，节流 1~2s）
 5. 断线重连: 对所有打开的会话重新 SUB(lastSeq) 补齐
 ```
 
-结论：**推送丢了没关系，靠 seq 空洞检测加拉取补齐**。所以推送不需要 ACK 重传机制，Gateway 也可以保持无状态。
+结论：**推送丢了没关系，靠 `afterSeq` 拉取 + `nextSeq` 推进补齐**（不再强假设可见消息的 `seq` 必须严格连续无空洞）。所以推送不需要 ACK 重传机制，Gateway 也可以保持无状态，同时也为后续受众过滤与 `EPHEMERAL` 消息留出协议兼容性。
 
 **未读数**：`unread = conversation.last_seq - read_cursor.last_read_seq`（再减去自己发送的消息，可近似）。会话列表接口一次批量返回，不逐条计算。
 
@@ -566,16 +570,18 @@ sequenceDiagram
 | **事实通道** | 消息、消息编辑与撤回、任务卡状态 | 是 | 依靠游标补齐，最终必达 |
 | **临时通道** | 在线状态、正在输入、Agent 执行进度（「正在调用工具 X」）、流式输出草稿 | 否（Redis，可丢） | 尽力而为 |
 
-**Agent 流式输出（首版必须支持）**：
+**Agent 流式输出与收敛（首版必须支持）**：
 
-1. Worker 把执行提供方的流式事件（opencode 通过 ACP `session/update` 推送的 `agent_message_chunk`、`agent_thought_chunk`、`tool_call`、`tool_call_update`、`plan`）归一化后，通过 gRPC `ActivationService.StreamProgress` 推给 Java。
-2. Java 按 `activationId` 生成一个**流式草稿消息**：先向会话推送 `EPHEMERAL(kind=STREAM_START, draftId, sender)`，之后推送 `STREAM_DELTA(draftId, seqInDraft, text)`，工具调用推送 `STREAM_TOOL(draftId, toolCallId, title, status)`。
+1. Worker 把执行提供方的流式事件（opencode 通过 ACP `session/update` 推送的 `agent_message_chunk`、`agent_thought_chunk`、`tool_call`、`tool_call_update`、`plan`）归一化后，通过 gRPC `ActivationService.StreamProgress` 推给 Java（携带 `draftId`、`attempt` 与单调递增 `seq`）。
+2. Java 按 `activationId` 生成一个**流式草稿消息**：先向会话推送 `STREAM_START(draftId, attempt, activationId, sender)`，之后推送 `STREAM_DELTA(draftId, attempt, deltaSeq, text)`，工具调用推送 `STREAM_TOOL(draftId, toolCallId, title, status)`。
 3. 增量帧只经 Redis Pub/Sub 扇出，**不落库**。每个草稿在 Redis 中保留累积文本快照（`act:draft:{draftId}`，TTL 10 分钟），晚加入或断线重连的客户端先取快照，再接增量。
-4. Turn 结束时，Worker 调用 `ActivationService.CompleteTurn` 提交最终文本，Java 在一个事务中写入 `AGENT_OUTPUT` 正式消息（分配 seq），推送 `STREAM_END(draftId, messageId, seq)`，客户端用正式消息替换草稿。
-5. Turn 被取消或失败时推送 `STREAM_ABORT(draftId, reason)`，已输出的部分按策略丢弃或作为「已中断」消息落库（默认落库并标注）。
-6. 背压：Java 对每个草稿按 50~100ms 合并增量再扇出；客户端处理不过来时丢弃中间帧，以快照为准。
+4. Turn 结束时，Worker 调用 `ActivationService.CompleteTurn` 提交最终文本，Java 在一个事务中写入 `AGENT_OUTPUT` 正式消息（分配 `seq`，并在消息体中回填 `draftId` 与 `attempt`），推送 `STREAM_END(draftId, attempt, message)`。
+5. **断网重连确定性收敛**：客户端若通过 `SYNC` / `afterSeq` 先收到携带 `(draftId, attempt)` 的正式 `AGENT_OUTPUT` 消息，则**立即丢弃**后续到达的同 `draftId`（且 `<= attempt`）的 `STREAM_DELTA` 帧并移除草稿，杜绝“草稿与正式消息双影”。
+6. Turn 被取消或失败时推送 `STREAM_ABORT(draftId, attempt, reason, message)`，已输出的部分按策略丢弃或作为「已中断」消息落库（默认落库并标注 `interrupted=true`）。
+7. **人类打断围栏（`No-New-Hops Fence`）**：当真人在任务会话中触发暂停/取消或高优打断时，Java 立即立起会话级围栏，停止自动链式唤醒（例如阻止 Agent A 刚发出的 `@B` 继续启动下一跳），并将进行中的 Turn 经 `ControlService` 通知 Worker 停止后按 `interrupted=true` 收敛落盘。
+8. 背压：Java 对每个草稿按 50~100ms 合并增量再扇出；客户端处理不过来时丢弃中间帧，以快照为准。
 
-这样既有实时体验，又不会把半成品写成事实。
+这样既有实时体验，又不会把半成品写成事实，且在断连、重试、人类打断场景下都能确定性收敛。
 
 ### 8.8 人与 Agent 接收消息的方式不同
 
@@ -585,8 +591,8 @@ sequenceDiagram
 | Agent | **Router 决策 → Mailbox 待办 → Worker 领取 → Harness Turn 注入上下文** | 不需要。Agent 没有长连接，只在被唤醒时注入 |
 
 - Agent 成员在会话中有成员身份（可以被 @、可以发言、有已读游标），**但不占用 WebSocket 连接**。
-- Mailbox 只保存**触发引用**（消息 ID、事件 ID、任务 ID）、触发原因、优先级和因果链，不复制消息原文。
-- Worker 组装上下文时，通过 gRPC `GetActivationContext` 取回：触发消息原文、该成员在本会话的消费游标之后的相关增量、共享上下文摘要、任务状态。Java 按该 Agent 当前的权限过滤后返回。
+- Mailbox 只保存**触发引用**（消息 ID、事件 ID、任务 ID）、触发原因、优先级和因果链，不复制消息原文；对普通聊天消息触发的待办设置短防抖窗口（默认 `mailbox.debounce.ms = 2000`），避免用户连续发送多条消息被拆成多个冗余 Turn。
+- Worker 组装上下文时，通过 gRPC `GetActivationContext` 取回**结构化授权事实包**（触发待办、消费游标后的增量消息、活跃决策黑板、任务状态、产物引用与会话摘要，已按该 Agent 当前权限过滤），再在 Worker 侧按 **L0–L3 Cache-Safe** 分层渲染为提供方输入，Java 不耦合模型 Prompt 格式。
 
 ### 8.9 Agent 之间的对话：异步、可持久化、带防循环
 
@@ -681,11 +687,11 @@ sequenceDiagram
 | `MailboxService.AckBatch` | 逐条确认处理结果（已处理 / 跳过 / 失败可重试 / 失败终止） |
 | `ActivationService.Report` | 上报 Activation 生命周期，写入 Java 投影 |
 | `ActivationService.StreamProgress` | 客户端流：执行进度与流式输出，转发到 IM 临时通道 |
-| `ActivationService.CompleteTurn` | 提交 Turn 最终输出，由 Java 写成正式 `AGENT_OUTPUT` 消息 |
-| `PermissionService.Decide` | 执行提供方请求权限时（如 ACP `session/request_permission`），由 Java 按策略决定或转为真人待办 |
-| `ContextService.GetActivationContext` | 获取本次 Turn 所需的上下文包（已按权限过滤） |
-| `ExecutionContextService.Issue` | 为本次 Turn 签发执行令牌（成员、会话、任务、权限范围、有效期） |
-| `ControlService.WatchControls` | 服务端流：暂停、取消、恢复等控制命令下发给 Worker |
+| `ActivationService.CompleteTurn` | 提交 Turn 最终输出、用量（含分离的 `active_exec_ms` / `wait_duration_ms`）与 `draftId`/`attempt`，Java 写成正式 `AGENT_OUTPUT` 消息 |
+| `PermissionService.RequestPermission` / `GetPermissionDecision` | **异步权限契约**：执行提供方请求权限时（如 ACP `session/request_permission`），Java 按策略立即返回决定或生成真人待办返回 `PENDING` 票据；人工决出后经 `ControlService` 推送 `PERMISSION_DECIDED`（断连重连可调 `GetPermissionDecision` 补查） |
+| `ContextService.GetActivationContext` | 获取本次 Turn 所需的**结构化授权事实包**（已按权限过滤；Prompt L0–L3 渲染由 Worker 负责） |
+| `ExecutionContextService.IssueMcpCredential` | 为成员会话签发或轮换 Teams MCP 凭证 |
+| `ControlService.WatchControls` / `AckControl` | 服务端流：暂停、取消、权限决策结果（`PERMISSION_DECIDED`）、会话关闭等控制命令下发给 Worker |
 
 Worker 需要读取的协作事实全部通过上述接口获取，**不直连数据库**。
 
@@ -731,9 +737,9 @@ Tools 的清单和描述根据成员权限与协作策略**动态裁剪**，没�
 | definition | `def_collab_definition` / `def_definition_version` | 策略、阶段、Hook、预算配置 jsonb |
 | session | `sess_team_session` | team_id、kind（DISCUSSION/TASK）、snapshot_id、root_task_id、status |
 | session | `sess_member_session` | session_id、member_id、harness_session_id、status（ACTIVE/ISOLATED） |
-| im | `im_conversation` | type、session_id、team_id、last_seq、status（ACTIVE/ARCHIVED） |
+| im | `im_conversation` | type、session_id、team_id、response_mode、agents_can_read、last_seq、status（ACTIVE/ARCHIVED） |
 | im | `im_conversation_member` | conversation_id、member_id、joined_at、history_visible_from_seq、mute |
-| im | `im_message`（**按月分区**） | conversation_id、seq，**唯一键 (conversation_id, seq)**、sender_member_id、type、content jsonb、reply_to、causation_id、chain_depth、client_msg_id，唯一键 (sender, client_msg_id) |
+| im | `im_message`（**按月分区**） | conversation_id、seq、sender_member_id、type、interaction_mode、visibility_scope、classifications、context_refs、draft_id、attempt、content jsonb、reply_to、causation_id、chain_depth、client_msg_id |
 | im | `im_message_mention` | message_id、target_member_id / special |
 | im | `im_read_cursor` | (conversation_id, member_id) 主键、last_read_seq |
 | router | `rt_route_decision` | message_id、path（NONE/FAST/SLOW）、targets、rule_version、model_version、reason |

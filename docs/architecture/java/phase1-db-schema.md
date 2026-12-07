@@ -531,6 +531,8 @@ erDiagram
 | description | varchar(512) | | |
 | is_default | boolean | not null | 是否团队默认群组 |
 | status | varchar(16) | not null | `ACTIVE` / `ARCHIVED` |
+| response_mode | varchar(24) | not null default `'LEADER_MANAGED'` | 会话级响应模式：`LEADER_MANAGED` / `MENTION_ONLY` / `HUMAN_DISCUSSION`（团队群组默认 `MENTION_ONLY`，任务会话默认 `LEADER_MANAGED`） |
+| agents_can_read | boolean | not null default true | `HUMAN_DISCUSSION` 模式下，静默期产生的消息是否允许后续唤醒的 Agent 读取 |
 | history_visibility | varchar(16) | not null | `ALL` / `SINCE_JOIN`；一期由系统按类型设默认值，不开放修改 |
 | last_seq | bigint | not null default 0 | 当前最大消息序号；发消息时 `UPDATE … SET last_seq = last_seq + 1 RETURNING` 分配 |
 | last_message_id | varchar(64) | | |
@@ -572,6 +574,10 @@ erDiagram
 | sender_member_id | varchar(64) | | 系统消息为空 |
 | sender_type | varchar(16) | not null | `HUMAN` / `AGENT` / `SYSTEM` |
 | type | varchar(16) | not null | `TEXT` / `MARKDOWN` / `FILE` / `IMAGE` / `CARD` / `SYSTEM` / `AGENT_OUTPUT` |
+| interaction_mode | varchar(16) | not null default `'NORMAL'` | 确定性交互意图：`NORMAL`（普通消息）/ `ASIDE`（仅群聊，Stage 0 禁唤 Agent）/ `FAST_ASK`（快问预留） |
+| visibility_scope | varchar(16) | not null default `'CONVERSATION'` | 可见范围：`CONVERSATION`（全会话，一期默认）/ `DIRECTED` / `EPHEMERAL`（为后续耳语与受众隔离预留） |
+| classifications | jsonb | not null default `'[]'` | 数据分级与污点标签集合（一期默认空数组，为后续 RBAC / 个人污点门禁预留） |
+| context_refs | jsonb | | 显式引用与溯源预留（`parentMessageIds`、`artifactAnchors`、`decisionIds`） |
 | content | jsonb | not null | 按类型的结构（附录 18.6） |
 | content_text | text | | 纯文本，用于搜索与摘要 |
 | reply_to_message_id | varchar(64) | | 回复 / 引用 |
@@ -579,6 +585,8 @@ erDiagram
 | causation_id | varchar(64) | | |
 | chain_depth | int | not null default 0 | 人发的消息为 0，Agent 触发的每级 +1 |
 | activation_id | varchar(64) | | Agent 消息所属 Activation |
+| draft_id | varchar(64) | | `AGENT_OUTPUT` 对应的流式草稿 ID，供前端与瞬态流确定性去重收敛 |
+| attempt | int | | 关联流式生成尝试序号（从 1 递增），配合 `draft_id` 丢弃迟到流帧 |
 | interrupted | boolean | not null | Agent 输出因取消或失败而中断 |
 | status | varchar(16) | not null | `NORMAL` / `RECALLED` |
 | recalled_at | timestamp | | |
@@ -708,7 +716,7 @@ erDiagram
 | status | varchar(16) | not null | `READY` / `LEASED` / `DONE` / `SKIPPED` / `FAILED` / `CANCELLED` |
 | activation_id | varchar(64) | | 被哪个 Activation 处理 |
 | attempt | int | not null default 0 | 已尝试次数 |
-| available_at | timestamp | not null | 重试退避后的可领取时间 |
+| available_at | timestamp | not null | 可领取时间：审批/控制类为 `now()`；普通聊天触发默认加短防抖延迟（`mailbox.debounce.ms`）以合并连发消息；重试退避时推后 |
 | result_note | varchar(512) | | |
 | 【公共字段】【版本】 | | | |
 
@@ -745,13 +753,18 @@ erDiagram
 | fencing_token | bigint | not null | 领取时的 token |
 | worker_id | varchar(128) | not null | |
 | status | varchar(16) | not null | `CLAIMED` / `SUBMITTED` / `RUNNING` / `SUCCEEDED` / `FAILED` / `CANCELLED` / `UNKNOWN` |
+| draft_id | varchar(64) | | 本次执行在 IM 临时通道中的流式草稿 ID |
+| attempt | int | not null default 1 | 本次 Activation 的执行尝试序号 |
 | stop_reason | varchar(32) | | ACP stopReason：`end_turn` / `cancelled` / `max_tokens` / `max_turn_requests` / `refusal` |
+| yield_kind | varchar(32) | not null default `'NONE'` | 合作式让出语义：`NONE` / `YIELD_CHECKPOINT` / `YIELD_SUSPEND` / `YIELD_WAIT_EVENT`（一期 opencode 默认 `NONE`，为 Harness 零算力等待预留） |
 | retryable | boolean | | 失败是否可重试 |
 | error_code | varchar(64) | | |
 | error_message | varchar(1024) | | |
 | final_message_id | varchar(64) | | 落库的正式输出消息 |
 | input_tokens | bigint | | |
 | output_tokens | bigint | | |
+| active_exec_ms | bigint | | 不含人工/事件等待的活跃执行时长（毫秒），用于执行超时与效率核算 |
+| wait_duration_ms | bigint | not null default 0 | 等待工具审批、外部依赖或事件的墙钟时长（毫秒），不计入执行超时 |
 | claimed_at | timestamp | not null | |
 | started_at | timestamp | | |
 | ended_at | timestamp | | |
@@ -871,22 +884,26 @@ erDiagram
 
 约束：`uk_acceptance (task_id, input_hash, purpose, round)`：同一版本同一轮只有一条记录。
 
-### 11.5 task_decision 决策记录
+### 11.5 task_decision 决策记录（轻量活共识黑板）
 
 | 字段 | 类型 | 约束 | 说明 |
 |---|---|---|---|
 | id | varchar(64) | PK | 32 位无横线 UUID |
 | task_id | varchar(64) | not null | |
 | team_session_id | varchar(64) | not null | |
+| kind | varchar(24) | not null default `'DECISION'` | 条目类型：`GOAL`（目标）/ `DECISION`（拍板结论）/ `CONSTRAINT`（硬约束）/ `OPEN_CONFLICT`（待裁决冲突） |
+| status | varchar(16) | not null default `'ACTIVE'` | 生命周期：`PROPOSED` / `ACTIVE` / `SUPERSEDED` |
+| human_verified | boolean | not null default false | 真人确认或手动编辑后置 true；**Agent 禁止静默覆写，存在分歧只能新增 `OPEN_CONFLICT`** |
 | title | varchar(256) | not null | |
-| content | text | not null | 决策内容 |
+| content | text | not null | 决策或约束内容 |
 | reason | text | | |
 | evidence | jsonb | | 证据：消息 ID、产物版本 ID、链接 |
 | decided_by_member_id | varchar(64) | not null | |
-| source_message_id | varchar(64) | | 来源消息 |
-| 【公共字段】 | | | |
+| source_message_id | varchar(64) | | 主来源消息（兼容单条溯源） |
+| source_message_ids | jsonb | | 多消息溯源 ID 列表 |
+| 【公共字段】【版本】 | | | |
 
-索引：`(task_id, create_time DESC)`。
+索引：`(task_id, status, create_time DESC)`。
 
 ---
 
@@ -1292,14 +1309,16 @@ erDiagram
 ```json
 {
   "mode": "CONSERVATIVE",
+  "defaultResponseMode": "LEADER_MANAGED",
   "leaderDefaultResponder": true,
   "humanChatSilent": true,
+  "debounceMs": 2000,
   "agentMayInitiate": false,
   "allHumansWakesAgents": false
 }
 ```
 
-含义：显式 @ 的 Agent 被唤醒；在任务会话中没有 @ 任何人时，由 Leader 默认响应；人与人之间的讨论默认不唤醒；`@全体真人` 不唤醒 Agent。
+含义：Stage 0 先按消息 `interaction_mode`（`ASIDE` 必拦截）与会话 `response_mode`（`HUMAN_DISCUSSION` 静默）做确定性分流；显式 `@` 的 Agent 必然唤醒；在 `LEADER_MANAGED` 任务会话中没有 `@` 任何人且为 `NORMAL` 消息时，由 Leader 默认响应并在 `debounceMs` 内合并连发消息；`@全体真人` 不唤醒 Agent。
 
 ### 18.4 防护参数 `guard_policy`
 
@@ -1332,7 +1351,7 @@ erDiagram
 | `FILE` / `IMAGE` | `{ "fileId": "…", "name": "…", "size": 1024, "mimeType": "…", "caption": "…" }` |
 | `CARD` | `{ "cardType": "TASK" \| "TODO" \| "ARTIFACT" \| "ACCEPTANCE", "refId": "…", "snapshot": { … } }`；snapshot 只用于首屏展示，客户端按 refId 拉取最新状态 |
 | `SYSTEM` | `{ "event": "MEMBER_JOINED" \| "MEMBER_REMOVED" \| "RENAMED" \| "TASK_STATUS" \| "ARCHIVED" \| "GUARD_BLOCKED" …, "params": { … }, "text": "…" }` |
-| `AGENT_OUTPUT` | `{ "markdown": "…", "toolCalls": [ { "id": "…", "title": "…", "status": "completed" } ], "stopReason": "end_turn" }` |
+| `AGENT_OUTPUT` | `{ "markdown": "…", "draftId": "…", "attempt": 1, "toolCalls": [ { "id": "…", "title": "…", "status": "completed" } ], "stopReason": "end_turn" }` |
 
 ### 18.7 待办内容 `ap_human_todo.content`
 
@@ -1355,6 +1374,7 @@ erDiagram
 | `todo.permission.timeout_seconds` | `600` |
 | `todo.default_due_hours` | `24` |
 | `mailbox.lease.ttl_seconds` | `60` |
+| `mailbox.debounce.ms` | `2000` |
 | `agent.session.idle_reclaim_seconds` | `900` |
 
 ### 18.9 事件信封（outbox 与 Kafka 消息体）

@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cimi-teams.internal/contracts/events/mailbox-ready.schema.json",
+  "title": "MailboxReadyEvent",
+  "description": "Kafka topic `teams.mailbox` (partition key: memberSessionId) wake-up notification envelope.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventId",
+    "type",
+    "schemaVersion",
+    "occurredAt",
+    "aggregateType",
+    "aggregateId",
+    "data"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "mailbox.ready"
+    },
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO-8601 timestamp with +08:00 offset"
+    },
+    "aggregateType": {
+      "const": "MEMBER_SESSION"
+    },
+    "aggregateId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "memberSessionId"
+    },
+    "aggregateVersion": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "causationId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string"
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "memberSessionId",
+        "teamId",
+        "providerCode",
+        "readyCount",
+        "topPriority"
+      ],
+      "properties": {
+        "memberSessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "teamId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "providerCode": {
+          "type": "string",
+          "enum": ["OPENCODE_ACP", "CIMI_HARNESS"]
+        },
+        "readyCount": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "topPriority": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

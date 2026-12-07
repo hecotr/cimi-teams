@@ -156,13 +156,13 @@ flowchart LR
 
 | 编号 | 功能 | 说明 / 关键规则 | 优先级 | 操作者 |
 |---|---|---|---|---|
-| IM-020 | 发送文本 / Markdown 消息 | `client_msg_id` 幂等；落库后 ack 返回 seq；长度上限 | P0 | 人 / Agent |
+| IM-020 | 发送文本 / Markdown 消息 | `client_msg_id` 幂等；支持确定性交互意图 `interaction_mode`（`NORMAL` / `ASIDE` / `FAST_ASK`）与 `context_refs`；落库后 ack 返回 seq；长度上限 | P0 | 人 / Agent |
 | IM-021 | 结构化 @ | @成员、@Leader、@全体真人；**只有结构化 mention 才触发路由**；Agent 不会被 `@all` 唤醒 | P0 | 人 / Agent |
 | IM-022 | 回复 / 引用消息 | 带 reply_to；引用正文中的 @ 不触发 | P0 | 人 / Agent |
 | IM-023 | 发送文件 / 图片 | 先上传到文件服务，再以文件消息引用 | P0 | 人 / Agent |
 | IM-024 | 卡片消息 | 任务卡、待办卡、审批卡、产物卡、验收卡；卡片状态实时刷新，以权威数据为准 | P0 | 系统 |
 | IM-025 | 系统消息 | 成员加入或退出、会话改名、任务状态变化、阶段变化等 | P0 | 系统 |
-| IM-026 | 拉取历史消息 | 按 seq 前后翻页；`afterSeq` 用于补齐空洞 | P0 | 人 / Agent |
+| IM-026 | 拉取历史消息 | 按 seq 前后翻页；`afterSeq` 返回 `nextSeq` 用于空洞容错补齐 | P0 | 人 / Agent |
 | IM-027 | 实时推送 | WebSocket 推送新消息、编辑、撤回 | P0 | 系统 |
 | IM-028 | 断线补齐 | 重连时按 lastSeq 同步 | P0 | 系统 |
 | IM-029 | 编辑消息 | 保留历史版本；默认不重新唤醒 Agent | P1 | 人 |
@@ -183,7 +183,7 @@ flowchart LR
 | IM-040 | 在线状态 | 人员在线、离开、离线，基于心跳 | P0 | 系统 |
 | IM-041 | 正在输入 | 人员正在输入的提示 | P1 | 人 |
 | IM-042 | Agent 执行状态 | Agent 空闲、排队、思考中、执行工具 X、等待审批 | P0 | 系统 |
-| IM-043 | Agent 流式输出 | **首版支持**逐字流式草稿（STREAM_START / DELTA / TOOL / END / ABORT）；断线重连可取草稿快照续看；Turn 结束后写成正式 `AGENT_OUTPUT` 消息 | P0 | 系统 |
+| IM-043 | Agent 流式输出 | **首版支持**逐字流式草稿（`STREAM_START / DELTA / TOOL / END / ABORT`，带 `draftId`/`attempt`）；断线重连可取草稿快照续看并确定性去重收敛；Turn 结束后写成正式 `AGENT_OUTPUT` 消息 | P0 | 系统 |
 | IM-044 | 强制下线 / 取消订阅 | 撤权、移除成员、会话归档时推送 KICK | P0 | 系统 |
 
 ---
@@ -464,12 +464,12 @@ flowchart LR
 | AG-002 | 智能路由 | 规则不能确定时调用轻量模型；超时或低置信时降级 | P1 | 系统 |
 | AG-003 | Fast Path 快速回答 | 查询进度、成员状态、产物位置、简短总结；以「Teams 助手」身份回答；只读、不唤醒 Agent | P1 | 系统 |
 | AG-004 | 写入 Mailbox | 结构化 @、任务分配、订阅命中、依赖解锁、审批结果都写入统一的待办 | P0 | 系统 |
-| AG-005 | 待办去重与聚合 | dedup_key 去重；同一任务的相关消息聚合成一个 Turn；独立任务和审批不合并 | P0 | 系统 |
+| AG-005 | 待办去重与聚合 | dedup_key 去重；普通消息支持短防抖窗口（默认 2s）合并连发消息；同一任务的相关消息聚合成一个 Turn；独立任务和审批不合并 | P0 | 系统 |
 | AG-006 | 优先级与公平性 | 紧急或控制类待办优先；跨成员公平调度 | P1 | 系统 |
 | AG-007 | 领取 / 续期 / 确认（Worker 接口） | 租约 + fencing；同一 Member Session 串行 | P0 | Worker |
-| AG-008 | 上下文包 | 为本次 Turn 组装触发消息、增量消息、共享摘要、任务状态、可用 Tools（按权限过滤） | P0 | Worker |
-| AG-009 | 执行令牌签发 | 每个 Activation 签发一个短期令牌 | P0 | Worker |
-| AG-010 | Activation 投影 | 接收 Worker 上报的生命周期，供界面展示 | P0 | Worker |
+| AG-008 | 结构化上下文事实包 | 为本次 Turn 返回已按权限过滤的结构化事实包（触发消息、增量消息、活跃决策黑板、任务状态、产物引用、会话摘要）；由 Worker 按 L0–L3 渲染为提供方 Prompt | P0 | Worker |
+| AG-009 | 执行凭证签发 | 为成员会话签发/轮换 Teams MCP 凭证，配合有效租约逐次鉴权 | P0 | Worker |
+| AG-010 | Activation 投影 | 接收 Worker 上报的生命周期及分离的 `active_exec_ms` / `wait_duration_ms`，供界面与治理使用 | P0 | Worker |
 | AG-011 | 执行进度转发 | 工具调用级进度和流式输出转发到 IM 临时通道 | P0 | Worker |
 
 ### 10.2 Agent 可调用的能力（Teams MCP Tools）
@@ -517,7 +517,7 @@ Agent 通过 MCP Tools 调用以下能力，每次调用都逐次鉴权，Tool �
 | AG-062 | 执行提供方注册 | Provider 类型（首期 `OPENCODE_ACP`，后续 `CIMI_HARNESS`）、能力声明（是否支持会话恢复、流式、取消） | P0 | 人（管理员） |
 | AG-063 | Agent 试运行 | 在管理界面给 Agent 发一条测试指令，查看流式输出与工具调用，用于配置调试 | P1 | 人 |
 | AG-064 | Agent 定义下发 | Worker 按 Agent 定义渲染 opencode 配置；定义变更后，新启动的进程生效 | P0 | 系统 |
-| AG-065 | 工具权限决策 | 处理 ACP `session/request_permission`：按平台禁止项、Agent 工具策略、协作策略自动决定，否则转真人待办；超时默认拒绝 | P0 | 系统 / 人 |
+| AG-065 | 异步工具权限决策 | 处理 ACP `session/request_permission`：按平台禁止项、Agent 工具策略、协作策略立即决定，否则生成真人待办返回 `PENDING` 票据并经控制流异步推送结果；超时默认拒绝 | P0 | 系统 / 人 |
 | AG-066 | 会话级「总是允许」 | 只在当前 Member Session 生效，可查看、可撤销 | P0 | 人 |
 | AG-067 | 成员会话级 MCP 凭证 | `session/new` 时注入；Java 校验凭证且要求存在有效租约；撤权时立即作废 | P0 | 系统 |
 | AG-068 | 进程状态查看 / 强制结束 | 展示 Worker 上报的 opencode 进程状态（所在节点、所属会话、空闲时长），管理员可强制结束 | P1 | 人（管理员） |

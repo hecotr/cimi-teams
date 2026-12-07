@@ -1,0 +1,439 @@
+syntax = "proto3";
+
+package cimi.teams.worker.v1;
+
+option java_multiple_files = true;
+option java_package = "com.cimi.teams.contracts.worker.v1";
+option java_outer_classname = "WorkerProto";
+option go_package = "github.com/hecotr/cimi-teams/contracts/gen/go/cimi/teams/worker/v1;workerv1";
+
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/struct.proto";
+
+// ============================================================================
+// MailboxService: 待办领取、租约续期与批量确认
+// ============================================================================
+service MailboxService {
+  // 领取某个成员会话的一批待办。成员会话已有有效租约时返回 ALREADY_EXISTS (MB_4092)。
+  rpc ClaimBatch(ClaimBatchRequest) returns (ClaimBatchResponse);
+
+  // 按 TTL/2 周期续期，旧 fencing_token 返回 FAILED_PRECONDITION (MB_4091)。
+  rpc RenewLease(RenewLeaseRequest) returns (RenewLeaseResponse);
+
+  // 主动释放租约：未处理的待办退回 READY。
+  rpc ReleaseLease(ReleaseLeaseRequest) returns (ReleaseLeaseResponse);
+
+  // 逐条确认待办处理结果，并释放租约。
+  rpc AckBatch(AckBatchRequest) returns (AckBatchResponse);
+}
+
+message ClaimBatchRequest {
+  string member_session_id = 1;
+  string worker_id = 2;
+  int32 max_items = 3; // 默认 20
+}
+
+message ClaimBatchResponse {
+  string activation_id = 1; // Java 生成
+  string request_id = 2;    // 稳定请求 ID，用于执行提供方去重与对账
+  int64 fencing_token = 3;
+  google.protobuf.Timestamp lease_expires_at = 4;
+  repeated MailboxItem items = 5; // 已按聚合规则组成一批，可能为空（无待办时）
+  MemberSessionInfo session = 6;
+  string draft_id = 7;            // 本次执行的流式草稿 ID，供 StreamProgress 与 CompleteTurn 关联
+  int32 attempt = 8;              // 尝试序号（从 1 递增）
+}
+
+message MailboxItem {
+  string item_id = 1;
+  string trigger_type = 2;     // MESSAGE_MENTION / LEADER_DEFAULT / TASK_ASSIGNED / DEPENDENCY_UNLOCKED / APPROVAL_RESULT / HUMAN_ANSWER / ACCEPTANCE_RESULT / MANUAL_WAKE
+  string trigger_ref_type = 3; // MESSAGE / TASK / TODO
+  string trigger_ref_id = 4;
+  string task_id = 5;
+  int32 priority = 6;
+  int32 chain_depth = 7;
+}
+
+message MemberSessionInfo {
+  string member_session_id = 1;
+  string team_session_id = 2;
+  string team_member_id = 3;
+  string member_display_name = 4;
+  string provider_code = 5;       // OPENCODE_ACP / CIMI_HARNESS
+  string provider_session_id = 6; // 为空表示需要新建会话
+  AgentRuntimeConfig agent_config = 7;
+  string workspace_root_path = 8; // Task Workspace 在共享文件系统中的路径
+  repeated PathGrant path_grants = 9;
+}
+
+message AgentRuntimeConfig {
+  string agent_definition_id = 1;
+  int32 version_no = 2;
+  string model = 3;
+  string instructions = 4;
+  google.protobuf.Struct tool_policy = 5;
+  google.protobuf.Struct extra_mcp_servers = 6;
+  google.protobuf.Struct limits = 7;
+  bool auto_post_output = 8;
+}
+
+message PathGrant {
+  string path_prefix = 1;
+  string access = 2; // RO / RW
+}
+
+message RenewLeaseRequest {
+  string member_session_id = 1;
+  string activation_id = 2;
+  int64 fencing_token = 3;
+}
+
+message RenewLeaseResponse {
+  google.protobuf.Timestamp lease_expires_at = 1;
+}
+
+message ReleaseLeaseRequest {
+  string member_session_id = 1;
+  string activation_id = 2;
+  int64 fencing_token = 3;
+  string reason = 4;
+}
+
+message ReleaseLeaseResponse {}
+
+message AckBatchRequest {
+  string activation_id = 1;
+  int64 fencing_token = 2;
+  repeated ItemAck acks = 3;
+}
+
+message ItemAck {
+  string item_id = 1;
+  string result = 2; // DONE / SKIPPED / FAILED_RETRYABLE / FAILED
+  string note = 3;
+}
+
+message AckBatchResponse {
+  bool has_more_ready = 1; // 该成员会话还有 READY 待办，Worker 可立即再次领取
+}
+
+// ============================================================================
+// ContextService: 返回按权限过滤的结构化协作事实包（Prompt L0-L3 渲染由 Worker 负责）
+// ============================================================================
+service ContextService {
+  rpc GetActivationContext(GetActivationContextRequest) returns (ActivationContext);
+}
+
+message GetActivationContextRequest {
+  string activation_id = 1;
+  int64 fencing_token = 2;
+  bool force_bootstrap = 3; // true：Worker 主动重建会话时要求返回完整 L1 引导事实
+}
+
+message ActivationContext {
+  bool bootstrap = 1;                              // true：新会话或重建会话的首次 Turn（注入 L1 冻结态）
+  TeamCollabSpec collab_spec = 2;                  // L1：团队协作说明、响应模式与自治策略摘要
+  MemberRoleInfo member_role = 3;                  // L1：当前成员角色、职责与团队成员名录
+  TaskContextSnapshot task = 4;                    // L1/L3：当前任务目标、验收标准、状态与依赖摘要
+  repeated DecisionEntry active_decisions = 5;     // L3：活跃活共识黑板（human_verified 优先）
+  repeated DeltaMessage delta_messages = 6;        // L3：自 consumed_seq 后的增量可见消息（已跳过不可读区间）
+  repeated ArtifactRef authorized_artifacts = 7;   // L1/L3：已授权的产物与文件引用
+  repeated TriggerItem triggers = 8;               // L3：触发本次唤醒的待办与事件摘要
+  ConversationSummarySnapshot latest_summary = 9;  // L3：最近分段摘要（重建或长历史时提供）
+  int64 consumed_seq_after = 10;                   // 本次注入后的消费游标，CompleteTurn 时回传
+  int64 decisions_version = 11;                    // 决策黑板版本摘要（用于检测漂移）
+  bool previous_turn_interrupted = 12;             // true：上一轮因宕机或取消中断，提醒核对 Workspace
+}
+
+message TeamCollabSpec {
+  string team_id = 1;
+  string team_name = 2;
+  string conversation_id = 3;
+  string response_mode = 4;                // LEADER_MANAGED / MENTION_ONLY / HUMAN_DISCUSSION
+  string instructions_markdown = 5;        // 协作定义中的自然语言规范
+  repeated string available_mcp_tools = 6; // 本次授权裁剪后的可用 MCP 工具名列表
+}
+
+message MemberRoleInfo {
+  string member_id = 1;
+  string display_name = 2;
+  bool is_leader = 3;
+  string responsibility = 4;
+  repeated TeamMemberBrief teammates = 5;
+}
+
+message TeamMemberBrief {
+  string member_id = 1;
+  string display_name = 2;
+  string member_type = 3; // HUMAN / AGENT
+  bool is_leader = 4;
+  string responsibility = 5;
+}
+
+message TaskContextSnapshot {
+  string task_id = 1;
+  string root_task_id = 2;
+  string title = 3;
+  string description = 4;
+  string completion_criteria = 5;
+  string status = 6;
+  string priority = 7;
+  string acceptance_mode = 8;
+  repeated string upstream_task_summaries = 9;
+  repeated string open_todo_summaries = 10;
+}
+
+message DecisionEntry {
+  string decision_id = 1;
+  string kind = 2; // GOAL / DECISION / CONSTRAINT / OPEN_CONFLICT
+  string title = 3;
+  string content = 4;
+  bool human_verified = 5;
+  google.protobuf.Timestamp updated_at = 6;
+}
+
+message DeltaMessage {
+  string message_id = 1;
+  int64 seq = 2;
+  string sender_member_id = 3;
+  string sender_name = 4;
+  string sender_type = 5;      // HUMAN / AGENT / SYSTEM
+  string interaction_mode = 6; // NORMAL / ASIDE / FAST_ASK
+  string text = 7;
+  repeated string mentioned_member_ids = 8;
+  string reply_to_message_id = 9;
+  google.protobuf.Timestamp created_at = 10;
+}
+
+message ArtifactRef {
+  string artifact_id = 1;
+  string name = 2;
+  string version_id = 3;
+  int32 version_no = 4;
+  string source_path = 5;
+  string uri = 6;
+  string note = 7;
+}
+
+message TriggerItem {
+  string item_id = 1;
+  string trigger_type = 2;
+  string ref_type = 3;
+  string ref_id = 4;
+  string task_id = 5;
+  string summary = 6;
+}
+
+message ConversationSummarySnapshot {
+  int64 covered_to_seq = 1;
+  string summary_text = 2;
+}
+
+// ============================================================================
+// ExecutionContextService: 成员会话级 MCP 凭证签发与轮换
+// ============================================================================
+service ExecutionContextService {
+  rpc IssueMcpCredential(IssueMcpCredentialRequest) returns (IssueMcpCredentialResponse);
+}
+
+message IssueMcpCredentialRequest {
+  string member_session_id = 1;
+  string activation_id = 2;
+  int64 fencing_token = 3;
+}
+
+message IssueMcpCredentialResponse {
+  string mcp_url = 1;    // Teams MCP Server 地址（Streamable HTTP）
+  string credential = 2; // 放入 Authorization 请求头；旧凭证同时作废
+}
+
+// ============================================================================
+// ActivationService: 生命周期上报、流式输出与 Turn 终态提交
+// ============================================================================
+service ActivationService {
+  rpc Report(ReportRequest) returns (ReportResponse);
+
+  // 客户端流：流式事件。Java 按 50~100ms 合并后扇出到 IM 临时通道。
+  rpc StreamProgress(stream ProgressEvent) returns (StreamProgressResponse);
+
+  // Turn 结束：提交最终输出、分离的活跃/等待耗时与用量，Java 写入正式消息、记账、更新游标。
+  rpc CompleteTurn(CompleteTurnRequest) returns (CompleteTurnResponse);
+}
+
+message ReportRequest {
+  string activation_id = 1;
+  int64 fencing_token = 2;
+  int32 status_seq = 3; // 单调递增，乱序的旧上报被忽略
+  string status = 4;    // SUBMITTED / RUNNING / UNKNOWN
+  string provider_session_id = 5;
+  google.protobuf.Timestamp at = 6;
+}
+
+message ReportResponse {}
+
+message ProgressEvent {
+  string activation_id = 1;
+  int64 fencing_token = 2;
+  int64 seq = 3;       // 事件序号，从 1 递增
+  string draft_id = 4; // 对应 ClaimBatchResponse.draft_id
+  int32 attempt = 5;   // 对应 ClaimBatchResponse.attempt
+  oneof event {
+    TextDelta text_delta = 10;
+    TextDelta thought_delta = 11; // 不推给普通成员，只进入执行详情
+    ToolCall tool_start = 12;
+    ToolCall tool_update = 13;
+    Plan plan = 14;
+  }
+}
+
+message TextDelta {
+  string text = 1;
+}
+
+message ToolCall {
+  string tool_call_id = 1;
+  string title = 2;
+  string kind = 3;
+  string status = 4;
+  string summary = 5;
+}
+
+message Plan {
+  repeated PlanEntry entries = 1;
+}
+
+message PlanEntry {
+  string content = 1;
+  string status = 2;
+  string priority = 3;
+}
+
+message StreamProgressResponse {
+  int64 last_accepted_seq = 1;
+}
+
+message CompleteTurnRequest {
+  string activation_id = 1;
+  int64 fencing_token = 2;
+  string outcome = 3;     // SUCCEEDED / FAILED / CANCELLED / YIELDED
+  string stop_reason = 4; // end_turn / cancelled / max_tokens / max_turn_requests / refusal
+  string final_text = 5;  // 累积的最终输出（Markdown）
+  bool retryable = 6;
+  string error_code = 7;
+  string error_message = 8;
+  Usage usage = 9;
+  int64 consumed_seq = 10; // 来自 ActivationContext.consumed_seq_after
+  google.protobuf.Timestamp ended_at = 11;
+  string draft_id = 12;    // 回填正式消息，供前端原子去重收敛
+  int32 attempt = 13;
+  string yield_kind = 14;  // NONE / YIELD_CHECKPOINT / YIELD_SUSPEND / YIELD_WAIT_EVENT
+}
+
+message Usage {
+  int64 input_tokens = 1;
+  int64 output_tokens = 2;
+  int64 duration_ms = 3;     // 总耗时（active_exec_ms + wait_duration_ms）
+  string model = 4;
+  int64 active_exec_ms = 5;  // 不含人工/事件等待的活跃执行时长
+  int64 wait_duration_ms = 6; // 等待工具审批/事件/外部依赖的墙钟时长
+  int64 cached_tokens = 7;   // Prompt Cache 命中 Token 数（可选）
+}
+
+message CompleteTurnResponse {
+  string final_message_id = 1;
+  int64 final_message_seq = 2;
+}
+
+// ============================================================================
+// PermissionService: 异步非阻塞工具权限决策（票据模型）
+// ============================================================================
+service PermissionService {
+  // 非阻塞：策略命中立即返回 DECIDED；需人工审批时生成待办并立即返回 PENDING + todo_id，
+  // 人工决出或超时后由 Java 经 ControlService.WatchControls 推送 PERMISSION_DECIDED。
+  rpc RequestPermission(RequestPermissionRequest) returns (RequestPermissionResponse);
+
+  // 控制流断连重连时的幂等补查接口。
+  rpc GetPermissionDecision(GetPermissionDecisionRequest) returns (GetPermissionDecisionResponse);
+}
+
+message RequestPermissionRequest {
+  string activation_id = 1;
+  int64 fencing_token = 2;
+  string tool_call_id = 3;
+  string tool_kind = 4;
+  string title = 5;
+  string args_digest = 6;              // Worker 侧先做脱敏与截断
+  repeated string offered_options = 7; // ALLOW_ONCE / ALLOW_ALWAYS / REJECT_ONCE / REJECT_ALWAYS
+}
+
+message RequestPermissionResponse {
+  string status = 1;                        // DECIDED / PENDING
+  string decision = 2;                      // status=DECIDED 时有值
+  string source = 3;                        // PLATFORM_DENY / AGENT_POLICY / SESSION_RULE / HUMAN / TIMEOUT
+  string todo_id = 4;                       // status=PENDING 时返回真人待办 ID
+  google.protobuf.Timestamp expires_at = 5; // status=PENDING 时返回超时截止时间
+}
+
+message GetPermissionDecisionRequest {
+  string activation_id = 1;
+  int64 fencing_token = 2;
+  string todo_id = 3;
+}
+
+message GetPermissionDecisionResponse {
+  string status = 1;   // PENDING / DECIDED
+  string decision = 2;
+  string source = 3;
+}
+
+// ============================================================================
+// ControlService: 控制命令服务端流（取消 / 暂停 / 权限结果下发）
+// ============================================================================
+service ControlService {
+  rpc WatchControls(WatchControlsRequest) returns (stream ControlCommand);
+  rpc AckControl(AckControlRequest) returns (AckControlResponse);
+}
+
+message WatchControlsRequest {
+  string worker_id = 1;
+}
+
+message ControlCommand {
+  string command_id = 1;
+  string type = 2; // CANCEL_ACTIVATION / CLOSE_MEMBER_SESSION / REVOKE_CREDENTIAL / PERMISSION_DECIDED
+  string activation_id = 3;
+  string member_session_id = 4;
+  string reason = 5;
+  PermissionDecisionPayload permission_decision = 6; // type=PERMISSION_DECIDED 时填充
+}
+
+message PermissionDecisionPayload {
+  string todo_id = 1;
+  string tool_call_id = 2;
+  string decision = 3; // ALLOW_ONCE / ALLOW_ALWAYS / REJECT_ONCE / REJECT_ALWAYS
+  string source = 4;   // HUMAN / TIMEOUT
+}
+
+message AckControlRequest {
+  string command_id = 1;
+  string result = 2;
+  string note = 3;
+}
+
+message AckControlResponse {}
+
+// ============================================================================
+// ReconcileService: Worker 存活上报与故障对账
+// ============================================================================
+service ReconcileService {
+  rpc ReportAlive(ReportAliveRequest) returns (ReportAliveResponse);
+}
+
+message ReportAliveRequest {
+  string worker_id = 1;
+  repeated string running_activation_ids = 2;
+}
+
+message ReportAliveResponse {
+  repeated string activation_ids_to_abort = 1;
+}

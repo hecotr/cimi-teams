@@ -1,7 +1,7 @@
 # Agent 接入设计：opencode + ACP（首期执行提供方）
 
-> **文档定位**：说明首期如何把 opencode 作为 Agent 的底层执行提供方，通过 ACP（Agent Client Protocol）接入 Cimi Teams，以及 Java 侧需要承担的职责。\
-> 日期：2026-12-06\
+> **文档定位**：说明首期如何把 opencode 作为 Agent 的底层执行提供方，通过 ACP（Agent Client Protocol）接入 Cimi Teams，以及 Java 侧与 Worker（Agent Runtime）各自承担的职责。\
+> 日期：2026-12-07（升级为结构化上下文事实包、L0–L3 Prompt 分层、异步权限契约与 `ExecutionDriver` 抽象）\
 > 状态：**草案待评审**。ACP 方法名与字段以 ACP 官方规范为准；opencode 的配置注入方式、`session/load` 支持情况等需要按选定的 opencode 版本实测确认。\
 > 相关文档：[Java 后端技术架构](backend-java-imple.md) · [Java 应用功能清单](backend-java-features.md) · [跨语言分层](../backend-implementation.md)
 
@@ -13,11 +13,12 @@
 |---|---|
 | 首期谁来执行 Agent | **opencode**，以 `opencode acp` 子进程方式运行 |
 | 用什么协议驱动 | **ACP**：JSON-RPC 2.0，经 stdio 通信。Teams 一方是 ACP **Client**，opencode 是 ACP **Agent** |
-| ACP Client 放在哪 | **Dispatch Worker 的 Runner 组件**（与 opencode 进程同机、同容器网络）。stdio 协议要求 Client 和 Agent 进程在一起，Java 不直接持有 opencode 进程 |
-| Java 负责什么 | Agent 定义、执行提供方注册、Teams MCP Server、权限决策、上下文组装、流式输出转发与落库、执行投影、审计与预算 |
-| 和 Harness 的关系 | 抽象为 **Agent Provider**。首期只实现 `OPENCODE_ACP`；`CIMI_HARNESS` 后续接入同一套 Java 契约，Java 代码不需要改 |
+| ACP Client 放在哪 | **Dispatch Worker（Agent Runtime）的 `OpencodeAcpDriver`**（与 opencode 进程同机、同容器网络）。stdio 协议要求 Client 和 Agent 进程在一起，Java 不直接持有 opencode 进程 |
+| Java 负责什么 | Agent 定义、执行提供方注册、Teams MCP Server、异步权限决策与真人待办、**结构化授权事实包组装**、流式输出转发与落库、执行投影、审计与预算 |
+| Worker 负责什么 | 消费唤醒、**L0–L3 Cache-Safe Prompt 渲染与长会话压缩**、统一 `ExecutionDriver` 驱动、进程生命周期、异步权限桥接、活跃/等待耗时统计 |
+| 和 Harness 的关系 | Worker 内部抽象为 **`ExecutionDriver`**（对应 Java 侧 **Agent Provider** 注册）。首期只实现 `OPENCODE_ACP`（`OpencodeAcpDriver`）；`CIMI_HARNESS`（`CimiHarnessDriver`，支持零算力 `YIELD_SUSPEND` / `YIELD_WAIT_EVENT`）后续接入同一套 Java 契约，Java 代码不需要改 |
 
-一句话：**Java 只认「Agent Provider 契约」，opencode 和 ACP 的细节全部封装在 Worker 的适配器里。**
+一句话：**Java 只认「结构化协作事实 + Agent Provider 契约」，Prompt 拼接、会话压缩以及 opencode/ACP/Harness 的细节全部封装在 Worker 的 `ExecutionDriver` 里。**
 
 ---
 
@@ -28,41 +29,45 @@ flowchart LR
     subgraph Java[Java 模块化单体]
         DEF[Agent 定义 / Provider 注册]
         MB[Mailbox / Activation 投影]
-        CTX[上下文组装]
-        PERM[权限决策 PermissionService]
+        CTX[结构化事实上下文包]
+        PERM[异步权限决策 PermissionService]
+        CTRL[控制命令流 ControlService]
         MCP[Teams MCP Server]
         IM[IM 流式草稿 / 正式消息]
     end
-    subgraph Worker[Dispatch Worker]
-        RUN[Runner · ACP Client]
+    subgraph Worker[Dispatch Worker · Agent Runtime]
+        PA[L0-L3 Prompt 组装与压缩]
+        RUN[ExecutionDriver · OpencodeAcpDriver]
     end
     subgraph Sandbox[执行容器]
         OC[opencode acp 进程]
         WS[(Task Workspace 挂载)]
     end
     AIG[AI 网关]
-    MB -- gRPC ClaimBatch / GetActivationContext --> RUN
+    MB -- gRPC ClaimBatch --> RUN
+    CTX -- gRPC GetActivationContext(结构化事实) --> PA --> RUN
     RUN -- stdio JSON-RPC (ACP) --> OC
     OC -- session/update --> RUN
     RUN -- StreamProgress / CompleteTurn --> IM
     OC -- session/request_permission --> RUN
-    RUN -- PermissionService.Decide --> PERM
+    RUN -- gRPC RequestPermission(非阻塞) --> PERM
+    CTRL -- PERMISSION_DECIDED / CANCEL --> RUN
     OC -- MCP over HTTP --> MCP
     OC -- 模型调用 --> AIG
     OC --- WS
     DEF -- 渲染 opencode 配置 --> RUN
 ```
 
-| 职责 | Java | Worker / Runner（ACP Client） | opencode（ACP Agent） |
+| 职责 | Java | Worker / Agent Runtime（`ExecutionDriver`） | opencode（ACP Agent） |
 |---|---|---|---|
 | Agent 定义（模型、指令、工具权限策略） | **权威存储**、版本化 | 读取后渲染成 opencode 配置 | 按配置运行 |
 | 进程生命周期 | — | 启动、复用、回收、崩溃重启 | — |
-| ACP 会话 | 保存 `provider_session_id` 映射 | 调用 `session/new`、`session/load` | 维护会话历史 |
-| 每次 Turn 的输入 | **组装上下文包**（已按权限过滤） | 转成 ACP ContentBlock，调用 `session/prompt` | 执行推理与工具 |
-| 流式输出 | 转发到 IM 临时通道；结束时**落正式消息** | 把 `session/update` 归一化后推给 Java | 推送 `session/update` |
-| 工具权限请求 | **按策略决定**，或转为真人待办 | 转发 `session/request_permission` 并回填结果 | 等待结果 |
+| ACP 会话与压缩 | 保存 `provider_session_id` 映射与 `consumed_seq` | 调用 `session/new`、`session/load`，决定上下文压缩或会话重建 | 维护会话历史 |
+| 每次 Turn 的输入 | **返回按权限过滤的结构化事实包** | 按 **L0–L3 Cache-Safe** 分层渲染为 ACP ContentBlock，调用 `session/prompt` | 执行推理与工具 |
+| 流式输出 | 转发到 IM 临时通道；结束时**落正式消息（带 `draftId`/`attempt`）** | 把 `session/update` 归一化后推给 Java，拆分活跃与等待耗时 | 推送 `session/update` |
+| 工具权限请求 | **按策略立即决定**，或生成真人待办返回 `PENDING` 票据；决出后经 `ControlService` 推送 | 调用异步 `RequestPermission`，本地挂起 ACP 请求直至收到控制流结果或超时 | 等待结果 |
 | 协作动作（发言、建任务、提交产物） | **Teams MCP Server** 鉴权并执行 | — | 调用 MCP Tools |
-| 取消 | 下发控制命令 | 调用 `session/cancel` | 停止当前 Turn |
+| 取消 | 下发控制命令并立起 `No-New-Hops` 围栏 | 调用 `session/cancel` | 停止当前 Turn |
 | 文件 | Workspace 元数据、锁、产物发布 | 把 Task Workspace 挂载为 cwd | 在 cwd 内读写 |
 
 ---
@@ -111,24 +116,30 @@ Worker 读取 Agent 定义后渲染为 opencode 配置文件，在启动进程�
 
 ---
 
-## 5. 权限决策
+## 5. 异步权限决策（非阻塞 gRPC 票据模型）
 
 opencode 在执行需要授权的工具（例如执行命令、修改文件）时，会向 Client 发 `session/request_permission`，附带工具调用信息和可选项（`allow_once`、`allow_always`、`reject_once`、`reject_always`）。
+
+**关键改造**：Java 与 Worker 之间**不使用 600 秒同步阻塞 RPC**，改为「异步票据 + `ControlService` 推送 + 断连补查」模型，避免 Java 实例滚动发布或网络闪断误杀审批中的执行：
 
 ```mermaid
 sequenceDiagram
     participant OC as opencode
-    participant R as Runner
+    participant R as Worker (OpencodeAcpDriver)
     participant J as Java PermissionService
+    participant C as Java ControlService
     participant H as 真人
     OC->>R: session/request_permission(toolCall, options)
-    R->>J: gRPC Decide(activationId, toolCall)
+    R->>J: gRPC RequestPermission(activationId, toolCall)
     alt 策略直接允许 / 拒绝
-        J-->>R: allow_once / reject_once
+        J-->>R: status=DECIDED (allow_once / reject_once)
     else 需要人工
         J->>H: 生成真人待办（审批卡片）
-        H-->>J: 批准 / 拒绝
-        J-->>R: 决定
+        J-->>R: status=PENDING (todo_id, expires_at) — 立即返回
+        Note over R: 记录等待开始时间(计入 wait_duration_ms)，<br/>本地挂起 ACP 请求并继续按周期 RenewLease
+        H-->>J: 批准 / 拒绝（或 db-scheduler 超时触发 REJECT_ONCE）
+        J->>C: 推送 ControlCommand(PERMISSION_DECIDED, todo_id, decision)
+        C-->>R: 收到决策（控制流断连重连时调用 GetPermissionDecision 补查）
     end
     R-->>OC: outcome(selected optionId)
 ```
@@ -137,7 +148,8 @@ sequenceDiagram
 |---|---|
 | 决策顺序 | 平台禁止项 → Agent 定义的 `tool_policy` → 协作定义的策略 → 已有的「本会话总是允许」记录 → 都不命中则转人工 |
 | `allow_always` | 只在**当前 Member Session** 内生效，记录在 Java，可随时撤销；不会写成全局放行 |
-| 人工等待 | 生成真人待办，带超时（默认 10 分钟）；超时视为 `reject_once`。等待期间 Turn 仍占用进程，所以超时不宜过长 |
+| 人工等待与耗时分离 | 生成真人待办，带超时（默认 10 分钟）；超时由 Java 侧 `db-scheduler` 确定性判定为 `REJECT_ONCE` 并下发控制流。等待期间仅计入 **`wait_duration_ms`**，**不计入** `active_exec_ms` 执行超时；等待期间 Worker 照常续租 |
+| 向 Harness 零算力等待演进 | 首期 `opencode` 受限于 stdio 协议需保活进程等待；后续 `CimiHarnessDriver` 接入后，可直接将 `PENDING` 映射为合作式 `YIELD_SUSPEND` 释放容器算力，审批完成后由新 Turn 恢复，Java 契约无需变更 |
 | 审计 | 每次决策记录：工具、参数摘要、决策来源、决策人 |
 
 ---
@@ -157,17 +169,18 @@ Turn 结束时 Runner 把累积的 `agent_message_chunk` 文本作为最终输�
 
 ---
 
-## 7. 上下文注入与 Teams MCP
+## 7. 结构化上下文注入、L0–L3 Prompt 分层与 Teams MCP
 
-**首次 Turn（会话新建时）** 的 prompt 包含：
+为保持 Java 对模型与 Provider 提示词格式无知，并保护多 Turn 下的 **Prompt Cache 命中率**，上下文字段按「Java 提供结构化事实 → Worker 按 L0–L3 渲染」分工：
 
-1. 团队协作说明（协作定义中的自然语言部分）。
-2. 该成员的角色与职责。
-3. Teams MCP Tools 的使用约定，例如「需要其他成员处理时用 `post_message` 并 @ 对方」「完成后用 `submit_for_acceptance` 提交」。
-4. 当前任务目标与状态。
-5. 触发本次唤醒的消息或事件。
+| 层次 | 内容 | 权威来源 | 生命周期与缓存属性 |
+|---|---|---|---|
+| **L0 领域基座** | Agent 定义中的 `instructions` + Teams MCP 协作工具使用约定 | Java `AgentRuntimeConfig` → Worker 渲染 | 按 Agent 定义版本冻结 |
+| **L1 任务初始态** | 团队协作说明、成员角色与职责、当前任务目标与验收标准、初始产物引用 | Java `GetActivationContext`（`bootstrap=true`）→ Worker 渲染 | **按 `member_session_id` 冻结**，仅首次 Turn 注入，后续绝不改写 |
+| **L2 历史轨迹** | Provider 侧已提交的线性历史 Turn | opencode / Harness 会话历史 | 只追加（Append-Only） |
+| **L3 本轮动态后缀** | 触发本次唤醒的待办/消息、自 `consumed_seq` 后的增量消息、活共识决策（`human_verified` 优先）、任务状态与产物增量、会话摘要（如有） | Java `GetActivationContext`（结构化事实包）→ Worker 渲染 | **仅追加在最新一次 `session/prompt` 末尾** |
 
-**后续 Turn** 只注入增量：触发消息、该成员消费游标之后的相关消息、任务状态变化、新的共享上下文摘要。全部由 Java `GetActivationContext` 组装并按权限过滤。
+- **长会话压缩归属（明确 A5 边界）**：日常单会话内压缩交由执行提供方（opencode / Harness）处理；当触发撤权隔离、Provider 不可恢复（`loadSession=false`）或 Worker 检测到上下文超限时，由 Worker 主动新建会话并以 `bootstrap=true` 请求 Java 下发结构化重建事实包（目标 + 活跃决策 + 最新分段摘要 + 未消费增量 + 产物引用）。
 
 **Teams MCP 鉴权**：
 
@@ -204,10 +217,10 @@ Turn 结束时 Runner 把累积的 `agent_message_chunk` 文本作为最终输�
 | 模块 | 新增内容 | 功能编号 |
 |---|---|---|
 | `agent`（新增模块） | Agent 定义 CRUD、版本、Provider 注册、能力声明 | AG-060 ~ AG-064 |
-| `mailbox` | Activation 投影增加 `provider`、`provider_session_id`、`stop_reason` | AG-010 |
-| `grant` / `approval` | `PermissionService.Decide`、会话级「总是允许」记录、权限待办 | AG-065、AG-066 |
-| `im` | 流式草稿帧、`CompleteTurn` 落正式消息 | IM-043 |
-| `context` | 首次 Turn 引导上下文、重建上下文 | AG-008 |
+| `mailbox` | Activation 投影增加 `provider`、`provider_session_id`、`stop_reason`、`active_exec_ms`、`wait_duration_ms`、`yield_kind` | AG-010 |
+| `grant` / `approval` | 异步 `PermissionService.RequestPermission` / `GetPermissionDecision`、控制流推送 `PERMISSION_DECIDED`、会话级「总是允许」记录、权限待办 | AG-065、AG-066 |
+| `im` | 流式草稿帧（带 `draftId`/`attempt` 收敛）、`CompleteTurn` 落正式消息、`No-New-Hops` 打断围栏 | IM-043 |
+| `context` | 结构化授权事实包（支持首次引导、增量与会话重建） | AG-008 |
 | MCP Server | 成员会话级凭证、「有效租约」校验 | AG-067 |
 | `admin` / `ops` | Runner 与进程状态查看（由 Worker 上报）、强制结束进程 | AG-068 |
 
@@ -221,4 +234,4 @@ Turn 结束时 Runner 把累积的 `agent_message_chunk` 文本作为最终输�
 | A2 | opencode 的配置注入方式（模型、工具权限、指令） | PoC |
 | A3 | `session/request_permission` 在 opencode 中覆盖哪些工具，与 opencode 自身权限配置的关系 | PoC |
 | A4 | 单节点可承载的 opencode 进程数、冷启动耗时 | 压测 |
-| A5 | 长会话的上下文压缩由 opencode 自己处理还是由 Teams 主动新建会话 | PoC + 评审 |
+| A5 | opencode 长会话自动压缩的实测触发水位，以及 Worker 主动新建会话重建上下文的阈值标定（归属已明确：常规由 Provider 压缩，超限/隔离/无法 `loadSession` 时由 Worker 重建） | PoC + 压测 |
