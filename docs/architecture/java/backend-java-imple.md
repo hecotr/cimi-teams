@@ -70,7 +70,7 @@
 
 | 类别 | 内容 |
 |---|---|
-| 组织事实 | 租户/项目映射、Team、Member、Role、Collaboration Definition 及其版本、Team Session、运行快照 |
+| 组织事实 | 项目、Team、Member、Role、Collaboration Definition 及其版本、Team Session、运行快照 |
 | 通信事实 | 会话（群组/任务线程）、消息原文、结构化 @、引用、会话内顺序（seq）、可见受众、已读游标 |
 | 工作事实 | 根任务、子任务动态图、依赖、认领、状态机、阶段、验收记录、返工轮次 |
 | 规则与门禁 | Policy、Hook、事件订阅、Guard 预算与因果链、审批 |
@@ -243,7 +243,7 @@ flowchart TB
 | 弹性 | Resilience4j | 熔断、重试、限流、舱壁（AI 网关、Harness、Pack 调用） |
 | 指标 | Micrometer + Prometheus | — |
 | 链路 | Micrometer Tracing + OpenTelemetry | 跨 Pack、Teams、Worker、Harness 传递 Trace |
-| 日志 | Logback + JSON Encoder + MDC | traceId、tenantId、teamId、sessionId |
+| 日志 | Logback + JSON Encoder + MDC | traceId、userId、teamId、sessionId |
 | 密钥 | 公司 KMS / Vault | 数据库与中间件凭证、签名密钥 |
 
 ### 4.4 构建、测试与交付
@@ -288,7 +288,7 @@ cimi-teams-server/
 ├── teams-platform/                  # 平台基础模块（无业务语义）
 │   ├── platform-core/               # ID、错误码、Result、时间、上下文
 │   ├── platform-web/                # 统一响应、异常处理、幂等过滤器、分页
-│   ├── platform-data/               # MyBatis 配置、乐观锁、审计字段、多租户拦截
+│   ├── platform-data/               # MyBatis 配置、乐观锁、审计字段、分区维护
 │   ├── platform-messaging/          # Outbox、Inbox、Relay、MQ 抽象
 │   ├── platform-security/           # 认证、权限评估、执行令牌
 │   ├── platform-statemachine/       # 轻量状态机框架
@@ -341,7 +341,8 @@ task/
 
 | 模块 | 职责 | 拥有的核心数据 | 发布的主要事件 |
 |---|---|---|---|
-| `iam` | 用户同步、登录态、角色、项目成员映射 | user、role、user_role | `user.disabled` |
+| `iam` | 用户同步、登录态、平台角色与权限点 | user、role、user_role | `user.disabled` |
+| `project` | Teams 内建的简单项目：项目与项目成员；二期与 Pack 项目映射 | project、project_member | `project.*` |
 | `org` | Team、成员（人 / Agent）、团队角色、团队生命周期、版本与启用 | team、team_member、team_version、team_enablement | `team.*`、`member.*` |
 | `definition` | Collaboration Definition、阶段模板、策略、版本管理 | collab_definition、definition_version | `definition.published` |
 | `session` | Team Session、运行快照、Member Session 映射 | team_session、session_snapshot、member_session | `session.*` |
@@ -365,7 +366,7 @@ task/
 | `audit` | 审计日志（谁在何时对什么做了什么） | audit_log | — |
 | `integration` | 防腐层：Pack、Harness、文件管理、Agent Hub、AI 网关、连接器网关 | integration_call_log、pack_delegation | `pack.*` |
 | `query` | 跨模块读模型：工作台、看板、注意力中心 | 投影表 | — |
-| `admin` | 管理后台：系统配置、字典、租户、运维操作 | sys_config、dict | — |
+| `admin` | 管理后台：系统配置、字典、运维操作 | sys_config、dict | — |
 | `ops` | 对账、死信处理、人工干预、数据修复 | reconcile_task、dead_letter | — |
 
 ### 6.2 模块依赖方向
@@ -425,11 +426,11 @@ flowchart TB
 
 | 基础模块 | 能力 | 实现要点 |
 |---|---|---|
-| **ID 生成** | 全局唯一、按时间有序 | UUIDv7（数据库主键与对外 ID）。会话内消息序号用独立的 seq（见 8.3） |
+| **ID 生成** | 全局唯一 | 【已确认】32 位无横线 UUID（MyBatis-Plus `ASSIGN_UUID`），存为 `varchar(64)`。UUID 无序，排序与分页一律用 `create_time` 或会话内 `seq`（见 8.3） |
 | **统一响应与错误码** | `{code, message, data, traceId}`；错误码分段（模块前缀 + 编号） | 业务异常 `BizException(ErrorCode)`，全局处理器统一转换，HTTP 状态码语义正确 |
-| **请求上下文** | 当前用户、租户、项目、执行主体（人 / Agent / 系统）、traceId、来源入口 | `RequestContext` 在 Web、MCP、gRPC、MQ 消费四种入口统一填充。虚拟线程下用 ThreadLocal 加 MDC，异步任务显式传递 |
-| **多租户 / 项目隔离** | 所有业务表带 `tenant_id`（可选 `project_id`） | MyBatis 拦截器自动注入条件，禁止跨租户查询 |
-| **审计字段** | created_by/at、updated_by/at、version、deleted | 自动填充。`version` 用于乐观锁 |
+| **请求上下文** | 当前用户、项目、团队、执行主体（人 / Agent / 系统）、traceId、来源入口 | `RequestContext` 在 Web、MCP、gRPC、MQ 消费四种入口统一填充。虚拟线程下用 ThreadLocal 加 MDC，异步任务显式传递 |
+| **项目隔离** | 【已确认】不做多租户，表中不带 tenant_id。团队挂在 Teams 内建的项目下，数据按项目与团队成员身份做权限过滤 | 权限判定统一在 `PermissionEvaluator` 中完成 |
+| **公共字段** | 【已确认】`id varchar(64)`、`is_delete int2`、`create_by varchar(32)`、`create_time timestamp`、`update_by varchar(32)`、`update_time timestamp` | MyBatis-Plus 自动填充与逻辑删除插件。`create_by` 存真人用户 ID / Agent 团队成员 ID / `system`。`version` 不是公共字段，只在需要并发控制的表中保留 |
 | **幂等** | 写接口支持 `Idempotency-Key`；消息支持 `client_msg_id`；Pack 委托支持 `delegation_id` | 幂等表 + 唯一约束。重复请求返回首次结果 |
 | **乐观锁 / CAS** | 聚合更新带 `expected_version` | 冲突时返回 409 并附当前版本，由前端或 Agent 刷新后重试 |
 | **状态机框架** | 声明式转换表：`from + command → to`，带守卫、动作、事件 | 任务、待办、Team、会话、Artifact 共用。非法转换统一报错，转换历史自动记录 |
@@ -715,9 +716,9 @@ Tools 的清单和描述根据成员权限与协作策略**动态裁剪**，没�
 ### 10.1 表设计规范
 
 - 表名前缀等于模块名：`im_message`、`task_task`、`mb_mailbox_item` 等。
-- 主键为 UUIDv7（`uuid` 类型）。每张表都带 `tenant_id`、`created_at`、`updated_at`、`version`。
+- 主键 `id varchar(64)`，值为 32 位无横线 UUID。每张表都带公共字段（`id`、`is_delete`、`create_by`、`create_time`、`update_by`、`update_time`）；需要并发控制的表另带 `version`。时间用 `timestamp` 存北京时间。不做多租户。一期完整表结构见 [phase1-db-schema.md](phase1-db-schema.md)。
 - 枚举存储为字符串（可读、便于演进），JSON 扩展字段用 `jsonb`，并对其做 Schema 校验。
-- 软删除只用于需要恢复的对象（Team、Task）。消息和审计数据不删除。
+- 所有表通过 `is_delete` 逻辑删除。消息、事件、审计等只追加的数据永不删除。
 - 外键只在模块内部使用，跨模块只保存 ID，不建外键。
 
 ### 10.2 核心表（按模块，节选）
@@ -827,7 +828,7 @@ Tools 的清单和描述根据成员权限与协作策略**动态裁剪**，没�
       ∧ Guard 准入（预算、频率、链深度）
 ```
 
-- **平台角色**：超级管理员、租户管理员、审计员、普通用户。
+- **平台角色**：超级管理员、平台管理员（ADMIN）、审计员、普通用户。
 - **团队角色**：Owner、Admin、Leader、Member（人）、Agent Member、Observer（只读）、Acceptor（验收人，可以按任务设置）。
 - 判定逻辑统一放在 `PermissionEvaluator`，REST、MCP、gRPC 三种入口共用。
 - 撤权通过 `grant.revoked` 事件实时传播：清理权限缓存、Gateway 发送 KICK、取消未领取的 Mailbox 待办、隔离 Member Session。
@@ -869,7 +870,7 @@ Tools 的清单和描述根据成员权限与协作策略**动态裁剪**，没�
 |---|---|
 | Trace | 入口生成或继承 traceId。经 Outbox 和 Kafka 传递 `traceparent`，在 Worker 和 Harness 中延续。业务关联 ID：`business_task_id → session_id → task_id → collaboration_trace_id → activation_id → harness_turn_id` |
 | 指标 | 业务指标：消息量、路由分布（None/Fast/Slow）、Mailbox 积压与等待时长、Activation 成功率、任务状态分布、待办逾期数、Guard 拦截次数、预算消耗。技术指标：接口延迟、数据库连接池、Outbox 延迟、Kafka 消费滞后、WS 连接数、推送延迟 |
-| 日志 | JSON 格式，MDC 包含 traceId、tenantId、teamId、sessionId、memberId |
+| 日志 | JSON 格式，MDC 包含 traceId、userId、teamId、sessionId、memberId |
 | 告警 | Outbox 积压、消费滞后、死信增长、对账失败、Fast Path P95 超标、预算超限、无进展任务 |
 | 协作观测 | 路由决策、Mailbox、Activation 投影、Guard 事件落库，供「执行详情」页面和管理后台查询 |
 
@@ -935,7 +936,7 @@ flowchart TB
 | CI | 编译 → 单元测试 → Testcontainers 集成测试 → ArchUnit/Modulith → OpenAPI/Proto 兼容性检查 → Sonar → 镜像构建 |
 | 测试分层 | domain 单元测试（状态机、任务图、Guard 规则）> application 集成测试（真实数据库）> 端到端用例（`design.md` 21.1 验收场景）|
 | 关键用例必测 | 并发认领、依赖成环拒绝、待办多入口只决定一次、v2/v3 验收版本隔离、Mailbox 租约 fencing、撤权传播、消息空洞补齐、Agent 互 @ 循环拦截 |
-| 编码约定 | DTO 与领域事件使用 record；禁止在 domain 中使用 Spring 注解；时间统一用 `Instant`/UTC；金额与 Token 用 long |
+| 编码约定 | DTO 与领域事件使用 record；禁止在 domain 中使用 Spring 注解；时间统一用 `LocalDateTime` 表示北京时间（JVM 时区 `Asia/Shanghai`），对外序列化为带 `+08:00` 偏移的 ISO 8601；金额与 Token 用 long |
 | 文档 | 每个模块维护 `README.md`（职责、表、事件、对外接口）。ADR 继续记录在 `design.md` 22 章 |
 
 ---
@@ -960,3 +961,9 @@ flowchart TB
 | J7 | Agent 流式输出 | 首版支持逐字流式输出（见 8.7） | 已确认 |
 | J8 | 首期 Agent 执行提供方 | opencode，通过 ACP 接入；Harness 后续接入 | 已确认 |
 | J9 | 新成员历史消息可见性默认值 | 建议任务会话默认「全部可见」，团队群组默认「加入后可见」 | 待产品确认 |
+| J10 | 是否多租户 | 不做多租户，表中不带 tenant_id | 已确认 |
+| J11 | 一期项目归属 | Teams 内建简单项目表，团队必须挂在项目下；二期与 Pack 项目映射 | 已确认 |
+| J12 | 一期文件存储 | 附件与产物复用公司文件管理服务，Teams 只存引用；Task Workspace 用共享文件系统 | 已确认 |
+| J13 | 表公共字段 | `id varchar(64)`、`is_delete int2`、`create_by varchar(32)`、`create_time timestamp`、`update_by varchar(32)`、`update_time timestamp`；`version` 保留为业务字段 | 已确认 |
+| J14 | ID 生成 | 32 位无横线 UUID | 已确认 |
+| J15 | 时间存储 | `timestamp` 存北京时间，接口输出带 `+08:00` 偏移 | 已确认 |

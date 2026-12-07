@@ -84,7 +84,7 @@ gRPC 服务清单见 [Java 架构 9.3 节](java/backend-java-imple.md#j09)。
 | 版本 | 回写带 `aggregate_version`，旧版本拒绝覆盖 |
 | 事件格式 | 统一包含 `event_id`、`schema_version`、`occurred_at`、`aggregate_id`、`aggregate_version`、`causation_id`、`correlation_id` |
 | Trace | W3C Trace Context 贯穿 Java → Kafka → Worker → 执行提供方；业务关联 ID：`business_task_id → task_id → activation_id → provider_session_id / turn` |
-| 时间 | 一律 UTC、毫秒时间戳 |
+| 时间 | gRPC 用 `google.protobuf.Timestamp`；REST、WebSocket、Kafka 事件中的时间用带 `+08:00` 偏移的 ISO 8601 字符串；数据库按北京时间存储 |
 | 错误 | gRPC 状态码 + 统一业务错误码（与 Java 错误码表一致） |
 
 ## 6. 工程组织
