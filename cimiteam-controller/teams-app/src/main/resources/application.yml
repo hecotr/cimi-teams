@@ -1,0 +1,73 @@
+spring:
+  application:
+    name: cimiteam-controller
+  threads:
+    virtual:
+      enabled: false
+  datasource:
+    url: ${TEAMS_DB_URL:jdbc:postgresql://localhost:5432/cimi_teams}
+    username: ${TEAMS_DB_USERNAME:cimi}
+    password: ${TEAMS_DB_PASSWORD:cimi}
+  flyway:
+    locations: classpath:db/migration
+  data:
+    redis:
+      host: ${TEAMS_REDIS_HOST:localhost}
+      port: ${TEAMS_REDIS_PORT:6379}
+  kafka:
+    bootstrap-servers: ${TEAMS_KAFKA_BOOTSTRAP:localhost:9092}
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${TEAMS_JWK_SET_URI:http://localhost:9000/oauth2/jwks}
+  grpc:
+    server:
+      port: ${TEAMS_GRPC_PORT:9090}
+  ai:
+    mcp:
+      server:
+        name: cimi-teams
+        protocol: STREAMABLE
+  modulith:
+    events:
+      jdbc:
+        schema-initialization:
+          enabled: false
+
+teams:
+  roles: ${TEAMS_ROLES:all}
+
+server:
+  port: ${TEAMS_HTTP_PORT:8080}
+  tomcat:
+    threads:
+      max: 400
+
+mybatis-plus:
+  global-config:
+    banner: false
+    db-config:
+      id-type: assign_uuid
+      logic-delete-field: isDelete
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+db-scheduler:
+  table-name: scheduled_tasks
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
