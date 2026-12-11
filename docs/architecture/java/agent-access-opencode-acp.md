@@ -93,7 +93,7 @@ flowchart LR
 | `cancelled` | CANCELLED | 未处理的待办退回 READY 或取消（按控制命令语义） |
 | `max_tokens` / `max_turn_requests` | SUCCEEDED（标注截断） | 标记 DONE，并生成一条「输出被截断」系统提示，由策略决定是否续跑 |
 | `refusal` | FAILED（不重试） | 标记 FAILED，通知人 |
-| 进程崩溃 / 协议错误 | UNKNOWN → FAILED_RETRYABLE | 见第 8 节 |
+| 进程崩溃 / 协议错误 | UNKNOWN → FAILED（`retryable=true`，`AckBatch` 上报 `FAILED_RETRYABLE`） | 见第 8 节；`consumed_seq` 仅在 `SUCCEEDED` 或 `YIELDED` 时推进（R19） |
 
 ---
 
@@ -130,16 +130,16 @@ sequenceDiagram
     participant C as Java ControlService
     participant H as 真人
     OC->>R: session/request_permission(toolCall, options)
-    R->>J: gRPC RequestPermission(activationId, toolCall)
+    R->>J: gRPC RequestPermission(activationId, toolCall, rule_pattern_hint)
     alt 策略直接允许 / 拒绝
         J-->>R: status=DECIDED (allow_once / reject_once)
     else 需要人工
         J->>H: 生成真人待办（审批卡片）
         J-->>R: status=PENDING (todo_id, expires_at) — 立即返回
-        Note over R: 记录等待开始时间(计入 wait_duration_ms)，<br/>本地挂起 ACP 请求并继续按周期 RenewLease
+        Note over R: 记录等待开始时间(计入 wait_duration_ms)，<br/>本地挂起 ACP 请求并按周期 RenewLease，<br/>每 15s 及到期时调 GetPermissionDecision 兜底（R17）
         H-->>J: 批准 / 拒绝（或 db-scheduler 超时触发 REJECT_ONCE）
-        J->>C: 推送 ControlCommand(PERMISSION_DECIDED, todo_id, decision)
-        C-->>R: 收到决策（控制流断连重连时调用 GetPermissionDecision 补查）
+        J->>C: 经 Redis ctl:worker:{workerId} 路由推送 PERMISSION_DECIDED（R17）
+        C-->>R: 收到决策
     end
     R-->>OC: outcome(selected optionId)
 ```
@@ -147,9 +147,11 @@ sequenceDiagram
 | 规则 | 说明 |
 |---|---|
 | 决策顺序 | 平台禁止项 → Agent 定义的 `tool_policy` → 协作定义的策略 → 已有的「本会话总是允许」记录 → 都不命中则转人工 |
-| `allow_always` | 只在**当前 Member Session** 内生效，记录在 Java，可随时撤销；不会写成全局放行 |
-| 人工等待与耗时分离 | 生成真人待办，带超时（默认 10 分钟）；超时由 Java 侧 `db-scheduler` 确定性判定为 `REJECT_ONCE` 并下发控制流。等待期间仅计入 **`wait_duration_ms`**，**不计入** `active_exec_ms` 执行超时；等待期间 Worker 照常续租 |
-| 向 Harness 零算力等待演进 | 首期 `opencode` 受限于 stdio 协议需保活进程等待；后续 `CimiHarnessDriver` 接入后，可直接将 `PENDING` 映射为合作式 `YIELD_SUSPEND` 释放容器算力，审批完成后由新 Turn 恢复，Java 契约无需变更 |
+| `allow_always` 与规则提示 | 只在**当前 Member Session** 内生效，记录在 Java，可随时撤销；不会写成全局放行。Worker 在 `RequestPermission` 中传入 `rule_pattern_hint` 落入 `agt_permission_decision.pattern_hint`，为 `ALLOW_ALWAYS` 提供精确匹配模式（R21） |
+| 跨实例路由与持久兜底 | `ControlService` 跨实例经 Redis 频道 `ctl:worker:{workerId}` 路由推送；Worker 在等待权限期间每 15 秒调用一次 `GetPermissionDecision`，到 `expires_at` 时再补查一次；取消命令由 `ReportAlive` 响应中的 `activation_ids_to_abort` 兜底（R17） |
+| 待办作废闭环 | Activation 进入终态时，Java 同事务作废其 `OPEN` 权限待办（`void_reason='ACTIVATION_ENDED'`，对应决定 `source='VOIDED'`），防止已结束的 Turn 仍被审批（R21） |
+| 人工等待与租约例外（R22） | 生成真人待办，带超时（默认 10 分钟）；超时由 Java 侧 `db-scheduler` 确定性判定为 `REJECT_ONCE` 并下发控制流。等待期间仅计入 **`wait_duration_ms`**，**不计入** `active_exec_ms` 执行超时。**显式例外（与 `design.md` 3.4 兼容）**：Turn 内工具审批属于 Harness 层面等待，一期受限于 opencode stdio 协议需保活进程并继续持有租约（照常 `RenewLease`）以保证串行，但**不计入** `maxConcurrentTurnsPerTeam`（不占团队执行槽位），只计入 Worker 物理进程上限 |
+| 向 Harness 零算力等待演进 | 退出条件：后续 `CimiHarnessDriver` 接入支持 `YIELD_SUSPEND` 后，审批等待释放租约与容器算力，审批完成后由新 Turn 恢复，回到 `design.md` 3.4 原始语义，Java 契约无需变更（R22） |
 | 审计 | 每次决策记录：工具、参数摘要、决策来源、决策人 |
 
 ---
@@ -162,10 +164,10 @@ sequenceDiagram
 | `agent_thought_chunk` | `THOUGHT_DELTA` | 默认不展示给普通成员，执行详情页可看 |
 | `tool_call` | `TOOL_START(toolCallId, title, kind)` | `STREAM_TOOL(status=running)` |
 | `tool_call_update` | `TOOL_UPDATE(toolCallId, status, 摘要)` | `STREAM_TOOL(status=completed/failed)` |
-| `plan` | `PLAN(entries)` | `EPHEMERAL(kind=PLAN)`，在成员状态面板展示 |
+| `plan` | `PLAN(entries)` | 临时信号帧（二期，R11），一期存入 Redis 进度快照供详情页展示 |
 | 其他（命令列表、模式变更等） | 忽略或仅记录 | — |
 
-Turn 结束时 Runner 把累积的 `agent_message_chunk` 文本作为最终输出，调用 `CompleteTurn`，由 Java 写入 `AGENT_OUTPUT` 正式消息（是否自动落为消息由 Agent 定义配置，默认开启）。Agent 也可以在 Turn 中主动调用 MCP `post_message`，这类消息直接是正式消息。流式草稿的协议见 [Java 架构 8.7 节](backend-java-imple.md#j08)。
+Turn 结束时 Runner 把累积的 `agent_message_chunk` 文本作为最终输出，调用 `CompleteTurn`，由 Java 写入 `AGENT_OUTPUT` 正式消息（是否自动落为消息由 Agent 定义配置，默认开启）。Agent 也可以在 Turn 中主动调用 MCP `post_message`，这类消息直接是正式消息。流式草稿快照、帧格式与终止映射表（`STREAM_END` / `STREAM_ABORT`）以 [phase1-api.md §17](phase1-api.md) 为权威，收敛逻辑见 [Java 架构 8.7 节](backend-java-imple.md#j08)（R5、R6）。
 
 ---
 
@@ -184,8 +186,8 @@ Turn 结束时 Runner 把累积的 `agent_message_chunk` 文本作为最终输�
 
 **Teams MCP 鉴权**：
 
-- `session/new` 时注入的 MCP 凭证是**成员会话级凭证**（绑定 member_session，而不是单个 Turn），因为 ACP 会话中途无法替换 MCP 配置。
-- Java 收到 MCP 调用时校验：凭证有效，**并且该 Member Session 当前存在有效的 Activation 租约**。没有在执行中的 Turn 时，MCP 调用一律拒绝，防止进程在 Turn 之外擅自写入。
+- `session/new` 时注入的 MCP 凭证是**成员会话级凭证**（绑定 `member_session` 及 `credential_worker_id`，而不是单个 Turn），因为 ACP 会话中途无法替换 MCP 配置；新进程启动或 `ClaimBatch` 发现持有者变化时作废旧凭证并重新签发（R24）。
+- Java 收到 MCP 调用时校验：凭证有效、**该 Member Session 当前存在有效的 Activation 租约，且 `mb_lease.holder_worker_id = credential_worker_id`**（R24）。没有在执行中的 Turn 或旧进程残留调用一律拒绝，防止进程在 Turn 之外或换主后擅自写入。
 - 成员被移除、撤权或会话被隔离时，凭证立即作废，Runner 同时结束对应进程。
 
 ---
@@ -195,8 +197,8 @@ Turn 结束时 Runner 把累积的 `agent_message_chunk` 文本作为最终输�
 | 场景 | 处理 |
 |---|---|
 | 进程复用 | 一个活跃 Member Session 对应一个 opencode 进程。空闲超过阈值（如 15 分钟）回收进程；下次唤醒时重新启动，优先 `session/load` 恢复，不支持时新建会话并注入重建上下文 |
-| 进程崩溃 | Runner 上报 Activation 为 UNKNOWN。由于 opencode 是本地进程，进程退出即代表 Turn 已中止，**不存在外部仍在执行的情况**，Java 对账后转为 FAILED_RETRYABLE，待办退回 READY |
-| Runner 节点宕机 | 租约过期后由 Java 对账任务处理，逻辑同上。注意：Workspace 中可能留下部分修改，重试的 Turn 上下文中会附带「上一轮中断」提示 |
+| 存活上报与进程崩溃 | Worker 按周期（`worker.alive.interval_seconds`，默认 10s）调用 `ReconcileService.ReportAlive` 上报存活与运行中的 Activation 列表（R20）。opencode 进程崩溃时 Runner 上报 Activation 为 `UNKNOWN`；由于 opencode 是本地进程，进程退出即代表 Turn 已中止，Java 对账后标为 `FAILED(retryable=true)`、`fencing_token+1`，待办 `attempt+1` 退避后退回 `READY`（R18、R20） |
+| Runner 节点宕机 / 租约过期 | 依据 `ReportAlive` 判定（R20）：若租约过期且 Worker 失联或 running 列表无该 Activation，对账任务标 `FAILED(retryable=true)`、`fencing_token+1`、待办退回 `READY`，并按 [phase1-api.md §17](phase1-api.md) 终止映射读取 Redis 草稿快照落 `interrupted=true` 消息并发 `STREAM_ABORT`（R6）；若租约过期但 Worker 仍存活，则将该 Activation 放入 `ReportAlive` 响应的 `activation_ids_to_abort` 通知中止。重试的 Turn 上下文中会附带「上一轮中断」提示 |
 | 重复执行防护 | 依靠 Mailbox 租约 + fencing（Java 架构 9.2 节）。同一 Member Session 同时只有一个进程在跑 Turn |
 | 外部副作用 | opencode 在沙箱内执行命令；对外部系统的写操作原则上只能通过 Teams MCP 或受控连接器，避免不可对账的副作用 |
 

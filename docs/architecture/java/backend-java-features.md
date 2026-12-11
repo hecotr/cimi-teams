@@ -156,14 +156,14 @@ flowchart LR
 
 | 编号 | 功能 | 说明 / 关键规则 | 优先级 | 操作者 |
 |---|---|---|---|---|
-| IM-020 | 发送文本 / Markdown 消息 | `client_msg_id` 幂等；支持确定性交互意图 `interaction_mode`（`NORMAL` / `ASIDE` / `FAST_ASK`）与 `context_refs`；落库后 ack 返回 seq；长度上限 | P0 | 人 / Agent |
+| IM-020 | 发送文本 / Markdown 消息 | `client_msg_id` 幂等；支持确定性交互意图 `interaction_mode`（`NORMAL` / `ASIDE` / `FAST_ASK`，一期 `FAST_ASK` 降级按 `NORMAL` 处理，R28）与 `context_refs`；落库后 ack 返回 seq；长度上限 | P0 | 人 / Agent |
 | IM-021 | 结构化 @ | @成员、@Leader、@全体真人；**只有结构化 mention 才触发路由**；Agent 不会被 `@all` 唤醒 | P0 | 人 / Agent |
 | IM-022 | 回复 / 引用消息 | 带 reply_to；引用正文中的 @ 不触发 | P0 | 人 / Agent |
 | IM-023 | 发送文件 / 图片 | 先上传到文件服务，再以文件消息引用 | P0 | 人 / Agent |
 | IM-024 | 卡片消息 | 任务卡、待办卡、审批卡、产物卡、验收卡；卡片状态实时刷新，以权威数据为准 | P0 | 系统 |
 | IM-025 | 系统消息 | 成员加入或退出、会话改名、任务状态变化、阶段变化等 | P0 | 系统 |
 | IM-026 | 拉取历史消息 | 按 seq 前后翻页；`afterSeq` 返回 `nextSeq` 用于空洞容错补齐 | P0 | 人 / Agent |
-| IM-027 | 实时推送 | WebSocket 推送新消息、编辑、撤回 | P0 | 系统 |
+| IM-027 | 实时推送 | WebSocket 推送新消息与撤回（一期验收范围仅含新消息与撤回；编辑事件 `PUSH{event:"EDITED"}` 预留至二期启用，R15） | P0 | 系统 |
 | IM-028 | 断线补齐 | 重连时按 lastSeq 同步 | P0 | 系统 |
 | IM-029 | 编辑消息 | 保留历史版本；默认不重新唤醒 Agent | P1 | 人 |
 | IM-030 | 撤回消息 | 在时间窗口内撤回；取消该消息触发的、尚未领取的 Agent 待办 | P0 | 人 |
@@ -241,7 +241,7 @@ flowchart LR
 | TW-024 | 共享文件 | Task Workspace 文件树、预览、下载、文件锁状态 | P0 | 人 |
 | TW-025 | 产物与版本 | 产物列表、版本历史、验收状态、版本对比 | P0 | 人 |
 | TW-026 | 决策记录 | 本任务中的决策：来源、责任人、原因、证据 | P0 | 人 / Agent |
-| TW-027 | 执行详情 | 路由决策、Mailbox、Activation 投影、Guard 事件；可以下钻到 Harness Turn | P0 | 人 |
+| TW-027 | 执行详情 | 路由决策、Mailbox、Activation 投影、Guard 事件；`GET /activations/{id}` 的 timeline 取自 `mb_activation` 时间戳，toolCalls 取自 `AGENT_OUTPUT.content` 与 `agt_permission_decision`，完整逐事件进度在 Redis 保留 10 分钟（明细表放二期，R23）；可以下钻到 Harness Turn | P0 | 人 |
 | TW-028 | 执行控制栏 | 暂停、恢复、取消任务；暂停或唤醒某个成员 | P0 | 人 |
 | TW-029 | 阻塞原因说明 | 当前阻塞的依赖、等待的事件或审批、Guard 拦截原因 | P0 | 系统 |
 | TW-030 | 资源消耗 | 本任务的 Token、Turn 数、耗时、预算余量 | P0 | 人 |
@@ -460,9 +460,9 @@ flowchart LR
 
 | 编号 | 功能 | 说明 / 关键规则 | 优先级 | 操作者 |
 |---|---|---|---|---|
-| AG-001 | 消息路由 | 对每条消息决策 No Action / Fast / Slow 并落库；优先确定性规则（结构化 @、关键词、Leader 默认响应） | P0 | 系统 |
+| AG-001 | 消息路由 | 对每条消息决策 No Action / Fast / Slow 并落库；优先确定性规则（结构化 @、关键词、Leader 默认响应——`LEADER_DEFAULT` 限定 `sender_type=HUMAN`，R26）；一期 `FAST_ASK` 按 `NORMAL` 处理（`rule_code=FAST_ASK_DEGRADED`，R28） | P0 | 系统 |
 | AG-002 | 智能路由 | 规则不能确定时调用轻量模型；超时或低置信时降级 | P1 | 系统 |
-| AG-003 | Fast Path 快速回答 | 查询进度、成员状态、产物位置、简短总结；以「Teams 助手」身份回答；只读、不唤醒 Agent | P1 | 系统 |
+| AG-003 | Fast Path 快速回答 | 查询进度、成员状态、产物位置、简短总结；以「Teams 助手」身份（预留 `sender_type=ASSISTANT`、`causation_type=FAST_PATH`）回答；只读、Router 固定走 `NONE` 不唤醒 Agent（R28） | P1 | 系统 |
 | AG-004 | 写入 Mailbox | 结构化 @、任务分配、订阅命中、依赖解锁、审批结果都写入统一的待办 | P0 | 系统 |
 | AG-005 | 待办去重与聚合 | dedup_key 去重；普通消息支持短防抖窗口（默认 2s）合并连发消息；同一任务的相关消息聚合成一个 Turn；独立任务和审批不合并 | P0 | 系统 |
 | AG-006 | 优先级与公平性 | 紧急或控制类待办优先；跨成员公平调度 | P1 | 系统 |
@@ -497,14 +497,14 @@ Agent 通过 MCP Tools 调用以下能力，每次调用都逐次鉴权，Tool �
 
 | 编号 | 功能 | 说明 / 关键规则 | 优先级 | 操作者 |
 |---|---|---|---|---|
-| AG-040 | 暂停 / 恢复成员 | 暂停后不再唤醒该成员；在途 Turn 按 Harness 能力安全停止或等待完成 | P0 | 人 |
-| AG-041 | 取消在途执行 | 通过控制通道下发，如实显示「停止中」 | P0 | 人 |
+| AG-040 | 暂停 / 恢复成员 | 暂停时同事务取消会话内 `chain_depth>0` 的 READY 待办，在途 Turn 经 `ControlService` 取消，Router/Guard 拒绝链式唤醒；恢复即解除（R27） | P0 | 人 |
+| AG-041 | 取消在途执行 | 通过控制通道（`ControlService` 流 + `ReportAlive` 兜底，R17）下发，并同事务取消会话内 `chain_depth>0` 的 READY 待办（R27），如实显示「停止中」 | P0 | 人 |
 | AG-042 | 手动唤醒 | 让某个 Agent 立即处理指定事项 | P1 | 人 |
 | AG-043 | 纠偏（Steer） | 依赖 Harness 能力；不支持时改为排队，或安全停止后带新指令重启 | P1 | 人 |
 | AG-044 | 防循环 | 链深度、往返次数、自触发屏蔽；超限后停止唤醒并生成待办 | P0 | 系统 |
 | AG-045 | 无进展检测 | 多轮无实质进展时告警并请求人工介入 | P1 | 系统 |
 | AG-046 | Member Session 隔离 / 重建 | 撤权或受众变化时隔离旧会话，从许可的事实重建 | P0 | 系统 |
-| AG-047 | 执行对账 | 租约过期或回调超时时，查询 Harness 后恢复、补录或重试 | P0 | 系统 |
+| AG-047 | 执行对账 | 租约过期时依据 `ReportAlive` 存活与 running 列表判定：失联或不在运行中则标 `FAILED(retryable=true)`、token+1、待办退回 READY 并发 `STREAM_ABORT`，仍存活则下发 `activation_ids_to_abort`（R20） | P0 | 系统 |
 
 ### 10.4 执行提供方接入（opencode + ACP）
 
@@ -517,9 +517,9 @@ Agent 通过 MCP Tools 调用以下能力，每次调用都逐次鉴权，Tool �
 | AG-062 | 执行提供方注册 | Provider 类型（首期 `OPENCODE_ACP`，后续 `CIMI_HARNESS`）、能力声明（是否支持会话恢复、流式、取消） | P0 | 人（管理员） |
 | AG-063 | Agent 试运行 | 在管理界面给 Agent 发一条测试指令，查看流式输出与工具调用，用于配置调试 | P1 | 人 |
 | AG-064 | Agent 定义下发 | Worker 按 Agent 定义渲染 opencode 配置；定义变更后，新启动的进程生效 | P0 | 系统 |
-| AG-065 | 异步工具权限决策 | 处理 ACP `session/request_permission`：按平台禁止项、Agent 工具策略、协作策略立即决定，否则生成真人待办返回 `PENDING` 票据并经控制流异步推送结果；超时默认拒绝 | P0 | 系统 / 人 |
+| AG-065 | 异步工具权限决策 | 处理 ACP `session/request_permission`（支持 `rule_pattern_hint` 落入 `pattern_hint`）：按平台禁止项、Agent 工具策略、协作策略立即决定，否则生成真人待办返回 `PENDING` 票据，结果经控制流推送为主 + Worker 周期 `GetPermissionDecision` 兜底；超时默认拒绝；Activation 进终态时同事务作废其 OPEN 待办（`void_reason='ACTIVATION_ENDED'`，R17、R21） | P0 | 系统 / 人 |
 | AG-066 | 会话级「总是允许」 | 只在当前 Member Session 生效，可查看、可撤销 | P0 | 人 |
-| AG-067 | 成员会话级 MCP 凭证 | `session/new` 时注入；Java 校验凭证且要求存在有效租约；撤权时立即作废 | P0 | 系统 |
+| AG-067 | 成员会话级 MCP 凭证 | `session/new` 时注入，绑定 `credential_worker_id`；持有者变化时作废重签；Java 校验凭证、有效租约及 `mb_lease.holder_worker_id = credential_worker_id`；撤权时立即作废（R24） | P0 | 系统 |
 | AG-068 | 进程状态查看 / 强制结束 | 展示 Worker 上报的 opencode 进程状态（所在节点、所属会话、空闲时长），管理员可强制结束 | P1 | 人（管理员） |
 | AG-069 | 截断与拒绝处理 | `max_tokens` 截断时提示并按策略续跑；`refusal` 标记失败并通知人 | P0 | 系统 |
 
@@ -700,14 +700,14 @@ Agent 通过 MCP Tools 调用以下能力，每次调用都逐次鉴权，Tool �
 | 对象 | 状态 | 关键转换 |
 |---|---|---|
 | Team | DRAFT → ENABLED ⇄ DISABLED → ARCHIVED | 草稿只能删除，不能归档；归档前需要处理在途任务 |
-| Team Version | DRAFT → CONFIRMED → (ENABLED_IN_PROJECT) | 确认后不可变 |
+| Team Version | 无 `status` 列，`confirmed_at` 非空即已确认（R30） | 确认后不可变 |
 | Conversation | ACTIVE ⇄ ARCHIVED → (DELETED，仅主题群组) | 归档后只读 |
 | Task | NOT_STARTED → RUNNING ⇄ BLOCKED / PENDING_APPROVAL → PENDING_ACCEPTANCE → COMPLETED；任意非终态 → CANCELLED；RUNNING/BLOCKED → FAILED；PAUSED 作为控制状态叠加 | 见 `design.md` 7.2 |
-| Human Todo | OPEN → (DECIDED / ANSWERED / EXPIRED / ESCALATED / VOIDED) | 只接受一次决定 |
+| Human Todo | OPEN → DECIDED / EXPIRED / VOIDED（`ANSWERED` 是 `decision` 取值，升级由 `escalated_at` 表示，R30） | 只接受一次决定 |
 | Acceptance Record | PENDING → PASSED / REJECTED / SUPERSEDED | 绑定版本 |
-| Mailbox Item | READY → LEASED → DONE / SKIPPED / FAILED_RETRYABLE(→READY) / CANCELLED | fencing 校验 |
-| Activation（投影） | PENDING → CLAIMED → SUBMITTED → RUNNING → SUCCEEDED / FAILED / CANCELLED / UNKNOWN | 权威方为 Worker |
-| Artifact Version | DRAFT → PUBLISHED → (ACCEPTED / REJECTED) → DELIVERED | 已发布版本不可修改 |
+| Mailbox Item | READY → LEASED → DONE / SKIPPED / FAILED / CANCELLED（`FAILED_RETRYABLE` 是 `AckBatch` 的 ack 结果而非 DB 状态，触发退避后退回 `READY`，R30） | fencing 校验 |
+| Activation（投影） | CLAIMED → SUBMITTED → RUNNING → SUCCEEDED / YIELDED / FAILED / CANCELLED / UNKNOWN（去掉 `PENDING`，新增 `YIELDED`，R19、R30） | 权威方为 Worker |
+| Artifact Version | PUBLISHED → ACCEPTED / REJECTED（R30） | 已发布版本不可修改 |
 | Resource Grant | ACTIVE → EXPIRED / REVOKED | 撤销立即生效 |
 | Subscription / Hook | ACTIVE ⇄ DISABLED → EXPIRED / DELETED | — |
 

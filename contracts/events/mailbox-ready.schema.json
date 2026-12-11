@@ -17,7 +17,8 @@
   "properties": {
     "eventId": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "pattern": "^[0-9a-f]{32}$"
     },
     "type": {
       "const": "mailbox.ready"
@@ -37,6 +38,7 @@
     "aggregateId": {
       "type": "string",
       "minLength": 1,
+      "pattern": "^[0-9a-f]{32}$",
       "description": "memberSessionId"
     },
     "aggregateVersion": {
@@ -62,11 +64,13 @@
       "properties": {
         "memberSessionId": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "pattern": "^[0-9a-f]{32}$"
         },
         "teamId": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "pattern": "^[0-9a-f]{32}$"
         },
         "providerCode": {
           "type": "string",

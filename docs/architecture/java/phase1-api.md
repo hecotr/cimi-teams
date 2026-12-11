@@ -115,7 +115,7 @@ HTTP 状态码表示错误类别（400 参数错误、401 未登录、403 无权
 
 **TeamMember**：MemberBrief 全部字段 + `responsibility`、`joinedAt`、`version`；Agent 成员另有 `agentStatus`（IDLE / QUEUED / RUNNING / WAITING_APPROVAL / PAUSED）
 
-**Conversation**：`id`、`teamId`、`teamSessionId`、`type`、`name`、`description`、`isDefault`、`status`、`responseMode`（`LEADER_MANAGED` / `MENTION_ONLY` / `HUMAN_DISCUSSION`）、`agentsCanRead`、`taskId`（任务会话时）、`lastSeq`、`lastMessage`（`{id, seq, senderName, preview, createdAt}`）、`unreadCount`（0~99）、`unreadOverflow`（是否超过 99）、`mentionUnreadCount`（0~99）、`mentionUnreadOverflow`、`lastReadSeq`、`memberCount`、`version`
+**Conversation**：`id`、`teamId`、`teamSessionId`、`type`、`name`、`description`、`isDefault`、`status`、`responseMode`（`LEADER_MANAGED` / `MENTION_ONLY` / `HUMAN_DISCUSSION`）、`agentsCanRead`、`historyVisibility`（`ALL` / `SINCE_JOIN`，R11）、`taskId`（任务会话时）、`lastSeq`、`lastMessage`（`{id, seq, senderName, preview, createdAt}`）、`unreadCount`（0~99）、`unreadOverflow`（是否超过 99）、`mentionUnreadCount`（0~99）、`mentionUnreadOverflow`、`lastReadSeq`、`memberCount`、`version`
 
 **Message**：`id`、`conversationId`、`seq`、`sender`（MemberBrief，系统消息为 null）、`senderType`、`type`、`interactionMode`（`NORMAL` / `ASIDE` / `FAST_ASK`）、`visibilityScope`（`CONVERSATION` / `DIRECTED` / `EPHEMERAL`）、`contextRefs`（可选：`{parentMessageIds, artifactAnchors, decisionIds}`）、`content`（结构见 [表结构附录 18.6](phase1-db-schema.md#d18)）、`mentions`（`[{targetType, memberId, displayName}]`）、`replyTo`（`{id, seq, senderName, preview}`）、`chainDepth`、`activationId`、`draftId`、`attempt`、`interrupted`、`status`（NORMAL / RECALLED）、`linkedTasks`（`[{taskId, title, status}]`）、`createdAt`。撤回消息的 `content` 为空对象。
 
@@ -215,7 +215,7 @@ HTTP 状态码表示错误类别（400 参数错误、401 未登录、403 无权
 | GET | `/teams/{id}/versions/{versionId}` | 版本详情（含快照） | TM-031 | 团队成员 |
 | POST | `/teams/{id}:disable` | 停用：不能再创建新任务，已有任务继续 | TM-007 | 团队管理 |
 | POST | `/teams/{id}:enable` | 重新启用 | TM-008 | 团队管理 |
-| POST | `/teams/{id}:archive` | 归档：要求没有进行中的任务；团队所有会话转为只读 | TM-009 | 团队 OWNER |
+| POST | `/teams/{id}:archive` | 归档：要求没有进行中的任务；团队所有会话转为只读并推送 `CONV_UPDATED{fields:["status"]}`（R14） | TM-009 | 团队 OWNER |
 
 ```json
 // POST /teams
@@ -297,10 +297,10 @@ HTTP 状态码表示错误类别（400 参数错误、401 未登录、403 无权
 | POST | `/teams/{teamId}/conversations` | 在团队下新建主题群组（同时创建 DISCUSSION 协作会话） | IM-001 | 团队管理 |
 | PATCH | `/conversations/{id}` | 重命名、修改描述；生成系统消息 | IM-005 | 团队管理 |
 | PATCH | `/conversations/{id}/response-mode` | 切换会话响应模式（如开启/关闭人工讨论模式与 `agentsCanRead`） | IM-015 / AG-001 | 会话真人成员 / 团队管理 |
-| POST | `/conversations/{id}:archive` | 归档（只读）；推送 KICK(reason=ARCHIVED) | IM-010 | 团队管理 |
-| POST | `/conversations/{id}:unarchive` | 取消归档 | IM-011 | 团队管理 |
-| GET | `/conversations/{id}/members` | 成员列表，含在线状态与 Agent 执行状态 | IM-007 | 会话成员 |
-| POST | `/conversations/{id}/members` | 添加成员（必须是团队成员） | IM-008 | 团队管理 |
+| POST | `/conversations/{id}:archive` | 归档（只读）；推送 `KICK(reason=ARCHIVED)` 与 `CONV_UPDATED{fields:["status"]}`；已归档会话仍允许重新 `SUB`（`readOnly:true`）（R14） | IM-010 | 团队管理 |
+| POST | `/conversations/{id}:unarchive` | 取消归档；推送 `CONV_UPDATED{fields:["status"]}`（R14） | IM-011 | 团队管理 |
+| GET | `/conversations/{id}/members` | 成员列表，含在线状态、Agent 执行状态与 `joinedSeq`（R11） | IM-007 | 会话成员 |
+| POST | `/conversations/{id}/members` | 添加成员（必须是团队成员；成员重新加入时复用原记录，若会话 `historyVisibility=SINCE_JOIN`，则将 `joinedSeq` 与已读游标重置为当前 `lastSeq`）（R14） | IM-008 | 团队管理 |
 | DELETE | `/conversations/{id}/members/{memberId}` | 移除成员；立即推送 KICK | IM-008 | 团队管理 |
 | POST | `/conversations/{id}:read` | 上报已读 `{ "seq": 1024 }`（也可通过 WS `READ` 帧） | IM-032 | 会话成员 |
 | GET | `/conversations/unread-summary` | 全部会话未读汇总：`{ totalUnread, totalOverflow, mentionUnread, mentionOverflow }` | IM-032 | 登录用户 |
@@ -314,7 +314,7 @@ HTTP 状态码表示错误类别（400 参数错误、401 未登录、403 无权
 { "responseMode": "HUMAN_DISCUSSION", "agentsCanRead": false, "expectedVersion": 2 }
 ```
 
-未读数规则：`unreadCount` 最大为 99，超过时为 99 且 `unreadOverflow = true`，前端按「≤ 99 显示数字，> 99 显示 99」展示。
+未读数规则：`unreadCount` 最大为 99，超过时为 99 且 `unreadOverflow = true`，前端按「≤ 99 显示数字，> 99 显示 99」展示。已读游标规则（R9）：发送消息时服务端将发送者自身游标推进至 `GREATEST(旧值, 新 seq)`；成员加入时游标初始化为 `joinedSeq`；处理已读上报（HTTP `:read` 或 WS `READ`）时取 `LEAST(GREATEST(旧值, 上报值), lastSeq)`，处理后向本人的其他在线端推送 `UNREAD`。
 
 ---
 
@@ -327,8 +327,8 @@ HTTP 状态码表示错误类别（400 参数错误、401 未登录、403 无权
 | GET | `/conversations/{id}/messages` | 拉取历史 | IM-026、028 | 会话成员 |
 | GET | `/conversations/{id}/messages/{messageId}` | 单条消息 | IM-026 | 会话成员 |
 | GET | `/conversations/{id}/messages:around` | 以某条消息为中心拉取上下文 `?seq=&before=20&after=20`（搜索跳转用） | SR-004 | 会话成员 |
-| POST | `/messages/{messageId}:recall` | 撤回（发送者在时间窗口内；团队管理员不受时间限制） | IM-030 | 发送者 / 团队管理 |
-| POST | `/messages:toTask` | 选定消息创建任务 | IM-035 | 团队成员 |
+| POST | `/messages/{messageId}:recall` | 撤回（发送者在时间窗口内；团队管理员不受时间限制）；同事务追加占新 `seq` 的墓碑消息（R4） | IM-030 | 发送者 / 团队管理 |
+| POST | `/messages:toTask` | 选定消息创建任务（**必须**携带请求头 `Idempotency-Key`，R12） | IM-035 | 团队成员 |
 | POST | `/messages:linkTask` | 选定消息关联到已有任务 | TK-013 | 团队成员 |
 | GET | `/messages/{messageId}/route-decision` | 该消息的路由决策 | AG-001、OPS-007 | 会话成员 |
 | GET | `/me/mentions` | @我的消息（跨会话）`?unreadOnly=&cursor=` | PW-004 | 登录用户 |
@@ -347,7 +347,9 @@ HTTP 状态码表示错误类别（400 参数错误、401 未登录、403 无权
 // 响应 data：Message（含服务端分配的 seq）
 ```
 
-文件消息：先按第 10.1 节上传得到 `fileId`，再发送 `{ "type": "FILE", "content": { "fileId": "…", "caption": "…" } }`。
+文件消息：先按第 10.1 节上传得到 `fileId`，再发送 `{ "type": "FILE", "content": { "fileId": "…", "caption": "…" } }`。`clientMsgId` 去重命中但目标会话不同时，返回 409 `COMMON_4092`（R3）。
+
+撤回规则（R4）：`POST /messages/{messageId}:recall` 在同一事务中将原消息置为 `RECALLED` 并追加一条墓碑消息（`type=SYSTEM`、`interactionMode=ASIDE`、`content={ "event": "MESSAGE_RECALLED", "params": { "messageId": "…", "seq": 1024 } }`），占用一个新的 `seq`，确保断线补齐最终必达；`PUSH{event:"RECALLED"}` 保留，仅起实时加速作用。
 
 **GET /conversations/{id}/messages**
 
@@ -357,9 +359,9 @@ HTTP 状态码表示错误类别（400 参数错误、401 未登录、403 无权
 | `beforeSeq` | 取小于该 seq 的消息，倒序（向上翻历史） |
 | `limit` | 默认 50，最大 200 |
 
-两者都不传时返回最新 50 条。响应 data：`{ "items": [Message], "nextSeq": 1030, "hasMore": true, "lastSeq": 1030 }`。服务端对当前用户无权查看或已过滤的消息自动跳过但仍推进 `nextSeq`，客户端以 `nextSeq` 更新本地游标，避免出现序列空洞死循环。对 `SINCE_JOIN` 会话，加入之前的消息不返回。
+两者都不传时返回最新 50 条。响应 data：`{ "items": [Message], "nextSeq": 1029, "hasMore": true, "lastSeq": 1030 }`（R2）。`nextSeq` 表示本次已扫描到的最大 `seq`（含该条），客户端下次以 `afterSeq=nextSeq` 继续拉取；`nextSeq` 仅在 `afterSeq` 模式和不带参数时返回，`beforeSeq` 模式使用本页最小的 `seq` 继续向上翻页（R2）。服务端对当前用户无权查看或已过滤的消息自动跳过但仍推进 `nextSeq`，客户端以 `nextSeq` 更新本地游标，避免出现序列空洞死循环。对 `SINCE_JOIN` 会话，加入之前的消息不返回。
 
-**POST /messages:toTask**
+**POST /messages:toTask**（必须携带请求头 `Idempotency-Key`，R12）
 
 ```json
 { "conversationId": "…", "messageIds": ["…", "…"], "fileIds": ["…"],
@@ -387,9 +389,9 @@ HTTP 状态码表示错误类别（400 参数错误、401 未登录、403 无权
 | GET | `/tasks/{id}/graph` | 任务图：根任务下全部任务与依赖 `{ tasks: [Task], dependencies: [TaskDependency] }` | TW-021 | 团队成员 |
 | PATCH | `/tasks/{id}` | 修改标题（重命名）、描述、完成条件、优先级、期限 | TK-004 | 创建者 / 执行者 / 团队管理 / Leader |
 | DELETE | `/tasks/{id}` | 删除：仅限未开始、无下游依赖的子任务 | TK-005 | 创建者 / 团队管理 |
-| POST | `/tasks/{id}:archive` | 归档（仅终态根任务，同时归档任务会话与 Workspace） | TK-011 | 团队管理 / 业务负责人 |
+| POST | `/tasks/{id}:archive` | 归档（仅终态根任务，同时归档任务会话与 Workspace，并推送 `CONV_UPDATED{fields:["status"]}`，R14） | TK-011 | 团队管理 / 业务负责人 |
 | GET | `/tasks/{id}/change-logs` | 变更历史 `?cursor=` | TK-010 | 团队成员 |
-| GET | `/tasks/{id}/source-messages` | 来源与关联的消息（按查看者权限过滤） | TW-031 | 团队成员 |
+| GET | `/tasks/{id}/source-messages` | 来源与关联的消息（按查看者权限过滤；源消息撤回后仍保留关联并返回 `status=RECALLED`，R12） | TW-031 | 团队成员 |
 
 ```json
 // POST /tasks
@@ -432,9 +434,9 @@ HTTP 状态码表示错误类别（400 参数错误、401 未登录、403 无权
 | POST | `/tasks/{id}:block` | 标记阻塞 `{ reason }` | TK-041 | 执行者 |
 | POST | `/tasks/{id}:unblock` | 解除阻塞 | TK-041 | 执行者 / 团队管理 |
 | POST | `/tasks/{id}:submit` | 提交成果 `{ artifactVersionIds: [], note }`；`SELF` 模式直接完成，`MANUAL` 模式生成验收待办 | TK-043 | 执行者 |
-| POST | `/tasks/{id}:pause` | 暂停（根任务暂停时整棵任务图暂停调度）`{ reason }` | TK-044 | 团队管理 / 业务负责人 |
-| POST | `/tasks/{id}:resume` | 恢复，重新检查依赖 | TK-044 | 同上 |
-| POST | `/tasks/{id}:cancel` | 取消，级联取消未完成的子任务与未领取的 Agent 待办 `{ reason }` | TK-045 | 团队管理 / 业务负责人 / 创建者 |
+| POST | `/tasks/{id}:pause` | 暂停（根任务暂停时整棵任务图暂停调度；同事务将会话内 `chain_depth>0` 的 READY 待办置为 CANCELLED、通过 ControlService 取消运行中 Turn，暂停期间拒绝链式唤醒并记 `gd_guard_event`，R27）`{ reason }` | TK-044 | 团队管理 / 业务负责人 |
+| POST | `/tasks/{id}:resume` | 恢复，重新检查依赖（同时解除暂停期间的链式唤醒拦截，R27） | TK-044 | 同上 |
+| POST | `/tasks/{id}:cancel` | 取消，级联取消未完成的子任务与未领取的 Agent 待办（同事务将 `chain_depth>0` 的 READY 待办置为 CANCELLED、通过 ControlService 取消运行中 Turn 并拒绝后续链式唤醒，R27）`{ reason }` | TK-045 | 团队管理 / 业务负责人 / 创建者 |
 | POST | `/tasks/{id}:fail` | 标记失败 `{ reason }` | TK-046 | 团队管理 |
 | GET | `/tasks/{id}/allowed-actions` | 当前用户对该任务可执行的动作列表（前端控制按钮） | — | 团队成员 |
 
@@ -455,7 +457,7 @@ HTTP 状态码表示错误类别（400 参数错误、401 未登录、403 无权
 
 | 方法 | 路径 | 说明 | 功能 | 权限 |
 |---|---|---|---|---|
-| GET | `/me/todos` | 我的待办 `?status=OPEN\|DONE&kind=&teamId=&overdue=&cursor=`，按紧急程度与期限排序 | PW-002、TD-002 | 登录用户 |
+| GET | `/me/todos` | 我的待办 `?status=OPEN\|DECIDED\|EXPIRED\|VOIDED&kind=&teamId=&overdue=&cursor=`（R29），按紧急程度与期限排序 | PW-002、TD-002 | 登录用户 |
 | GET | `/me/todos/summary` | 各类待办数量 `{ open, overdue, byKind: {APPROVAL: 2, …} }` | PW-001 | 登录用户 |
 | GET | `/todos/{id}` | 待办详情 | TD-002 | 处理人 / 团队管理 |
 | POST | `/todos/{id}:decide` | 处理待办（审批、验收、确认、工具权限） | TD-003、021、033 | 处理人 |
@@ -476,7 +478,7 @@ HTTP 状态码表示错误类别（400 参数错误、401 未登录、403 无权
   "expectedVersion": 0 }
 ```
 
-规则：只有状态为 `OPEN` 且版本一致时成功；已被处理返回 409 `TODO_4091`，`details` 返回已有的决定，前端刷新卡片。
+规则：只有状态为 `OPEN` 且版本一致时成功；已被处理返回 409 `TODO_4091`，`details` 返回已有的决定，前端刷新卡片；已作废（如关联 Activation 进入终态时同事务将 OPEN 权限待办作废，`void_reason='ACTIVATION_ENDED'`，决定 `source='VOIDED'`）或已过期返回 422 `TODO_4221`（R21）。
 
 **POST /todos/{id}:answer**：`{ "answer": "退货口径以财务系统为准", "via": "IM_CARD", "expectedVersion": 0 }`。
 
@@ -551,15 +553,17 @@ HTTP 状态码表示错误类别（400 参数错误、401 未登录、403 无权
 | GET | `/conversations/{id}/activations` | 会话中的执行记录（群聊中 @Agent 产生的） | TW-027 | 会话成员 |
 | GET | `/activations/{id}` | 执行详情：触发来源、状态时间线、工具调用摘要、权限决策、用量 | TW-027 | 团队成员 |
 | GET | `/activations/{id}/stream-snapshot` | 进行中执行的流式草稿快照（断线续看） | IM-043 | 会话成员 |
-| POST | `/activations/{id}:cancel` | 取消进行中的执行 `{ reason }` | AG-041 | 团队管理 / 任务业务负责人 / 触发者 |
-| POST | `/teams/{teamId}/members/{memberId}:pause` | 暂停 Agent 成员（不再唤醒）`{ scope: "TEAM"\|"SESSION", teamSessionId, reason }` | AG-040 | 团队管理 |
+| POST | `/activations/{id}:cancel` | 取消进行中的执行 `{ reason }`（同事务将该会话内 `chain_depth>0` 的 READY 待办置为 CANCELLED，并通过 ControlService 取消运行中 Turn，R27） | AG-041 | 团队管理 / 任务业务负责人 / 触发者 |
+| POST | `/teams/{teamId}/members/{memberId}:pause` | 暂停 Agent 成员（不再唤醒；同事务将 `chain_depth>0` 的 READY 待办置为 CANCELLED、取消运行中 Turn，暂停期间拒绝链式唤醒，恢复即解除，R27）`{ scope: "TEAM"\|"SESSION", teamSessionId, reason }` | AG-040 | 团队管理 |
 | POST | `/teams/{teamId}/members/{memberId}:resume` | 恢复 Agent 成员 | AG-040 | 团队管理 |
 | GET | `/teams/{teamId}/members/{memberId}/runtime` | Agent 运行状态：各成员会话、Mailbox 积压、当前执行 | TW-004 | 团队成员 |
 | GET | `/member-sessions/{id}/permission-rules` | 会话级「总是允许 / 拒绝」规则 | AG-066 | 团队成员 |
 | DELETE | `/member-sessions/{id}/permission-rules/{ruleId}` | 撤销规则 | AG-066 | 团队管理 / 规则创建人 |
 | GET | `/teams/{teamId}/guard-events` | 防护拦截记录 `?teamSessionId=&cursor=` | AG-044 | 团队成员 |
 
-`GET /activations/{id}` 响应 data：`Activation` + `timeline`（`[{status, at}]`）、`toolCalls`（`[{toolCallId, title, kind, status, startedAt, endedAt}]`）、`permissionDecisions`（`[{toolKind, title, decision, source, decidedBy, decidedAt}]`）。
+`GET /activations/{id}` 响应 data：`Activation` + `timeline`（`[{status, at}]`）、`toolCalls`（`[{toolCallId, title, kind, status, startedAt, endedAt}]`）、`permissionDecisions`（`[{toolKind, title, decision, source, decidedBy, decidedAt}]`）。数据来源说明（R23）：`timeline` 由 `mb_activation` 的各阶段时间戳组装，`toolCalls` 取自 `AGENT_OUTPUT` 消息的 `content`，`permissionDecisions` 取自 `agt_permission_decision`；完整的逐事件流式进度仅在 Redis 中保留 10 分钟，超过后仅返回持久化摘要。
+
+`GET /activations/{id}/stream-snapshot` 响应 data（R5）：`{ "draftId": "…", "activationId": "…", "attempt": 1, "text": "…", "lastDeltaSeq": 12, "toolCalls": [{ "toolCallId": "…", "title": "…", "kind": "…", "status": "…", "summary": "…" }], "plan": [{ "content": "…", "status": "…", "priority": "…" }], "status": "STREAMING|ENDED|ABORTED" }`。
 
 ---
 
@@ -693,9 +697,9 @@ Agent 定义与提供方的管理接口见第 5 章。
 | 帧 | data | 说明 |
 |---|---|---|
 | `PING` | `{}` | 心跳，服务端回 `PONG` |
-| `SUB` | `{ "conversationId": "…", "lastSeq": 1020 }` | 订阅会话；`lastSeq` 小于服务端最新值时，服务端先发 `SYNC` |
+| `SUB` | `{ "conversationId": "…", "lastSeq": 1020 }` | 订阅会话；`lastSeq` 可省略（新设备/首次打开时），省略时只回 `SUB_ACK`，客户端再用 HTTP 拉最新一页；传入 `lastSeq` 且小于服务端最新值时，服务端先发 `SYNC`（R13） |
 | `UNSUB` | `{ "conversationId": "…" }` | 取消订阅 |
-| `READ` | `{ "conversationId": "…", "seq": 1030 }` | 上报已读，服务端合并写入（1~2 秒节流） |
+| `READ` | `{ "conversationId": "…", "seq": 1030 }` | 上报已读，服务端合并写入（1~2 秒节流），按 `LEAST(GREATEST(旧值, 上报值), lastSeq)` 推进游标，并向本人其他在线端推送 `UNREAD`（R9） |
 | `TYPING` | `{ "conversationId": "…" }` | 正在输入（二期启用） |
 
 发送消息走 HTTP 接口（第 7 章），一期 WebSocket 不提供发送帧。
@@ -707,28 +711,42 @@ Agent 定义与提供方的管理接口见第 5 章。
 | `AUTH_OK` | `{ "userId": "…", "serverTime": "…" }` | |
 | `AUTH_FAIL` | `{ "code": "WS_4011", "message": "…" }` | |
 | `PONG` | `{ "serverTime": "…" }` | |
-| `SUB_ACK` | `{ "conversationId": "…", "lastSeq": 1030 }` | 订阅成功；`id` 与请求帧一致 |
+| `SUB_ACK` | `{ "conversationId": "…", "lastSeq": 1030, "activeDrafts": [ { "draftId": "…", "activationId": "…", "sender": MemberBrief, "attempt": 1, "lastDeltaSeq": 12 } ], "readOnly": false }` | 订阅成功；`id` 与请求帧一致；`activeDrafts` 返回当前会话进行中的流式草稿供晚加入/重连客户端发现并按需拉取快照（R5）；已归档会话允许 `SUB` 并返回 `readOnly: true`（R14） |
 | `SUB_FAIL` | `{ "conversationId": "…", "code": "IM_4031" }` | 无权限或会话不存在 |
-| `SYNC` | `{ "conversationId": "…", "messages": [Message], "nextSeq": 1030, "hasMore": true }` | 补齐；即使中间存在受众过滤或不可见消息，`nextSeq` 仍推进至已扫描位置；`hasMore` 为 true 时客户端改用 HTTP `afterSeq=nextSeq` 继续拉取（每次最多推 100 条） |
-| `PUSH` | `{ "event": "NEW", "message": Message }` | 新消息。客户端若发现 `seq <= localSeq` 则幂等丢弃；若 `seq > localSeq + 1`，用 HTTP `afterSeq=localSeq` 拉取并按响应 `nextSeq` 推进游标（允许受众过滤造成的合法空洞）。若收到携带 `(draftId, attempt)` 的 `AGENT_OUTPUT`，立即原子替换本地草稿并丢弃迟到流帧 |
-| `PUSH` | `{ "event": "RECALLED", "messageId": "…", "seq": 1024 }` | 消息撤回 |
+| `SYNC` | `{ "conversationId": "…", "messages": [Message], "nextSeq": 1030, "hasMore": true, "truncated": false }` | 补齐；即使中间存在受众过滤或不可见消息，`nextSeq` 仍推进至已扫描位置；当 `lastSeq` 与服务端最新值差距超过 500 时，仅返回 `truncated: true`、`messages: []`、`hasMore: true`，由客户端改用 HTTP 分页拉取；普通补齐每次最多推 100 条，`hasMore` 为 true 时客户端改用 HTTP `afterSeq=nextSeq` 继续拉取（R13） |
+| `PUSH` | `{ "event": "NEW", "message": Message }` | 新消息。客户端若发现 `seq <= localSeq` 则幂等丢弃；若 `seq > localSeq + 1`，用 HTTP `afterSeq=localSeq` 拉取并按响应 `nextSeq` 推进游标（允许受众过滤造成的合法空洞）。若收到携带 `draftId` 的 `AGENT_OUTPUT`，按 `draftId` 立即原子替换本地草稿并丢弃同 `draftId` 迟到流帧（R6）；与 `STREAM_END.message` 按 `message.id` 去重并共用同一套游标推进规则（R7） |
+| `PUSH` | `{ "event": "RECALLED", "messageId": "…", "seq": 1024 }` | 消息撤回（实时加速帧；撤回同事务追加占新 `seq` 的 `SYSTEM`/`ASIDE` 墓碑消息 `MESSAGE_RECALLED`，确保断线补齐必达，R4） |
+| `PUSH` | `{ "event": "EDITED", "message": Message }` | 消息编辑（预留，二期启用，R15） |
 | `PUSH` | `{ "event": "CARD_UPDATED", "messageId": "…", "cardType": "TODO", "refId": "…" }` | 卡片对应的数据变了，客户端重新拉取 |
-| `CONV_UPDATED` | `{ "conversationId": "…", "fields": ["name", "status", "responseMode", "agentsCanRead"] }` | 会话属性变更 |
-| `UNREAD` | `{ "conversationId": "…", "unreadCount": 12, "unreadOverflow": false, "mentionUnreadCount": 1, "mentionUnreadOverflow": false }` | 未读数变化（推给未打开该会话的连接） |
+| `CONV_UPDATED` | `{ "conversationId": "…", "fields": ["name", "status", "responseMode", "agentsCanRead"] }` | 会话属性变更（取消归档、团队归档、任务归档时统一推送 `fields: ["status"]`，R14） |
+| `UNREAD` | `{ "conversationId": "…", "unreadCount": 12, "unreadOverflow": false, "mentionUnreadCount": 1, "mentionUnreadOverflow": false }` | 未读数变化（推给未打开该会话的连接，以及处理 `READ` 后推给本人的其他在线端，R9） |
 | `PRESENCE` | `{ "conversationId": "…", "items": [ { "memberId": "…", "status": "ONLINE\|AWAY\|OFFLINE" } ] }` | 真人在线状态变化 |
 | `AGENT_STATUS` | `{ "conversationId": "…", "memberId": "…", "status": "IDLE\|QUEUED\|RUNNING\|WAITING_APPROVAL\|PAUSED", "activationId": "…", "detail": "正在调用工具：编辑 UserController.java" }` | Agent 执行状态 |
-| `STREAM_START` | `{ "conversationId": "…", "draftId": "…", "attempt": 1, "activationId": "…", "sender": MemberBrief, "replyToMessageId": "…" }` | Agent 开始流式输出 |
-| `STREAM_DELTA` | `{ "draftId": "…", "attempt": 1, "deltaSeq": 12, "text": "分页参数" }` | 增量文本；若本地已存在同 `draftId` 且 `>= attempt` 的正式消息则直接丢弃；`deltaSeq` 跳号时调用 `GET /activations/{id}/stream-snapshot` 取完整快照 |
-| `STREAM_TOOL` | `{ "draftId": "…", "attempt": 1, "toolCallId": "…", "title": "编辑 UserController.java", "kind": "edit", "status": "running\|completed\|failed" }` | 工具调用进度 |
-| `STREAM_PLAN` | `{ "draftId": "…", "attempt": 1, "entries": [ { "content": "…", "status": "pending\|in_progress\|completed" } ] }` | Agent 的执行计划 |
-| `STREAM_END` | `{ "draftId": "…", "attempt": 1, "message": Message }` | 输出结束，客户端用正式消息原子替换草稿 |
-| `STREAM_ABORT` | `{ "draftId": "…", "attempt": 1, "reason": "CANCELLED\|FAILED\|INTERRUPTED", "message": Message \| null }` | 中断；如果已有部分输出，`message` 为标记了 `interrupted=true` 的正式消息 |
+| `STREAM_START` | `{ "conversationId": "…", "draftId": "…", "attempt": 1, "activationId": "…", "sender": MemberBrief, "replyToMessageId": "…" }` | Agent 开始流式输出；`draftId` 每个 Activation 新生成一个，`attempt` 仅用于展示（R6） |
+| `STREAM_DELTA` | `{ "draftId": "…", "activationId": "…", "attempt": 1, "deltaSeq": 12, "text": "分页参数" }` | 增量文本（新增 `activationId`，R5）；`deltaSeq` 在每个 `draftId` 内连续编号，计数器保存在 Redis `act:draft:{draftId}:seq`（R5）；客户端判断同 `draftId` 的旧帧时只看 `draftId`（若本地已收到同 `draftId` 正式消息或终结帧则直接丢弃，R6）；`deltaSeq` 跳号时调用 `GET /activations/{id}/stream-snapshot` 取完整快照 |
+| `STREAM_TOOL` | `{ "draftId": "…", "activationId": "…", "attempt": 1, "toolCallId": "…", "title": "编辑 UserController.java", "kind": "edit", "status": "running\|completed\|failed" }` | 工具调用进度（新增 `activationId`，R5） |
+| `STREAM_PLAN` | `{ "draftId": "…", "activationId": "…", "attempt": 1, "entries": [ { "content": "…", "status": "pending\|in_progress\|completed" } ] }` | Agent 的执行计划（新增 `activationId`，R5） |
+| `STREAM_END` | `{ "draftId": "…", "activationId": "…", "attempt": 1, "posted": true, "message": Message \| null }` | 输出结束（新增 `activationId`、`posted`，`message` 允许为 `null`，R5/R6）；`posted=true` 时客户端用 `message` 原子替换草稿并与 `PUSH NEW` 按 `message.id` 去重、共用游标推进规则（R7）；`posted=false`（如 `autoPostOutput=false` 或无文本）时 `message=null`，客户端清理本地草稿 |
+| `STREAM_ABORT` | `{ "draftId": "…", "activationId": "…", "attempt": 1, "reason": "CANCELLED\|FAILED\|INTERRUPTED\|YIELDED", "message": Message \| null }` | 中断（新增 `activationId`、`reason` 新增 `YIELDED`，R5/R6）；如果已有部分输出，`message` 为标记了 `interrupted=true` 的正式消息；Worker 宕机时由对账任务读取草稿快照、落一条 `interrupted=true` 正式消息并发 `STREAM_ABORT(reason=INTERRUPTED)`（R6） |
 | `NOTIFY` | `{ "notification": { "id": "…", "type": "TODO_ASSIGNED", "title": "…", "refType": "TODO", "refId": "…", "link": "…" } }` | 站内通知 |
 | `TODO_CHANGED` | `{ "todoId": "…", "status": "DECIDED" }` | 我的待办状态变化（多端同步） |
 | `TASK_CHANGED` | `{ "taskId": "…", "rootId": "…", "fields": ["status", "assignee"], "version": 6 }` | 已打开的任务数据变化，客户端按需刷新 |
 | `KICK` | `{ "scope": "CONVERSATION\|CONNECTION", "conversationId": "…", "reason": "REMOVED\|ARCHIVED\|REVOKED\|TOKEN_EXPIRED\|RESTART\|LOGOUT" }` | 强制取消订阅或断开。`RESTART` 时客户端应立即重连 |
 
 `TASK_CHANGED` 只推送给当前正在查看该任务的连接：客户端打开任务页时发送 `SUB`，`conversationId` 填任务会话 ID 即可。
+
+**流式草稿终止映射表（R6）**
+
+| Activation 终态 / 场景 | 发送帧 | `posted` / `reason` | `message` |
+|---|---|---|---|
+| `SUCCEEDED` | `STREAM_END` | `posted=true`（`autoPostOutput=true` 且有文本）或 `posted=false` | 正式消息或 `null` |
+| `YIELDED`（有文本） | `STREAM_END` | `posted=true`（或 `autoPostOutput=false` 时 `false`） | 正式消息或 `null` |
+| `YIELDED`（无文本） | `STREAM_ABORT` | `reason="YIELDED"` | `null` |
+| `FAILED` | `STREAM_ABORT` | `reason="FAILED"` | 有部分输出时为 `interrupted=true` 正式消息，否则 `null` |
+| `CANCELLED` | `STREAM_ABORT` | `reason="CANCELLED"` | 有部分输出时为 `interrupted=true` 正式消息，否则 `null` |
+| Worker 宕机（对账任务） | `STREAM_ABORT` | `reason="INTERRUPTED"` | 对账任务读草稿快照，有文本时落 `interrupted=true` 正式消息，否则 `null` |
+
+> **去重与游标收敛（R7）**：`STREAM_END.message`（及非空的 `STREAM_ABORT.message`）与 `PUSH{event:"NEW"}` 携带同一正式消息时，客户端按 `message.id` 去重，并共用同一套本地 `seq` 游标推进规则。
 
 ---
 
@@ -743,7 +761,7 @@ Agent 定义与提供方的管理接口见第 5 章。
 | 认证 | mTLS，或每次调用携带元数据 `authorization: Bearer <service-jwt>` |
 | 追踪 | 元数据携带 `traceparent` |
 | 错误 | 标准 gRPC 状态码；业务错误在 `google.rpc.ErrorInfo` 中给出 `reason`（即第 20 章错误码） |
-| fencing | `RenewLease`、`ReleaseLease`、`AckBatch`、`Report`、`CompleteTurn`、`StreamProgress` 都必须带领取时得到的 `fencing_token`，过期返回 `FAILED_PRECONDITION`，reason `MB_4091` |
+| fencing | `RenewLease`、`ReleaseLease`、`AckBatch`、`GetActivationContext`、`IssueMcpCredential`、`Report`、`StreamProgress`、`CompleteTurn`、`RequestPermission`、`GetPermissionDecision` 都必须带领取时得到的 `fencing_token`；统一校验条件为 `mb_lease.activation_id = req.activation_id AND fencing_token = req.fencing_token AND holder_worker_id IS NOT NULL`（`RenewLease` 额外要求 `expires_at >= now()`），不满足返回 `FAILED_PRECONDITION`，reason `MB_4091`；`AckBatch`、`ReleaseLease` 与对账接管时均将 `fencing_token` 加 1 并清空持有者（R18） |
 
 ### 18.2 接口定义（权威源文件：`contracts/proto/cimi/teams/worker/v1/worker.proto`）
 
@@ -756,7 +774,8 @@ import "google/protobuf/struct.proto";
 
 // ============ Mailbox：领取与确认 ============
 service MailboxService {
-  // 领取某个成员会话的一批待办。成员会话已有有效租约时返回 ALREADY_EXISTS。
+  // 领取某个成员会话的一批待办。成员会话已有有效租约时返回 ALREADY_EXISTS；
+  // 团队并发达到上限时返回 RESOURCE_EXHAUSTED（reason MB_4291）；无待办时不占租约、不递增 token（R16）。
   rpc ClaimBatch(ClaimBatchRequest) returns (ClaimBatchResponse);
   rpc RenewLease(RenewLeaseRequest) returns (RenewLeaseResponse);
   // 主动释放租约：未处理的待办退回 READY
@@ -772,7 +791,7 @@ message ClaimBatchRequest {
 }
 message ClaimBatchResponse {
   string activation_id = 1;            // Java 生成
-  string request_id = 2;               // 稳定请求 ID，用于执行提供方去重与对账
+  string request_id = 2;               // 稳定请求 ID，用于链路追踪（对账改由 ReportAlive 判定，R20）
   int64 fencing_token = 3;
   google.protobuf.Timestamp lease_expires_at = 4;
   repeated MailboxItem items = 5;      // 已按聚合规则组成一批，可能为空（无待办时）
@@ -932,7 +951,7 @@ message ConversationSummarySnapshot {
 }
 
 service ExecutionContextService {
-  // 签发或轮换成员会话级 MCP 凭证。新建 ACP 会话时调用，凭证随 session/new 注入 Teams MCP
+  // 签发或轮换成员会话级 MCP 凭证。新进程或持有者变化时调用，凭证随 session/new 注入 Teams MCP（R24）
   rpc IssueMcpCredential(IssueMcpCredentialRequest) returns (IssueMcpCredentialResponse);
 }
 message IssueMcpCredentialRequest { string member_session_id = 1; string activation_id = 2; int64 fencing_token = 3; }
@@ -946,7 +965,7 @@ service ActivationService {
   rpc Report(ReportRequest) returns (ReportResponse);
   // 客户端流：流式事件。Java 按 50~100ms 合并后扇出到 IM 临时通道
   rpc StreamProgress(stream ProgressEvent) returns (StreamProgressResponse);
-  // Turn 结束：提交最终输出、分离的活跃/等待耗时与用量，Java 写入正式消息、记账、更新消费游标
+  // Turn 结束：提交最终输出、分离的活跃/等待耗时与用量，Java 通过 mb_activation 非终态 CAS 保证幂等，写入正式消息、记账、更新消费游标（R7）
   rpc CompleteTurn(CompleteTurnRequest) returns (CompleteTurnResponse);
 }
 message ReportRequest {
@@ -989,7 +1008,7 @@ message CompleteTurnRequest {
   string error_code = 7;
   string error_message = 8;
   Usage usage = 9;
-  int64 consumed_seq = 10;             // 来自 ActivationContext.consumed_seq_after
+  int64 consumed_seq = 10;             // 来自 ActivationContext.consumed_seq_after；仅在 outcome 为 SUCCEEDED 或 YIELDED 时推进（R19）
   google.protobuf.Timestamp ended_at = 11;
   string draft_id = 12;                // 回填正式消息，供前端原子去重收敛
   int32 attempt = 13;
@@ -1011,7 +1030,7 @@ service PermissionService {
   // 非阻塞：策略命中立即返回 DECIDED；需人工审批时生成待办并立即返回 PENDING + todo_id，
   // 人工决出或超时后由 Java 经 ControlService.WatchControls 推送 PERMISSION_DECIDED。
   rpc RequestPermission(RequestPermissionRequest) returns (RequestPermissionResponse);
-  // 控制流断连重连时的幂等补查接口
+  // 控制流断连重连及等待期间的幂等补查接口：Worker 等待期间每 15 秒轮询一次，到达 expires_at 时再补查一次（R17）
   rpc GetPermissionDecision(GetPermissionDecisionRequest) returns (GetPermissionDecisionResponse);
 }
 message RequestPermissionRequest {
@@ -1022,11 +1041,12 @@ message RequestPermissionRequest {
   string title = 5;
   string args_digest = 6;              // Worker 侧先做脱敏与截断
   repeated string offered_options = 7; // ALLOW_ONCE / ALLOW_ALWAYS / REJECT_ONCE / REJECT_ALWAYS
+  string rule_pattern_hint = 8;        // 可选，ALLOW_ALWAYS/REJECT_ALWAYS 写入会话规则时的匹配模式提示（R21）
 }
 message RequestPermissionResponse {
   string status = 1;                   // DECIDED / PENDING
   string decision = 2;                 // status=DECIDED 时有值，从 offered_options 中选一个
-  string source = 3;                   // PLATFORM_DENY / AGENT_POLICY / SESSION_RULE / HUMAN / TIMEOUT
+  string source = 3;                   // PLATFORM_DENY / AGENT_POLICY / SESSION_RULE / HUMAN / TIMEOUT / VOIDED（R21）
   string todo_id = 4;                  // status=PENDING 时返回真人待办 ID
   google.protobuf.Timestamp expires_at = 5; // status=PENDING 时返回超时截止时间
 }
@@ -1038,12 +1058,13 @@ message GetPermissionDecisionRequest {
 message GetPermissionDecisionResponse {
   string status = 1;                   // PENDING / DECIDED
   string decision = 2;
-  string source = 3;
+  string source = 3;                   // PLATFORM_DENY / AGENT_POLICY / SESSION_RULE / HUMAN / TIMEOUT / VOIDED（R21）
 }
 
 // ============ 控制命令 ============
 service ControlService {
-  // 服务端流：Worker 启动后订阅，Java 下发取消、暂停、权限决策结果等命令
+  // 服务端流：Worker 启动后订阅，Java 下发取消、暂停、权限决策结果等命令；
+  // 跨实例通过 Redis 频道 ctl:worker:{workerId} 路由到持有流的实例；取消由 ReportAlive 兜底，撤权靠凭证校验当场生效（R17）
   rpc WatchControls(WatchControlsRequest) returns (stream ControlCommand);
   rpc AckControl(AckControlRequest) returns (AckControlResponse);
 }
@@ -1067,7 +1088,9 @@ message AckControlResponse {}
 
 // ============ 对账 ============
 service ReconcileService {
-  // Worker 启动时上报自己仍在运行的 Activation，Java 据此处理 UNKNOWN 与过期租约
+  // Worker 启动及运行期间按 worker.alive.interval_seconds（默认 10s）周期上报仍在运行的 Activation，
+  // Java 据此对账 UNKNOWN 与过期租约：租约过期但 Worker 仍在跑的放入 activation_ids_to_abort；
+  // Worker 失联或未上报的标为 FAILED+retryable、token 加 1、退回 READY 并按 R6 发 STREAM_ABORT（R20）
   rpc ReportAlive(ReportAliveRequest) returns (ReportAliveResponse);
 }
 message ReportAliveRequest { string worker_id = 1; repeated string running_activation_ids = 2; }
@@ -1084,23 +1107,23 @@ Worker 订阅 topic `teams.mailbox`（分区键 memberSessionId）。消息体�
   "data": { "memberSessionId": "…", "teamId": "…", "providerCode": "OPENCODE_ACP", "readyCount": 2, "topPriority": 5 } }
 ```
 
-该通知只表示「有待办可领」，Worker 收到后调用 `ClaimBatch`；重复通知无副作用。
+该通知只表示「有待办可领」，Worker 收到后调用 `ClaimBatch`；重复通知无副作用。周期任务 `mailbox-wake-scan` 会兜底为 `status=READY AND available_at<=now()` 且无有效租约的成员会话补发 `mailbox.ready`（R16）。
 
 ### 18.4 调用时序
 
 ```text
 Kafka mailbox.ready
  → ClaimBatch                              得到 activation_id、fencing_token、draft_id、attempt、待办、会话信息
- → (新会话) IssueMcpCredential             得到 MCP 地址与凭证 → ACP session/new
+ → (新进程或持有者变化时) IssueMcpCredential 得到 MCP 地址与凭证 → ACP session/new（R24）
  → GetActivationContext                    得到结构化授权事实包 → Worker 按 L0–L3 Cache-Safe 渲染 Prompt
  → Report(SUBMITTED / RUNNING)             → ACP session/prompt
  → StreamProgress(…)                       ACP session/update 持续转发（带 draft_id、attempt）
  → (需要时) PermissionService.RequestPermission
       ├─ 策略命中 → 立即返回 DECIDED
-      └─ 需人工审批 → 立即返回 PENDING(todo_id) → 等待 ControlService 推送 PERMISSION_DECIDED（断连可调 GetPermissionDecision 补查）
+      └─ 需人工审批 → 立即返回 PENDING(todo_id) → 等待 ControlService 推送 PERMISSION_DECIDED（跨实例经 Redis ctl:worker:{workerId} 路由；等待期间每 15 秒及到期时调 GetPermissionDecision 轮询兜底，R17）
  → CompleteTurn                            上报最终输出、active_exec_ms / wait_duration_ms、draft_id → 落正式消息
  → AckBatch                                has_more_ready=true 时再次 ClaimBatch
- 期间按 TTL/2 周期 RenewLease
+ 期间按 TTL/2 周期 RenewLease，并按 worker.alive.interval_seconds（默认 10s）周期 ReportAlive（R20）
 ```
 
 ---
@@ -1114,7 +1137,7 @@ Kafka mailbox.ready
 |---|---|
 | 传输 | MCP Streamable HTTP，地址由 `IssueMcpCredential` 返回 |
 | 认证 | 请求头 `Authorization: Bearer <成员会话凭证>` |
-| 调用前提 | 凭证有效，**且该成员会话当前有进行中的 Activation**；否则返回错误 `MCP_4031` |
+| 调用前提 | 凭证有效、**该成员会话当前有进行中的 Activation，且 `mb_lease.holder_worker_id = credential_worker_id`**（`ClaimBatch` 发现持有者变化时作废旧凭证）；否则返回错误 `MCP_4031`（R24） |
 | 身份 | 调用者身份固定为该 Agent 成员，参数中不接受「代表其他成员」 |
 | 工具列表 | 按成员权限与协作策略动态裁剪；无权限的工具不出现在 `tools/list` 中 |
 | 返回 | 成功返回 JSON 文本内容；业务失败返回 `isError: true`，内容为 `{ "code": "…", "message": "…" }`，便于 Agent 理解并调整 |
@@ -1124,8 +1147,8 @@ Kafka mailbox.ready
 
 | Tool | 输入 | 输出 | 对应功能 |
 |---|---|---|---|
-| `post_message` | `{ conversationId?, markdown, mentions?: [memberId 或 "LEADER"], replyToMessageId? }` | `{ messageId, seq }` | AG-020 |
-| `read_messages` | `{ conversationId?, afterSeq?, beforeSeq?, limit? (≤100) }` | `{ messages: [{seq, sender, text, mentions, createdAt}], hasMore }` | AG-021 |
+| `post_message` | `{ conversationId?, markdown, mentions?: [memberId 或 "LEADER"], replyToMessageId?, clientMsgId? }`（可选 `clientMsgId`；未传时服务端按 `turn:{activationId}:{conversationId}:{内容哈希}` 去重；去重命中但会话不同时返回 409 `COMMON_4092`，R3） | `{ messageId, seq }` | AG-020 |
+| `read_messages` | `{ conversationId?, afterSeq?, beforeSeq?, limit? (≤100) }` | `{ messages: [{messageId, seq, sender, text, mentions, createdAt}], nextSeq, hasMore }`（R3） | AG-021 |
 | `list_members` | `{ }` | `{ members: [{memberId, displayName, type, isLeader, responsibility, status}] }` | 支撑 @ 与分配 |
 | `get_task` | `{ taskId? }` | Task + `dependencies` + `artifacts` + `openTodos` | AG-022 |
 | `list_tasks` | `{ rootId?, status?, assigneeMemberId?, mine?: bool }` | `{ tasks: [Task 精简] }` | AG-022 |
@@ -1161,7 +1184,7 @@ Kafka mailbox.ready
 | `COMMON_4030` | 403 | 无权限 |
 | `COMMON_4040` | 404 | 资源不存在 |
 | `COMMON_4090` | 409 | 版本冲突，`details.currentVersion` |
-| `COMMON_4092` | 409 | 幂等键已被不同请求使用 |
+| `COMMON_4092` | 409 | 幂等键已被不同请求使用（含 `clientMsgId` 跨会话命中，R3） |
 | `COMMON_4290` | 429 | 请求过于频繁 |
 | `COMMON_5000` | 500 | 服务内部错误 |
 | `COMMON_5030` | 503 | 依赖服务不可用（文件管理、AI 网关等） |
@@ -1190,7 +1213,7 @@ Kafka mailbox.ready
 | `TASK_4091` | 409 | 任务已被其他成员认领 |
 | `DEC_4221` | 422 | 决策/共识条目已被真人确认锁定（`humanVerified=true`），Agent 禁止覆写 |
 | `TODO_4091` | 409 | 待办已被处理，`details.decision` |
-| `TODO_4221` | 422 | 待办已作废或已过期 |
+| `TODO_4221` | 422 | 待办已作废或已过期（含关联 Activation 终态自动作废，R21） |
 | `TODO_4222` | 422 | 决定取值与待办类型不匹配 |
 | `FILE_4221` | 422 | 文件超过大小限制 |
 | `FILE_4222` | 422 | 上传校验失败（大小或哈希不一致） |
@@ -1200,7 +1223,8 @@ Kafka mailbox.ready
 | `MB_4091` | 409 | fencing token 过期（租约已失效） |
 | `MB_4092` | 409 | 成员会话已有有效租约 |
 | `MB_4221` | 422 | 成员或成员会话已暂停 / 隔离 |
-| `MCP_4031` | 403 | MCP 凭证无效，或当前没有进行中的 Activation |
+| `MB_4291` | 429 | 团队并发执行数达到上限（gRPC `RESOURCE_EXHAUSTED`，R16） |
+| `MCP_4031` | 403 | MCP 凭证无效、持有者不匹配，或当前没有进行中的 Activation（R24） |
 | `GUARD_4291` | 429 | 触发防护规则（链深度、往返、轮次上限），`details.rule` |
 | `WS_4011` | — | WebSocket 票据无效（WS 帧中使用） |
 

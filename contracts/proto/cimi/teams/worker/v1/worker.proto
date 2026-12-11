@@ -14,16 +14,20 @@ import "google/protobuf/struct.proto";
 // MailboxService: 待办领取、租约续期与批量确认
 // ============================================================================
 service MailboxService {
-  // 领取某个成员会话的一批待办。成员会话已有有效租约时返回 ALREADY_EXISTS (MB_4092)。
+  // 领取某个成员会话的一批到期可领待办（available_at <= now()，按 priority, create_time 排序）。
+  // 无可领待办时返回空 items 且不占租约、不递增 fencing_token、不创建 Activation（R16）。
+  // 成员会话已有有效租约时返回 ALREADY_EXISTS (MB_4092)；团队并发达上限时返回 RESOURCE_EXHAUSTED (MB_4291)，后续由 mailbox-wake-scan 唤醒（R16）。
   rpc ClaimBatch(ClaimBatchRequest) returns (ClaimBatchResponse);
 
-  // 按 TTL/2 周期续期，旧 fencing_token 返回 FAILED_PRECONDITION (MB_4091)。
+  // 按 TTL/2 周期续期。统一 fencing 校验（R18）：
+  // mb_lease.activation_id = req.activation_id AND fencing_token = req.fencing_token AND holder_worker_id IS NOT NULL AND expires_at >= now()；
+  // 不满足返回 FAILED_PRECONDITION (MB_4091)。
   rpc RenewLease(RenewLeaseRequest) returns (RenewLeaseResponse);
 
-  // 主动释放租约：未处理的待办退回 READY。
+  // 主动释放租约（校验统一 fencing 条件）：未处理的待办退回 READY，释放时 fencing_token + 1 并清空持有者（R18）。
   rpc ReleaseLease(ReleaseLeaseRequest) returns (ReleaseLeaseResponse);
 
-  // 逐条确认待办处理结果，并释放租约。
+  // 逐条确认待办处理结果，并释放租约（校验统一 fencing 条件，释放时 fencing_token + 1 并清空持有者，R18）。
   rpc AckBatch(AckBatchRequest) returns (AckBatchResponse);
 }
 
@@ -33,9 +37,11 @@ message ClaimBatchRequest {
   int32 max_items = 3; // 默认 20
 }
 
+// request_id 仅用于执行提供方去重与追踪（对账改由 ReportAlive 判定，R20）；
+// draft_id 每个 Activation 新生成一个，attempt 仅用于展示（R6）。
 message ClaimBatchResponse {
   string activation_id = 1; // Java 生成
-  string request_id = 2;    // 稳定请求 ID，用于执行提供方去重与对账
+  string request_id = 2;    // 稳定请求 ID，用于执行提供方去重与追踪（R20）
   int64 fencing_token = 3;
   google.protobuf.Timestamp lease_expires_at = 4;
   repeated MailboxItem items = 5; // 已按聚合规则组成一批，可能为空（无待办时）
@@ -192,6 +198,7 @@ message DecisionEntry {
   google.protobuf.Timestamp updated_at = 6;
 }
 
+// sender_type 取值：HUMAN / AGENT / SYSTEM，并预留 ASSISTANT（二期 Fast Path，Router 固定走 NONE，R28）。
 message DeltaMessage {
   string message_id = 1;
   int64 seq = 2;
@@ -233,6 +240,7 @@ message ConversationSummarySnapshot {
 // ExecutionContextService: 成员会话级 MCP 凭证签发与轮换
 // ============================================================================
 service ExecutionContextService {
+  // 新进程启动或租约持有者（worker_id）变化时签发；同时作废旧凭证并绑定当前 credential_worker_id（R24）。
   rpc IssueMcpCredential(IssueMcpCredentialRequest) returns (IssueMcpCredentialResponse);
 }
 
@@ -257,6 +265,9 @@ service ActivationService {
   rpc StreamProgress(stream ProgressEvent) returns (StreamProgressResponse);
 
   // Turn 结束：提交最终输出、分离的活跃/等待耗时与用量，Java 写入正式消息、记账、更新游标。
+  // 幂等（R7）：先对 mb_activation 做状态 CAS（非终态才更新），更新 0 行直接返回已有 final_message_id。
+  // 终止映射（R6）：outcome=YIELDED 有文本时发 STREAM_END，无文本时发 STREAM_ABORT (reason=YIELDED)。
+  // 游标规则（R19）：consumed_seq 仅在 outcome 为 SUCCEEDED 或 YIELDED 时推进。
   rpc CompleteTurn(CompleteTurnRequest) returns (CompleteTurnResponse);
 }
 
@@ -352,7 +363,8 @@ service PermissionService {
   // 人工决出或超时后由 Java 经 ControlService.WatchControls 推送 PERMISSION_DECIDED。
   rpc RequestPermission(RequestPermissionRequest) returns (RequestPermissionResponse);
 
-  // 控制流断连重连时的幂等补查接口。
+  // 控制流断连重连时的幂等补查接口；Worker 等待人工审批期间每 15 秒轮询一次，并在到达 expires_at 时补查一次（R17）。
+  // 若 Activation 已进入终态导致待办作废，source 返回 VOIDED（R21）。
   rpc GetPermissionDecision(GetPermissionDecisionRequest) returns (GetPermissionDecisionResponse);
 }
 
@@ -364,12 +376,13 @@ message RequestPermissionRequest {
   string title = 5;
   string args_digest = 6;              // Worker 侧先做脱敏与截断
   repeated string offered_options = 7; // ALLOW_ONCE / ALLOW_ALWAYS / REJECT_ONCE / REJECT_ALWAYS
+  string rule_pattern_hint = 8;        // 建议写入会话级权限规则（ALLOW_ALWAYS/REJECT_ALWAYS）的匹配模式提示，如命令前缀或路径前缀（R21）
 }
 
 message RequestPermissionResponse {
   string status = 1;                        // DECIDED / PENDING
   string decision = 2;                      // status=DECIDED 时有值
-  string source = 3;                        // PLATFORM_DENY / AGENT_POLICY / SESSION_RULE / HUMAN / TIMEOUT
+  string source = 3;                        // PLATFORM_DENY / AGENT_POLICY / SESSION_RULE / HUMAN / TIMEOUT / VOIDED（R21）
   string todo_id = 4;                       // status=PENDING 时返回真人待办 ID
   google.protobuf.Timestamp expires_at = 5; // status=PENDING 时返回超时截止时间
 }
@@ -383,7 +396,7 @@ message GetPermissionDecisionRequest {
 message GetPermissionDecisionResponse {
   string status = 1;   // PENDING / DECIDED
   string decision = 2;
-  string source = 3;
+  string source = 3;   // PLATFORM_DENY / AGENT_POLICY / SESSION_RULE / HUMAN / TIMEOUT / VOIDED（R21）
 }
 
 // ============================================================================
@@ -426,6 +439,8 @@ message AckControlResponse {}
 // ReconcileService: Worker 存活上报与故障对账
 // ============================================================================
 service ReconcileService {
+  // Worker 按 worker.alive.interval_seconds（默认 10 秒）上报存活与运行中 Activation 列表（R20）；
+  // 响应 activation_ids_to_abort 同时作为取消命令的持久兜底与租约过期且 Worker 仍存活时的中止通知（R17、R20）。
   rpc ReportAlive(ReportAliveRequest) returns (ReportAliveResponse);
 }
 

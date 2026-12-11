@@ -14,8 +14,8 @@
 
 | 层 | 语言 | 对应 design.md 部署单元 | 职责与边界 |
 |---|---|---|---|
-| **1. IM 通信与交互承载层** | **Java 21**（`gateway` / `im` 模块） | API Service（长连接与消息） | 会话与消息事实（`seq`）、结构化 `@`、确定性交互意图标记、受众可见性与追帧游标推进、流式草稿合帧与落盘收敛、`KICK`；**不做 LLM 语义判断，不感知执行提供方** |
-| **2. 确定性协作事实与治理层** | **Java 21**（`api` / `core` / `scheduler` / `intelligence` 模块） | API Service、Collaboration Service、Intelligence Service | Team/Task/Todo/Decision/Artifact/Grant/Mailbox 等权威写入；Guard 硬红线；Teams MCP Server；权限决策与异步待办；**提供结构化授权事实包，不拼接面向具体模型的原始 Prompt** |
+| **1. IM 通信与交互承载层** | **Java 17**（`gateway` / `im` 模块） | API Service（长连接与消息） | 会话与消息事实（`seq`）、结构化 `@`、确定性交互意图标记、受众可见性与追帧游标推进、流式草稿合帧与落盘收敛、`KICK`；**不做 LLM 语义判断，不感知执行提供方** |
+| **2. 确定性协作事实与治理层** | **Java 17**（`api` / `core` / `scheduler` / `intelligence` 模块） | API Service、Collaboration Service、Intelligence Service | Team/Task/Todo/Decision/Artifact/Grant/Mailbox 等权威写入；Guard 硬红线；Teams MCP Server；权限决策与异步待办；**提供结构化授权事实包，不拼接面向具体模型的原始 Prompt** |
 | **3. Agent 协作运行时（Dispatch Worker）** | **TypeScript（推荐，兼容 Go）** | Dispatch Worker | 消费唤醒、领取租约、**L0–L3 Cache-Safe Prompt 组装与长会话压缩**、驱动统一 `ExecutionDriver`（首期 `opencode/ACP`，后续 `Cimi Harness`）、流式归一化上报、异步权限桥接与控制命令执行 |
 | Agent 执行提供方 | opencode（首期）/ Cimi Harness（后续） | — | 执行 Agent Turn（单成员会话隔离） |
 | 前端 | Vue | — | 只通过 Java 的 REST 与 WebSocket 接入 |

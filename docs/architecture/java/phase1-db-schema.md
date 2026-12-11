@@ -40,7 +40,7 @@
 
 | 约定 | 说明 |
 |---|---|
-| 表名 | `模块前缀_名称`，小写下划线。前缀即模块，跨模块不建外键、不做 JOIN 写入 |
+| 表名 | `模块短码前缀_名称`，小写下划线。前缀为模块短码（对照表见第 1 章），跨模块不建外键、不做 JOIN 写入（R35） |
 | 主键 | `id varchar(64)`，应用层生成 **32 位无横线 UUID**（MyBatis-Plus `IdType.ASSIGN_UUID`）。所有引用其他表 ID 的字段同样为 `varchar(64)` |
 | 时间 | `timestamp`（不带时区），**统一存北京时间（Asia/Shanghai）**。JVM 与数据库会话时区都设为 `Asia/Shanghai` |
 | 枚举 | `varchar(32)` 存英文大写字符串，取值见各表说明。不使用 PostgreSQL enum 类型，便于演进 |
@@ -71,6 +71,8 @@
 - `create_by` 只记录 ID，不区分人、Agent 还是系统。需要在业务上区分操作者类型的表（消息发送者、任务变更历史、审计日志等），保留各自的 `*_type` 业务字段。
 
 **【版本】** `version int4 not null default 0`：**不属于公共字段**，只在需要并发控制的表中作为业务字段保留。每次更新 +1，更新语句带 `WHERE version = ?`，接口中的 `expectedVersion` 即对应此字段。
+
+> **框架自有表例外（R32）**：`shedlock`（ShedLock）、`scheduled_tasks`（db-scheduler）、`event_publication`（Spring Modulith）为**第三方框架自有表**，表结构由各自框架强约束（如 `event_publication.id` 必须为 `uuid`、时间列为 `timestamptz`），业务代码不直接读写，因此不套用上述公共字段，也不参与逻辑删除与审计。所有业务表以及其余平台基础表（`outbox_event`、`inbox_record`、`idempotency_record`）的公共字段均保持不变。
 
 ### 0.3 分区
 
@@ -141,10 +143,38 @@
 | 平台 | outbox_event | Transactional Outbox | — |
 | 平台 | inbox_record | 消费去重 | — |
 | 平台 | idempotency_record | 接口幂等 | — |
-| 平台 | shedlock | 单活任务锁 | — |
-| 平台 | scheduled_tasks | 持久化定时器（db-scheduler 自带表） | TD-006 等 |
+| 平台 | shedlock | 单活任务锁（框架自有表，R32） | — |
+| 平台 | scheduled_tasks | 持久化定时器（db-scheduler 框架自有表，R32） | TD-006 等 |
+| 平台 | event_publication | Spring Modulith 事件发布注册表（框架自有表，R32） | — |
 
-共 56 张表。
+共 57 张表（其中 `shedlock`、`scheduled_tasks`、`event_publication` 为第三方框架自有表，见 §0.2、§17.4–17.6，R32）。
+
+### 1.0 模块短码对照表（R35）
+
+| 表前缀短码 | 对应 Java 模块 / 包名 | 说明 |
+|---|---|---|
+| `iam` | `iam` | 账号、角色与令牌 |
+| `prj` | `project` | 项目与项目成员 |
+| `org` | `org` | 团队、团队成员与配置版本 |
+| `agt` | `agent` | 执行提供方、Agent 定义与工具权限 |
+| `def` | `definition` | 协作定义与版本 |
+| `sess` | `session` | 协作会话与成员会话 |
+| `im` | `im` | 会话、消息、@ 与已读游标 |
+| `rt` | `router` | 路由决策 |
+| `gd` | `guard` | 防护拦截记录 |
+| `mb` | `mailbox` | Agent 待办、租约与 Activation 投影 |
+| `task` | `task` | 任务、依赖、变更历史、验收与决策 |
+| `ap` | `approval` | 真人待办与审批 |
+| `fs` | `integration.filemgr` | 文件引用（对接文件管理服务） |
+| `ws` | `workspace` | Workspace、路径授权、文件锁与产物 |
+| `ctx` | `context` | 会话分段摘要与上下文 |
+| `evt` | `event` | 领域事件存储 |
+| `nt` | `notification` | 站内通知 |
+| `bg` | `budget` | 用量账本与预算 |
+| `sys` | `admin` | 系统配置 |
+| `audit` | `audit` | 审计日志 |
+| `ops` | `ops` | 死信与运维 |
+| 无前缀 | `teams-platform` / 第三方框架 | 平台基础表与框架自有表（见第 17 章） |
 
 ### 1.1 核心关系图
 
@@ -419,8 +449,9 @@ erDiagram
 | tool_kind | varchar(64) | not null | |
 | tool_title | varchar(256) | | |
 | args_digest | text | | 参数摘要（已脱敏，限长 2000 字） |
+| pattern_hint | varchar(512) | | 建议写入会话级规则的匹配模式提示（来自 Worker `rule_pattern_hint`，R21） |
 | decision | varchar(16) | | `ALLOW_ONCE` / `ALLOW_ALWAYS` / `REJECT_ONCE` / `REJECT_ALWAYS`；等待人工时为空 |
-| source | varchar(16) | not null | `PLATFORM_DENY` / `AGENT_POLICY` / `SESSION_RULE` / `HUMAN` / `TIMEOUT` |
+| source | varchar(16) | not null | `PLATFORM_DENY` / `AGENT_POLICY` / `SESSION_RULE` / `HUMAN` / `TIMEOUT` / `VOIDED`（Activation 进入终态时同事务作废其 OPEN 权限待办记为 `VOIDED`，R21） |
 | todo_id | varchar(64) | | 转人工时的待办 |
 | decided_by | varchar(64) | | 人工决策人 |
 | requested_at | timestamp | not null | |
@@ -505,9 +536,10 @@ erDiagram
 | status | varchar(16) | not null | `ACTIVE` / `PAUSED` / `ISOLATED` / `CLOSED` |
 | paused_reason | varchar(256) | | 人工暂停成员时填写（AG-040） |
 | mcp_credential_hash | varchar(128) | | 成员会话级 MCP 凭证的哈希 |
+| credential_worker_id | varchar(128) | | 签发当前 MCP 凭证时绑定的 Worker ID；ClaimBatch 发现持有者变化时作废旧凭证，MCP 鉴权额外校验 `mb_lease.holder_worker_id = credential_worker_id`（R24） |
 | credential_issued_at | timestamp | | |
 | credential_revoked_at | timestamp | | |
-| consumed_seq | bigint | not null default 0 | 该成员在所属 IM 会话中已注入上下文的消息位置（CX-003） |
+| consumed_seq | bigint | not null default 0 | 该成员在所属 IM 会话中已注入上下文的消息位置（CX-003）；仅在 Activation `status` 为 `SUCCEEDED` 或 `YIELDED` 时推进（R19） |
 | last_turn_at | timestamp | | |
 | isolated_reason | varchar(256) | | 撤权或受众变化导致隔离时的原因 |
 | 【公共字段】【版本】 | | | |
@@ -564,6 +596,8 @@ erDiagram
 
 索引：`(user_id, status)`（我的会话列表）。
 
+规则（R14）：成员重新加入会话时复用原记录（恢复 `status = 'ACTIVE'`）；若所属会话为 `history_visibility = 'SINCE_JOIN'`，则将 `joined_seq` 与 `im_read_cursor.last_read_seq` 一并重置为当前会话的 `last_seq`。
+
 ### 8.3 im_message 消息（按月分区）
 
 | 字段 | 类型 | 约束 | 说明 |
@@ -572,21 +606,22 @@ erDiagram
 | conversation_id | varchar(64) | not null | |
 | seq | bigint | not null | 会话内序号 |
 | sender_member_id | varchar(64) | | 系统消息为空 |
-| sender_type | varchar(16) | not null | `HUMAN` / `AGENT` / `SYSTEM` |
+| sender_type | varchar(16) | not null | `HUMAN` / `AGENT` / `SYSTEM` / `ASSISTANT`（`ASSISTANT` 为二期 Fast Path 预留，Router 对其固定走 `NONE`，R28） |
 | type | varchar(16) | not null | `TEXT` / `MARKDOWN` / `FILE` / `IMAGE` / `CARD` / `SYSTEM` / `AGENT_OUTPUT` |
-| interaction_mode | varchar(16) | not null default `'NORMAL'` | 确定性交互意图：`NORMAL`（普通消息）/ `ASIDE`（仅群聊，Stage 0 禁唤 Agent）/ `FAST_ASK`（快问预留） |
+| interaction_mode | varchar(16) | not null default `'NORMAL'` | 确定性交互意图：`NORMAL`（普通消息）/ `ASIDE`（仅群聊，Stage 0 禁唤 Agent）/ `FAST_ASK`（一期降级按 `NORMAL` 处理，`rule_code=FAST_ASK_DEGRADED`，R28） |
 | visibility_scope | varchar(16) | not null default `'CONVERSATION'` | 可见范围：`CONVERSATION`（全会话，一期默认）/ `DIRECTED` / `EPHEMERAL`（为后续耳语与受众隔离预留） |
+| agent_readable | boolean | not null default true | 消息写入时取会话 `agents_can_read` 的快照；上下文拼装跳过 `agent_readable = false` 的消息，避免开关切换追溯影响历史（R10） |
 | classifications | jsonb | not null default `'[]'` | 数据分级与污点标签集合（一期默认空数组，为后续 RBAC / 个人污点门禁预留） |
 | context_refs | jsonb | | 显式引用与溯源预留（`parentMessageIds`、`artifactAnchors`、`decisionIds`） |
 | content | jsonb | not null | 按类型的结构（附录 18.6） |
 | content_text | text | | 纯文本，用于搜索与摘要 |
 | reply_to_message_id | varchar(64) | | 回复 / 引用 |
-| causation_type | varchar(16) | | `MESSAGE` / `ACTIVATION` / `TASK` / `TODO`：由什么触发 |
+| causation_type | varchar(16) | | `MESSAGE` / `ACTIVATION` / `TASK` / `TODO` / `FAST_PATH`（`FAST_PATH` 为快问路径预留，R28）：由什么触发 |
 | causation_id | varchar(64) | | |
 | chain_depth | int | not null default 0 | 人发的消息为 0，Agent 触发的每级 +1 |
 | activation_id | varchar(64) | | Agent 消息所属 Activation |
-| draft_id | varchar(64) | | `AGENT_OUTPUT` 对应的流式草稿 ID，供前端与瞬态流确定性去重收敛 |
-| attempt | int | | 关联流式生成尝试序号（从 1 递增），配合 `draft_id` 丢弃迟到流帧 |
+| draft_id | varchar(64) | | `AGENT_OUTPUT` 对应的流式草稿 ID，每个 Activation 新生成，供前端与瞬态流确定性去重收敛（R6） |
+| attempt | int | | 关联流式生成尝试序号（从 1 递增），仅用于展示；前端判断迟到流帧只看 `draft_id`（R6） |
 | interrupted | boolean | not null | Agent 输出因取消或失败而中断 |
 | status | varchar(16) | not null | `NORMAL` / `RECALLED` |
 | recalled_at | timestamp | | |
@@ -597,6 +632,8 @@ erDiagram
 - `idx_msg_conv_seq (conversation_id, seq)`：拉取历史与补齐。分区表上无法建立跨分区唯一约束，seq 的唯一性由会话行锁分配保证。
 - `idx_msg_activation (activation_id) WHERE activation_id IS NOT NULL`。
 - `idx_msg_text_trgm`：content_text 的 trgm GIN 索引（SR-002）。
+
+> **撤回墓碑消息（R4）**：撤回消息时，在同一事务内除将原消息置为 `status = 'RECALLED'` 外，追加一条墓碑消息：`type = 'SYSTEM'`、`interaction_mode = 'ASIDE'`、`content = {"event":"MESSAGE_RECALLED","params":{"messageId":"…","seq":123}}`，占用一个新的 `seq`，确保断线补齐（`SYNC`）必达；WS `PUSH RECALLED` 仅起实时加速作用。
 
 ### 8.4 im_message_send_dedup 发送幂等
 
@@ -610,7 +647,7 @@ erDiagram
 | conversation_id | varchar(64) | not null | |
 | 【公共字段】 | | | |
 
-与消息写入在同一事务。重复发送直接返回已有的 message_id 和 seq。
+与消息写入在同一事务。重复发送直接返回已有的 message_id 和 seq；若唯一键命中但 `conversation_id` 不同，返回 409 `COMMON_4092`。MCP `post_message` 未传 `clientMsgId` 时由服务端按 `turn:{activationId}:{conversationId}:{内容哈希}` 生成并写入（R3）。
 
 ### 8.5 im_message_mention 结构化 @
 
@@ -619,12 +656,13 @@ erDiagram
 | id | varchar(64) | PK | 32 位无横线 UUID |
 | message_id | varchar(64) | not null | |
 | conversation_id | varchar(64) | not null | |
+| seq | bigint | not null | 冗余对应消息的会话内序号 `im_message.seq`，避免跨分区回查 `im_message`，支撑「@我」未读数按 seq 准确计算（R8） |
 | target_type | varchar(16) | not null | `MEMBER` / `LEADER` / `ALL_HUMANS` |
 | target_member_id | varchar(64) | | `MEMBER` 时必填；`LEADER` 写入时解析为当时的 Leader |
 | target_user_id | varchar(64) | | 目标为真人时冗余，便于查「@我」 |
 | 【公共字段】 | | | |
 
-索引：`(target_user_id, create_time DESC)`；`(message_id)`。`ALL_HUMANS` 写一条记录，「@我」查询时按会话成员展开。
+索引：`(target_user_id, create_time DESC)`；`(message_id)`；`idx_mention_conv_target_seq (conversation_id, target_member_id, seq)`（R8）。`ALL_HUMANS` 写一条记录，「@我」查询时按会话成员展开。
 
 ### 8.6 im_read_cursor 已读游标
 
@@ -639,6 +677,11 @@ erDiagram
 
 未读数 = `im_conversation.last_seq - last_read_seq`，最多计到 99（> 99 时返回 99 与溢出标记）。
 
+游标推进规则（R9）：
+- 发送消息时，同事务将发送者本人的 `last_read_seq` 推进至 `GREATEST(last_read_seq, 新消息 seq)`；
+- 成员加入会话时，游标初始化为 `joined_seq`（重新加入且会话为 `SINCE_JOIN` 时按 R14 重置为当前 `last_seq`）；
+- 处理客户端 `READ` 上报时，更新为 `LEAST(GREATEST(last_read_seq, 上报值), im_conversation.last_seq)`（防回退、防越界），处理后向本人的其他在线端推送 `UNREAD`。
+
 ### 8.7 im_message_task_link 消息与任务关联
 
 | 字段 | 类型 | 约束 | 说明 |
@@ -647,11 +690,11 @@ erDiagram
 | message_id | varchar(64) | not null | |
 | conversation_id | varchar(64) | not null | |
 | task_id | varchar(64) | not null | |
-| link_type | varchar(16) | not null | `SOURCE`（由消息创建任务）/ `RELATED`（关联已有任务） |
+| link_type | varchar(16) | not null | `SOURCE`（由消息创建任务）/ `RELATED`（关联已有任务）/ `CARD`（生成任务卡片时同事务写入，便于任务变更反查卡片消息，R12） |
 | file_ids | jsonb | | 随消息一起选定的附件（fs_file.id 列表） |
 | 【公共字段】 | | | |
 
-索引：`uk_msg_task (message_id, task_id)`；`(task_id)`。
+索引：`uk_msg_task (message_id, task_id)`；`(task_id)`。源消息撤回后保留 link 记录，查询 `source-messages` 时返回 `RECALLED`（R12）。
 
 ---
 
@@ -668,13 +711,13 @@ erDiagram
 | team_session_id | varchar(64) | not null | |
 | path | varchar(16) | not null | `NONE` / `FAST` / `SLOW`；一期只会出现 `NONE`、`SLOW` |
 | targets | jsonb | | 被唤醒的成员 ID 列表 |
-| rule_code | varchar(64) | | 命中规则，如 `EXPLICIT_MENTION`、`LEADER_DEFAULT`、`HUMAN_CHAT_SILENT` |
+| rule_code | varchar(64) | | 命中规则，如 `EXPLICIT_MENTION`、`LEADER_DEFAULT`、`HUMAN_CHAT_SILENT`、`FAST_ASK_DEGRADED`（一期 `FAST_ASK` 降级为 `NORMAL` 处理，R28） |
 | rule_version | varchar(32) | | |
 | reason | varchar(512) | | 可读的决策理由 |
 | blocked_by_guard | boolean | not null | 是否被 Guard 拦截 |
 | 【公共字段】 | | | |
 
-索引：`(conversation_id, create_time DESC)`。
+索引：`(conversation_id, create_time DESC)`。规则补充：`LEADER_DEFAULT` 仅匹配 `sender_type = 'HUMAN'`（R26）；`sender_type = 'ASSISTANT'` 固定走 `NONE`（R28）。
 
 ### 9.2 gd_guard_event 防护拦截记录
 
@@ -689,7 +732,7 @@ erDiagram
 | resolved | boolean | not null | 人工确认后置为 true |
 | 【公共字段】 | | | |
 
-索引：`(team_session_id, create_time DESC)`。往返次数等计数器放在 Redis 时间窗内，不入库。
+索引：`(team_session_id, create_time DESC)`。往返次数等计数器放在 Redis 时间窗内，不入库。Router 或 Guard 发现关联任务处于 `paused = true` 或已取消时，拒绝链式唤醒并记录一条 `gd_guard_event`（R27）。
 
 ---
 
@@ -712,7 +755,7 @@ erDiagram
 | dedup_key | varchar(256) | not null, unique | 去重键，如 `MSG:{messageId}:{memberId}` |
 | mergeable | boolean | not null | 能否与同任务其他待办合并到一个 Turn |
 | causation_id | varchar(64) | | |
-| chain_depth | int | not null | |
+| chain_depth | int | not null | 链路深度：真人触发为 0；Agent 通过 MCP 发起动作产生的待办为 `activation.chain_depth + 1`；系统超时触发继承来源深度（R25） |
 | status | varchar(16) | not null | `READY` / `LEASED` / `DONE` / `SKIPPED` / `FAILED` / `CANCELLED` |
 | activation_id | varchar(64) | | 被哪个 Activation 处理 |
 | attempt | int | not null default 0 | 已尝试次数 |
@@ -722,19 +765,27 @@ erDiagram
 
 索引：`idx_mb_ready (member_session_id, priority, create_time) WHERE status = 'READY'`；`(trigger_ref_type, trigger_ref_id)`（撤回消息时取消待办）。
 
+领取与取消规则：
+- 领取查询条件必须包含 `status = 'READY' AND available_at <= now()`，按 `(priority, create_time)` 排序（R16）。
+- 用户执行 `:cancel`、暂停任务或暂停成员时，在同一事务内将该会话中 `chain_depth > 0` 的 `READY` 待办置为 `CANCELLED`（R27）。
+
 ### 10.2 mb_lease 成员会话租约
 
 | 字段 | 类型 | 约束 | 说明 |
 |---|---|---|---|
 | id | varchar(64) | PK | 32 位无横线 UUID |
 | member_session_id | varchar(64) | not null, unique | 每个成员会话一行，保证串行 |
-| fencing_token | bigint | not null | 每次成功领取 +1 |
+| fencing_token | bigint | not null | 每次成功领取、释放（AckBatch / ReleaseLease）或对账接管时 +1（R18） |
 | holder_worker_id | varchar(128) | | 当前持有者；空闲时为空 |
 | activation_id | varchar(64) | | |
 | expires_at | timestamp | | |
 | 【公共字段】 | | | |
 
-领取：`UPDATE mb_lease SET fencing_token = fencing_token + 1, holder_worker_id = ?, expires_at = ? WHERE member_session_id = ? AND (holder_worker_id IS NULL OR expires_at < now()) RETURNING fencing_token`。
+领取与 fencing 规则：
+- 领取前置条件（R16）：先校验存在满足 `status = 'READY' AND available_at <= now()` 的可领待办；**无到期可领待办时，不递增 `fencing_token`、不占租约、不建 Activation**。若团队并发达到上限，返回 `RESOURCE_EXHAUSTED / MB_4291`，后续由 `mailbox-wake-scan` 重新唤醒。
+- 领取 SQL：`UPDATE mb_lease SET fencing_token = fencing_token + 1, holder_worker_id = ?, activation_id = ?, expires_at = ? WHERE member_session_id = ? AND (holder_worker_id IS NULL OR expires_at < now()) RETURNING fencing_token`。
+- 统一 fencing 校验条件（R18）：`mb_lease.activation_id = req.activation_id AND fencing_token = req.fencing_token AND holder_worker_id IS NOT NULL`；`RenewLease` 额外要求 `expires_at >= now()`。
+- 释放与接管（R18）：`AckBatch`、`ReleaseLease` 与对账接管（`lease-reconcile`）释放租约时，均将 `fencing_token = fencing_token + 1` 并清空 `holder_worker_id` 与 `activation_id`。
 
 ### 10.3 mb_activation Activation 投影
 
@@ -743,7 +794,7 @@ erDiagram
 | 字段 | 类型 | 约束 | 说明 |
 |---|---|---|---|
 | id | varchar(64) | PK | 即 activation_id；32 位无横线 UUID |
-| request_id | varchar(128) | not null, unique | 对执行提供方的稳定请求 ID |
+| request_id | varchar(128) | not null, unique | 对执行提供方的稳定请求 ID，仅用于去重与追踪（对账改由 `ReportAlive` 判定，R20） |
 | member_session_id | varchar(64) | not null | |
 | team_member_id | varchar(64) | not null | |
 | team_session_id | varchar(64) | not null | |
@@ -752,7 +803,8 @@ erDiagram
 | provider_session_id | varchar(128) | | |
 | fencing_token | bigint | not null | 领取时的 token |
 | worker_id | varchar(128) | not null | |
-| status | varchar(16) | not null | `CLAIMED` / `SUBMITTED` / `RUNNING` / `SUCCEEDED` / `FAILED` / `CANCELLED` / `UNKNOWN` |
+| status | varchar(16) | not null | `CLAIMED` / `SUBMITTED` / `RUNNING` / `SUCCEEDED` / `FAILED` / `CANCELLED` / `YIELDED` / `UNKNOWN`（`CLAIMED` 由 Java 写入，从 `SUBMITTED` 起由 Worker 上报，R19） |
+| chain_depth | int | not null default 0 | 本批所领待办 `chain_depth` 的最大值，用于 Agent 经 MCP 发起后续动作时计算 `chain_depth + 1`（R25） |
 | draft_id | varchar(64) | | 本次执行在 IM 临时通道中的流式草稿 ID |
 | attempt | int | not null default 1 | 本次 Activation 的执行尝试序号 |
 | stop_reason | varchar(32) | | ACP stopReason：`end_turn` / `cancelled` / `max_tokens` / `max_turn_requests` / `refusal` |
@@ -772,6 +824,19 @@ erDiagram
 | 【公共字段】 | | | |
 
 索引：`(member_session_id, claimed_at DESC)`；`(task_id, claimed_at DESC)`；`(status) WHERE status IN ('CLAIMED','SUBMITTED','RUNNING','UNKNOWN')`（对账扫描）。
+
+状态映射与生命周期规则（R7、R19、R20）：
+
+| 外部口径 | 来源文档 / 协议 | DB 对应表示 |
+|---|---|---|
+| `Pending` | design | 对应 `mb_mailbox_item.status = 'READY'`（尚未创建 `mb_activation`） |
+| `WaitingCapacity` | design | 对应并发受限时返回 `RESOURCE_EXHAUSTED / MB_4291`（待办仍为 `READY`，由 `mailbox-wake-scan` 重试） |
+| `FAILED_RETRYABLE` | ACP / ack_status | 对应 `mb_activation.status = 'FAILED'` 且 `retryable = true` |
+| `WAITING_APPROVAL` | WS / 前端展示 | 派生状态，由该 Activation 存在 `status = 'OPEN'` 的 `TOOL_PERMISSION` 真人待办推导 |
+
+- **CompleteTurn 幂等 CAS（R7）**：先执行 `UPDATE mb_activation SET status = ?, ... WHERE id = ? AND status IN ('CLAIMED','SUBMITTED','RUNNING','UNKNOWN')`；更新 0 行说明已终态，直接返回已有的 `final_message_id`，由该 CAS 保证不重复写入正式消息与用量账本。
+- **游标推进（R19）**：`sess_member_session.consumed_seq` 仅在 Activation 进入 `SUCCEEDED` 或 `YIELDED` 时推进。
+- **对账判定（R20）**：`lease-reconcile` 依据 Worker `ReportAlive`（周期配置 `worker.alive.interval_seconds`，默认 10 秒）判定：租约过期且 Worker 失联或 `running_activation_ids` 不含该 Activation 时，标记为 `FAILED` + `retryable = true`，租约 `fencing_token + 1` 并清空持有者，待办 `attempt + 1` 退避后退回 `READY`；租约过期但 Worker 仍存活时，将其放入 `ReportAliveResponse.activation_ids_to_abort`。
 
 ### 10.4 mb_activation_item 批次关系
 
@@ -938,7 +1003,7 @@ erDiagram
 | decided_by | varchar(64) | | |
 | decided_at | timestamp | | |
 | decided_via | varchar(16) | | `WORKBENCH` / `IM_CARD` / `SYSTEM` |
-| void_reason | varchar(256) | | 作废原因（来源任务取消、版本变化） |
+| void_reason | varchar(256) | | 作废原因（来源任务取消、版本变化、`ACTIVATION_ENDED`——Activation 进入终态时同事务作废其 OPEN 权限待办，对已作废待办执行 `:decide` 返回 `TODO_4221`，R21） |
 | card_message_id | varchar(64) | | 群聊中的卡片消息 |
 | read_at | timestamp | | 已读只改变通知状态 |
 | 【公共字段】【版本】 | | | |
@@ -1137,10 +1202,11 @@ erDiagram
 | model | varchar(128) | | |
 | input_tokens | bigint | not null default 0 | |
 | output_tokens | bigint | not null default 0 | |
-| duration_ms | bigint | | |
+| duration_ms | bigint | | 总耗时（毫秒） |
+| active_exec_ms | bigint | | 不含人工/事件等待的活跃执行时长（毫秒）；因 budget 模块不可跨模块 JOIN `mb_activation` 故冗余落账（`cached_tokens` 延至二期，R7） |
 | 【公共字段】 | | | |
 
-索引：`(root_task_id, create_time)`；`(team_id, create_time)`；`uk_usage_activation (activation_id, kind, create_time) WHERE activation_id IS NOT NULL`（防止重复记账）。
+索引：`(root_task_id, create_time)`；`(team_id, create_time)`；`idx_usage_activation (activation_id, kind, create_time) WHERE activation_id IS NOT NULL`（普通索引；防重复记账改由 `CompleteTurn` 对 `mb_activation` 的状态 CAS 保证，R7）。
 
 ---
 
@@ -1261,11 +1327,16 @@ erDiagram
 |---|---|
 | `todo-due-remind` / `todo-escalate` | 待办到期提醒与升级（TD-006） |
 | `permission-todo-timeout` | 工具权限待办超时默认拒绝（AG-065） |
-| `lease-reconcile` | 租约过期与 UNKNOWN Activation 对账（AG-047） |
+| `lease-reconcile` | 租约过期与 UNKNOWN Activation 对账，依据 Worker `ReportAlive` 判定（AG-047，R20） |
+| `mailbox-wake-scan` | 周期扫描（默认每 1 秒，`mailbox.wake_scan.interval_ms`）满足 `status = 'READY' AND available_at <= now()` 且无有效租约的成员会话，写入 outbox `mailbox.ready`，统一覆盖防抖、退避、释放、对账退回与并发拒绝后的唤醒（R16） |
 | `file-lock-expire` | 文件锁过期 |
 | `partition-maintain` | 提前创建下月分区 |
 | `cleanup` | Outbox / Inbox / 幂等 / 发送去重记录清理 |
 | `summary-build` | 会话增量摘要（CX-002） |
+
+### 17.6 event_publication（R32）
+
+使用 Spring Modulith 官方事件发布注册表结构（第三方框架自有表，见 §0.2 例外说明，不套用公共字段）：`id uuid PK, listener_id text not null, event_type text not null, serialized_event text not null, publication_date timestamptz not null, completion_date timestamptz, status text, completion_attempts int, last_resubmission_date timestamptz`。索引：`event_publication_serialized_event_hash_idx`（hash on `serialized_event`）、`event_publication_by_completion_date_idx (completion_date)`。
 
 ---
 
@@ -1350,7 +1421,7 @@ erDiagram
 | `MARKDOWN` | `{ "markdown": "…" }` |
 | `FILE` / `IMAGE` | `{ "fileId": "…", "name": "…", "size": 1024, "mimeType": "…", "caption": "…" }` |
 | `CARD` | `{ "cardType": "TASK" \| "TODO" \| "ARTIFACT" \| "ACCEPTANCE", "refId": "…", "snapshot": { … } }`；snapshot 只用于首屏展示，客户端按 refId 拉取最新状态 |
-| `SYSTEM` | `{ "event": "MEMBER_JOINED" \| "MEMBER_REMOVED" \| "RENAMED" \| "TASK_STATUS" \| "ARCHIVED" \| "GUARD_BLOCKED" …, "params": { … }, "text": "…" }` |
+| `SYSTEM` | `{ "event": "MEMBER_JOINED" \| "MEMBER_REMOVED" \| "RENAMED" \| "TASK_STATUS" \| "ARCHIVED" \| "GUARD_BLOCKED" \| "MESSAGE_RECALLED" …, "params": { … }, "text": "…" }`（`MESSAGE_RECALLED` 墓碑消息见 §8.3，R4） |
 | `AGENT_OUTPUT` | `{ "markdown": "…", "draftId": "…", "attempt": 1, "toolCalls": [ { "id": "…", "title": "…", "status": "completed" } ], "stopReason": "end_turn" }` |
 
 ### 18.7 待办内容 `ap_human_todo.content`
@@ -1375,6 +1446,8 @@ erDiagram
 | `todo.default_due_hours` | `24` |
 | `mailbox.lease.ttl_seconds` | `60` |
 | `mailbox.debounce.ms` | `2000` |
+| `mailbox.wake_scan.interval_ms` | `1000`（R16） |
+| `worker.alive.interval_seconds` | `10`（R20） |
 | `agent.session.idle_reclaim_seconds` | `900` |
 
 ### 18.9 事件信封（outbox 与 Kafka 消息体）

@@ -379,6 +379,8 @@ policy:
 
 成员等待审批、依赖、事件时结束当前 Turn，不常驻轮询。Sandbox 保留、回收、复用按 Harness 策略，Teams 不用等待来占用执行槽位。
 
+> **一期显式例外（R22）**：上文约束的是 **Teams 层面的等待**（任务依赖、外部事件、协作待办）。**Turn 内的工具审批属于 Harness 层面的等待**：一期执行提供方为 opencode（走 stdio 协议），工具审批发生在 Turn 内部，必须保持进程在线等待（见 [agent-access-opencode-acp.md §5](java/agent-access-opencode-acp.md)）。因此一期在工具审批等待期间**继续持有租约**以保证会话串行，但**不计入 `maxConcurrentTurnsPerTeam`**（不占用团队执行槽位），只计入 Worker 的物理进程上限。**退出条件**：接入 CimiHarness 的 `YIELD_SUSPEND` 之后，回到本节原始语义（审批等待即让出 Turn 并释放租约与容器算力）。
+
 会话复用还取决于有效资源范围与结果受众。若旧历史含已撤权或当前受众不可见的材料，将旧映射隔离，从当前许可事实、产物引用和待处理工作重建成员会话。历史披露按原审计记录保存，迟到结果在发布时按当前授权复核。
 
 <a id="s04"></a>

@@ -38,7 +38,7 @@
 
 | 维度 | 结论 |
 |---|---|
-| 语言与运行时 | **Java 21 LTS**，默认启用虚拟线程 |
+| 语言与运行时 | **Java 17 LTS**【已确认】，与公司内网部署运维基线一致。不依赖虚拟线程，并发靠「有界线程池隔离 + 长等待异步化」（见 4.6） |
 | 应用框架 | **Spring Boot 4.x**（Spring Framework 7）【已确认】 |
 | 架构风格 | **模块化单体（Modular Monolith）**：一个代码仓、一个可部署制品，按业务限界上下文划分模块，用 Spring Modulith 和 ArchUnit 强制模块边界 |
 | 部署形态 | 一个镜像，通过 `teams.roles` 切换运行角色（`gateway` / `api` / `core` / `intelligence` / `scheduler`），可以合并部署，也可以按负载分组扩容 |
@@ -204,11 +204,11 @@ flowchart TB
 
 | 类别 | 选型 | 用途与理由 | 备选 |
 |---|---|---|---|
-| JDK | **Java 21 LTS**（Temurin / 公司 JDK） | 虚拟线程、record、sealed、pattern matching | — |
+| JDK | **Java 17 LTS**（公司 JDK）【已确认】 | 公司内网统一基线，便于部署运维。可用 record、sealed、`instanceof` 模式匹配、文本块；**不可用**虚拟线程、`switch` 模式匹配、分代 ZGC | — |
 | 应用框架 | **Spring Boot 4.x**【已确认】 | 生态成熟，团队熟悉 | — |
 | 模块化 | **Spring Modulith 2.x** | 校验模块边界、进程内事件、Event Publication Registry、生成模块文档 | 纯 ArchUnit |
-| Web | Spring MVC + 虚拟线程 | 阻塞式写法简单，虚拟线程解决并发问题，不需要 WebFlux | WebFlux（仅在网关压测不达标时考虑） |
-| WebSocket | Spring WebSocket（原生 WebSocket，不用 STOMP） | 帧协议自定义，可控性强 | Netty 自建（连接规模 > 10 万/实例时） |
+| Web | Spring MVC（Tomcat）+ 有界线程池隔离 | 阻塞式写法简单，团队熟悉；外部调用按依赖分池，长等待一律异步化（见 4.6） | WebFlux（仅在网关压测不达标时考虑） |
+| WebSocket | Spring WebSocket（原生 WebSocket，不用 STOMP）运行在 Tomcat NIO 上 | 帧协议自定义，可控性强；空闲连接不占用线程，不依赖虚拟线程 | Netty 自建（连接规模 > 10 万/实例时） |
 | RPC | **grpc-java + Spring gRPC** | 与 Worker 的强类型契约，支持流式 | — |
 | MCP | **Spring AI 2.x MCP Server**（基于 MCP Java SDK） | 对 Agent 暴露 Teams Tools，使用 Streamable HTTP 传输 | 直接用 MCP Java SDK |
 | 模型调用 | **Spring AI 2.x** ChatClient（接 OpenAI 兼容的 AI 网关） | Router、Fast Path、摘要。说明：Spring AI 1.x 对应 Boot 3.4/3.5，Spring AI 2.x 对应 Boot 4.x，选 Boot 4 时须用 2.x | 直接用 RestClient |
@@ -257,7 +257,7 @@ flowchart TB
 | 集成测试 | **Testcontainers**（PostgreSQL / Kafka / Redis）、WireMock、Awaitility |
 | 架构测试 | Spring Modulith `verify()` + ArchUnit |
 | 契约测试 | Protobuf（buf lint / breaking）、OpenAPI diff |
-| 镜像 | Jib 或多阶段 Dockerfile。基础镜像用公司 JRE 21 |
+| 镜像 | Jib 或多阶段 Dockerfile。基础镜像用公司 JRE 17 |
 | 文档 | springdoc-openapi，Spring Modulith 生成模块图 |
 
 ### 4.5 明确不用的技术
@@ -270,6 +270,25 @@ flowchart TB
 | STOMP / 第三方 IM 中间件 | 消息权威必须落在 Teams 库中，第三方 IM 会造成两份消息事实 |
 | 分布式事务（Seata 等） | 单体内用本地事务，跨系统用 Outbox 加对账 |
 | 微服务注册中心 / 网关全家桶 | 单体不需要。统一入口复用公司 API 网关 / Ingress |
+
+### 4.6 并发模型（Java 17，无虚拟线程）
+
+原方案用虚拟线程吸收阻塞等待。改用 Java 17 后，按以下规则控制线程占用：
+
+| 场景 | 处理方式 |
+|---|---|
+| 普通 REST 请求 | Tomcat 工作线程池（`server.tomcat.threads.max` 按压测设定，初始 400）。请求内只做数据库读写和快速的内部调用 |
+| IM 长连接 | Tomcat NIO，空闲连接不占线程；消息推送放入独立的有界发送线程池，慢客户端按缓冲上限丢弃中间帧或断开，不阻塞其他连接 |
+| 外部依赖调用（AI 网关、文件管理服务、Pack、SSO） | **每个依赖一个有界线程池 + Resilience4j 舱壁**，设置连接超时和读超时。某个依赖变慢时只会耗尽它自己的池，不会拖垮 Tomcat 线程 |
+| 长时间等待：工具权限人工审批 | 已采用异步票据模型：`RequestPermission` 立即返回，结果以 `ControlService` 推送为主（跨实例经 Redis `ctl:worker:{workerId}` 路由），Worker 等待期间周期调用 `GetPermissionDecision` 兜底，不占用 gRPC 线程（见 [phase1-api.md](phase1-api.md) 第 18 章；R17）。一期等待审批期间仍持有租约以保串行，但**不计入** `maxConcurrentTurnsPerTeam`，只计入 Worker 物理进程上限（R22） |
+| gRPC 服务端 | 使用异步 `StreamObserver`，服务端流（控制命令下发）和客户端流（流式输出）不长期占用业务线程；业务处理放入有界线程池 |
+| Kafka 消费 | 每个消费组固定并发数（按分区数设置），消费逻辑内不做长时间阻塞调用 |
+| 定时任务与对账 | db-scheduler 自带的固定大小线程池 |
+| 异步任务的上下文传递 | 统一 `TaskDecorator` 复制 `RequestContext`、MDC、Trace 上下文 |
+
+约束：
+- 禁止在 Tomcat 请求线程中直接等待外部系统超过 3 秒；需要更久的操作必须改为异步（返回受理结果，完成后通过 WebSocket 或事件通知）。
+- 所有线程池必须有界（队列长度有限、有拒绝策略），并通过 Micrometer 暴露活跃线程数、队列长度、拒绝次数，纳入告警。
 
 ---
 
@@ -298,14 +317,14 @@ cimi-teams-server/
 ├── teams-app/                       # 唯一可部署应用（Spring Boot）
 │   └── src/main/java/com/cimi/teams/
 │       ├── TeamsApplication.java
-│       ├── iam/          org/        definition/   session/
-│       ├── im/           router/     mailbox/      task/
-│       ├── engine/       event/      hook/         guard/
-│       ├── approval/     grant/      workspace/    context/
-│       ├── fastpath/     notification/ search/     audit/
-│       ├── budget/       integration/ (pack, harness, filemgr, agenthub)
+│       ├── iam/          project/    org/          agent/
+│       ├── definition/   session/    im/           router/
+│       ├── mailbox/      task/       engine/       event/
+│       ├── hook/         guard/      approval/     grant/
+│       ├── workspace/    context/    fastpath/     notification/
+│       ├── search/       audit/      budget/       integration/ (pack, harness, filemgr, agenthub)
 │       ├── query/        admin/      ops/
-│       └── bootstrap/    # 角色装配、全局配置
+│       └── bootstrap/    # 角色装配、全局配置（补齐 project/agent，R33）
 └── teams-it/                        # 端到端集成测试
 ```
 
@@ -428,7 +447,7 @@ flowchart TB
 |---|---|---|
 | **ID 生成** | 全局唯一 | 【已确认】32 位无横线 UUID（MyBatis-Plus `ASSIGN_UUID`），存为 `varchar(64)`。UUID 无序，排序与分页一律用 `create_time` 或会话内 `seq`（见 8.3） |
 | **统一响应与错误码** | `{code, message, data, traceId}`；错误码分段（模块前缀 + 编号） | 业务异常 `BizException(ErrorCode)`，全局处理器统一转换，HTTP 状态码语义正确 |
-| **请求上下文** | 当前用户、项目、团队、执行主体（人 / Agent / 系统）、traceId、来源入口 | `RequestContext` 在 Web、MCP、gRPC、MQ 消费四种入口统一填充。虚拟线程下用 ThreadLocal 加 MDC，异步任务显式传递 |
+| **请求上下文** | 当前用户、项目、团队、执行主体（人 / Agent / 系统）、traceId、来源入口 | `RequestContext` 在 Web、MCP、gRPC、MQ 消费四种入口统一填充。用 ThreadLocal 加 MDC 保存；提交到线程池的异步任务通过统一的 `TaskDecorator` 复制上下文，任务结束后清理，防止线程复用导致串号 |
 | **项目隔离** | 【已确认】不做多租户，表中不带 tenant_id。团队挂在 Teams 内建的项目下，数据按项目与团队成员身份做权限过滤 | 权限判定统一在 `PermissionEvaluator` 中完成 |
 | **公共字段** | 【已确认】`id varchar(64)`、`is_delete int2`、`create_by varchar(32)`、`create_time timestamp`、`update_by varchar(32)`、`update_time timestamp` | MyBatis-Plus 自动填充与逻辑删除插件。`create_by` 存真人用户 ID / Agent 团队成员 ID / `system`。`version` 不是公共字段，只在需要并发控制的表中保留 |
 | **幂等** | 写接口支持 `Idempotency-Key`；消息支持 `client_msg_id`；Pack 委托支持 `delegation_id` | 幂等表 + 唯一约束。重复请求返回首次结果 |
@@ -437,7 +456,7 @@ flowchart TB
 | **Outbox** | 与业务同事务写 `outbox_event` | 由 Relay 推送到 Kafka。同时配合 Spring Modulith 进程内事件（事务提交后） |
 | **Inbox** | 消费端去重 | `inbox(consumer, event_id)` 唯一约束，与业务变更同事务 |
 | **持久化定时器** | 一次性和周期任务 | db-scheduler。所有「到期触发」类逻辑都放这里，不用内存定时器 |
-| **分布式锁 / 租约** | 短租约 + fencing token | Redisson 用于短时互斥。强一致场景（Mailbox 领取）用数据库行锁 + lease_version |
+| **分布式锁 / 租约** | 短租约 + fencing token | Redisson 用于短时互斥。强一致场景（Mailbox 领取）用数据库行锁 + `fencing_token`（R18） |
 | **限流** | 按用户、成员、团队、接口维度 | Redis 令牌桶 + Resilience4j |
 | **表达式沙箱** | CEL 条件求值 | 限制可访问的变量、执行时长和复杂度 |
 | **字典与配置** | 系统字典、动态配置 | 配置表 + Caffeine 缓存 + 变更事件刷新 |
@@ -466,12 +485,12 @@ flowchart TB
 
 | 概念 | 说明 |
 |---|---|
-| **Conversation（会话）** | 消息的容器。类型：`TEAM_CHANNEL`（团队群组，普通讨论）、`TASK_THREAD`（任务会话，对应 Team Session）、`SYSTEM`（系统通知）。会话级携带响应模式 `response_mode`（`LEADER_MANAGED` / `MENTION_ONLY` / `HUMAN_DISCUSSION`）及静默期可读开关 `agents_can_read`。首版不支持私聊 |
-| **Conversation Member** | 会话参与者，可以是人或 Agent，引用 team_member。记录加入时间、角色、免打扰设置、历史可见起点 |
-| **Message** | append-only 的不可变事实。类型：`TEXT`、`RICH`（Markdown）、`FILE`、`CARD`（任务卡、待办卡、审批卡、产物卡）、`SYSTEM`（成员加入、状态变更等）、`AGENT_OUTPUT`（Agent 的最终发言，携带 `draftId`/`attempt` 用于前端流式收敛）。每条消息携带确定性交互意图 `interaction_mode`（`NORMAL` / `ASIDE` / `FAST_ASK`），并预留 `visibility_scope`、`classifications` 与 `context_refs`（引用 DAG / 空间锚点） |
-| **Mention** | 结构化 @ 元数据：`member_id`，或特殊目标 `@all_humans`、`@leader`。**只有结构化 mention 才会触发路由，正文或引用中的 “@” 字符串不触发** |
-| **Reference** | 回复或引用的消息 ID（reply_to）、关联任务、关联产物与 `context_refs` |
-| **Read Cursor** | 每个成员在每个会话中的 `last_read_seq` 与 `last_delivered_seq` |
+| **Conversation（会话）** | 消息的容器。类型：`TEAM_CHANNEL`（团队群组，普通讨论）、`TASK_THREAD`（任务会话，对应 Team Session）；`SYSTEM`（系统通知）标为二期预留（R11）。会话级携带响应模式 `response_mode`（`LEADER_MANAGED` / `MENTION_ONLY` / `HUMAN_DISCUSSION`）及静默期可读开关 `agents_can_read`。首版不支持私聊 |
+| **Conversation Member** | 会话参与者，可以是人或 Agent，引用 team_member。记录加入时间、角色、免打扰设置、历史可见起点（`joined_seq`） |
+| **Message** | append-only 的不可变事实。类型：`TEXT`、`MARKDOWN`、`FILE`、`IMAGE`、`CARD`（任务卡、待办卡、审批卡、产物卡）、`SYSTEM`（成员加入、状态变更、撤回墓碑等）、`AGENT_OUTPUT`（Agent 的最终发言，携带 `draftId`/`attempt` 用于前端流式收敛）（R11）。每条消息携带确定性交互意图 `interaction_mode`（`NORMAL` / `ASIDE` / `FAST_ASK`，一期 `FAST_ASK` 降级按 `NORMAL` 处理，R28）、写入时快照的 `agent_readable`（R10），并预留 `visibility_scope`、`classifications`、`context_refs` 与 `sender_type=ASSISTANT`、`causation_type=FAST_PATH`（R28） |
+| **Mention** | 结构化 @ 元数据：`member_id`，或特殊目标 `@all_humans`、`@leader`，并冗余会话内 `seq` 以支持按游标统计“@我”未读（R8）。**只有结构化 mention 才会触发路由，正文或引用中的 “@” 字符串不触发** |
+| **Reference** | 回复或引用的消息 ID（`reply_to_message_id`）、关联任务、关联产物与 `context_refs` |
+| **Read Cursor** | 每个成员在每个会话中的 `last_read_seq`（`last_delivered_seq` 标为二期预留，R9） |
 
 **确定性交互意图（手动离合器）与 `@all`**：
 - 前端向用户提供直觉开关而非要求背诵命令：`ASIDE`（仅群聊/不唤醒 Agent）、会话级 `HUMAN_DISCUSSION`（人工讨论模式，配合 `agents_can_read` 控制静默段是否允许后续 Agent 读取）、`FAST_ASK`（快问）。Router 在 Stage 0（`<5ms`）确定性拦截 `ASIDE` 与未点名的 `HUMAN_DISCUSSION`，消除规则路由对普通闲聊与请求 Leader 之间的歧义。
@@ -522,46 +541,51 @@ sequenceDiagram
 - 客户端连接到任意 `gateway` 实例，认证后在 Redis 中登记 `conn:{userId}`，记录 `{instanceId, connId}`，设置 TTL，由心跳续期。
 - 客户端订阅它当前打开的会话。实例在本地维护 `conversationId → 连接集合`，并在 Redis 中订阅 `im:conv:{conversationId}` 频道（会话较多时改为按实例频道：`im:inst:{instanceId}`，由发送方查路由表后定向投递）。
 
-**同步协议（客户端视角）**：
+**同步协议摘要（客户端视角；完整帧与字段以 [phase1-api.md §17](phase1-api.md) 为准，R1）**：
 
 ```text
-1. 连接建立: AUTH(token) → AUTH_OK
-2. 打开会话: SUB(conversationId, lastSeq)
-   服务端：若 lastSeq < 当前 seq，先返回 SYNC(messages[lastSeq+1..], nextSeq, hasMore)
-   （即使中间存在撤回/受众过滤/静默不可见消息，服务端仍推进 nextSeq，避免客户端死循环补拉）
-3. 实时消息: PUSH(message{seq})
-   客户端：若 seq <= localSeq → 幂等丢弃
+1. 连接建立: URL 携带一次性 ticket 建连 → AUTH_OK
+2. 打开会话: SUB(conversationId, lastSeq?) → SUB_ACK(含 activeDrafts、readOnly)
+   服务端：省略 lastSeq 时仅回 SUB_ACK（由客户端用 HTTP 拉最新一页，R13）；
+           携带 lastSeq 且落后时返回 SYNC(messages, nextSeq, hasMore, truncated)
+           （差距超过 500 仅返回 truncated:true；nextSeq 为本次已扫描到的最大 seq，R2/R13）
+3. 实时消息: PUSH({event, message})
+   客户端：若 seq <= localSeq → 幂等丢弃；按 message.id 与 STREAM_END.message 去重（R7）
            若 seq == localSeq + 1 → 追加并推进 localSeq
-           若 seq >  localSeq + 1 → 调用 HTTP 拉取 /messages?afterSeq=localSeq，按响应 nextSeq 推进游标（允许合理空洞）
+           若 seq >  localSeq + 1 → 调用 HTTP /messages?afterSeq=localSeq，按 nextSeq 推进游标
 4. 已读: READ(conversationId, seq) → 更新 read_cursor（合并写，节流 1~2s）
-5. 断线重连: 对所有打开的会话重新 SUB(lastSeq) 补齐
+5. 断线重连: 对打开会话重新 SUB(lastSeq) 补齐，并按 SUB_ACK.activeDrafts 续接流式草稿（R5）
 ```
 
-结论：**推送丢了没关系，靠 `afterSeq` 拉取 + `nextSeq` 推进补齐**（不再强假设可见消息的 `seq` 必须严格连续无空洞）。所以推送不需要 ACK 重传机制，Gateway 也可以保持无状态，同时也为后续受众过滤与 `EPHEMERAL` 消息留出协议兼容性。
+结论：**推送丢了没关系，靠 `afterSeq` 拉取 + `nextSeq` 推进补齐**（不再强假设可见消息的 `seq` 必须严格连续无空洞）。推送不需要 ACK 重传机制，Gateway 保持无状态，也为后续受众过滤与 `visibility_scope=EPHEMERAL` 留出兼容。
 
-**未读数**：`unread = conversation.last_seq - read_cursor.last_read_seq`（再减去自己发送的消息，可近似）。会话列表接口一次批量返回，不逐条计算。
+**已读游标与未读数规则（R9）**：
+- 发送消息时，同事务把发送者自己的 `last_read_seq` 推进到 `GREATEST(旧值, 新 seq)`，避免自己发的消息计入未读；
+- 成员加入（或 `SINCE_JOIN` 重新加入）时，游标初始化为 `joined_seq`（R9、R14）；
+- 处理 `READ` 上报时取 `LEAST(GREATEST(旧值, 上报值), last_seq)` 防止回退或越界，更新后向本人其他在线端推送 `UNREAD`；
+- `last_delivered_seq` 标为**二期预留**（R9）；
+- 未读数 = `conversation.last_seq - read_cursor.last_read_seq`，会话列表接口一次批量返回，不逐条计算。
 
-**未读数展示规则【已确认】**：未读数 ≤ 99 时显示具体数字；> 99 时显示 99。接口返回 `unreadCount`（最多计到 99）和 `unreadOverflow`（是否超过 99），前端据此展示，避免对大会话做精确计数。@我 未读数采用同样规则。
+**未读数展示规则【已确认】**：未读数 ≤ 99 时显示具体数字；> 99 时显示 99。接口返回 `unreadCount`（最多计到 99）和 `unreadOverflow`（是否超过 99），前端据此展示，避免对大会话做精确计数。@我 未读数采用同样规则（依托 `im_message_mention.seq`，R8）。
 
-### 8.6 帧协议（WebSocket）
+### 8.6 帧协议摘要（WebSocket，以 [phase1-api.md §17](phase1-api.md) 为权威，R1）
 
 ```json
-{ "t": "PUSH", "id": "f-123", "conv": "c-1", "data": { "msgId": "...", "seq": 1024, "sender": {...}, "type": "TEXT", "content": {...}, "mentions": [...], "replyTo": "...", "ts": 1765000000000 } }
+{ "t": "PUSH", "id": "f-123", "conv": "c-1", "data": { "event": "NEW", "message": { "id": "...", "seq": 1024, "sender": {}, "type": "TEXT", "content": {}, "createdAt": "2026-12-06T14:30:00+08:00" } } }
 ```
 
-| 帧类型 | 方向 | 说明 |
+| 帧类型（摘要） | 方向 | 说明 |
 |---|---|---|
-| `AUTH` / `AUTH_OK` / `AUTH_FAIL` | ↔ | 握手认证（Token 也可以放在连接 URL 的一次性 ticket 中） |
+| `AUTH_OK` / `AUTH_FAIL` | ← | URL 一次性 ticket 建连握手结果（R1） |
 | `PING` / `PONG` | ↔ | 心跳（建议 25s） |
-| `SUB` / `UNSUB` | → | 订阅或取消订阅会话，带 lastSeq |
-| `SYNC` | ← | 补齐历史 |
-| `SEND` / `SEND_ACK` | ↔ | 发送消息（也可以走 HTTP。HTTP 是主通道，WS 发送为可选） |
-| `PUSH` | ← | 新消息、编辑、撤回 |
-| `READ` | → | 上报已读 |
-| `EPHEMERAL` | ↔ | 临时信号：正在输入、Agent 正在思考或执行、执行进度。**不落库** |
-| `STREAM_START` / `STREAM_DELTA` / `STREAM_TOOL` / `STREAM_END` / `STREAM_ABORT` | ← | Agent 流式输出草稿（见 8.7）。`STREAM_END` 携带正式消息的 messageId 和 seq |
-| `NOTIFY` | ← | 待办、审批、任务状态变化等提醒，引导客户端刷新对应数据 |
-| `KICK` | ← | 撤权、会话归档、Token 过期时强制取消订阅或断开 |
+| `SUB` / `SUB_ACK` / `UNSUB` | ↔ | 订阅/取消订阅；`SUB.lastSeq` 可省略，`SUB_ACK` 携带 `activeDrafts` 与 `readOnly`（R5、R13、R14） |
+| `SYNC` | ← | 断线补齐（含 `nextSeq`、`hasMore`、`truncated`） |
+| `PUSH` | ← | 事实事件推送：`{event, message}`；一期含 `NEW`、`RECALLED`，`EDITED` 预留至二期启用（R1、R15） |
+| `READ` / `UNREAD` | ↔ | 客户端上报已读，服务端向本人其他端同步未读数（R9） |
+| `STREAM_START` / `STREAM_DELTA` / `STREAM_TOOL` / `STREAM_END` / `STREAM_ABORT` | ← | Agent 流式输出草稿（均携带 `activationId` 与 `draftId`，见 8.7 与 phase1-api §17，R5、R6） |
+| `NOTIFY` / `CONV_UPDATED` / `TODO_CHANGED` | ← | 待办、审批、会话归档/变更等提醒，引导刷新（完整清单见 phase1-api §17） |
+| `KICK` | ← | 撤权、移除成员、Token 过期或重启时强制取消订阅或断开 |
+| `SEND` / `SEND_ACK`、**临时信号帧**（如 `TYPING`） | ↔ | **二期预留**（一期发消息统一走 HTTP，临时信号帧替代原“EPHEMERAL 帧”称呼，R1、R11） |
 
 ### 8.7 两类数据通道
 
@@ -573,12 +597,12 @@ sequenceDiagram
 **Agent 流式输出与收敛（首版必须支持）**：
 
 1. Worker 把执行提供方的流式事件（opencode 通过 ACP `session/update` 推送的 `agent_message_chunk`、`agent_thought_chunk`、`tool_call`、`tool_call_update`、`plan`）归一化后，通过 gRPC `ActivationService.StreamProgress` 推给 Java（携带 `draftId`、`attempt` 与单调递增 `seq`）。
-2. Java 按 `activationId` 生成一个**流式草稿消息**：先向会话推送 `STREAM_START(draftId, attempt, activationId, sender)`，之后推送 `STREAM_DELTA(draftId, attempt, deltaSeq, text)`，工具调用推送 `STREAM_TOOL(draftId, toolCallId, title, status)`。
-3. 增量帧只经 Redis Pub/Sub 扇出，**不落库**。每个草稿在 Redis 中保留累积文本快照（`act:draft:{draftId}`，TTL 10 分钟），晚加入或断线重连的客户端先取快照，再接增量。
-4. Turn 结束时，Worker 调用 `ActivationService.CompleteTurn` 提交最终文本，Java 在一个事务中写入 `AGENT_OUTPUT` 正式消息（分配 `seq`，并在消息体中回填 `draftId` 与 `attempt`），推送 `STREAM_END(draftId, attempt, message)`。
-5. **断网重连确定性收敛**：客户端若通过 `SYNC` / `afterSeq` 先收到携带 `(draftId, attempt)` 的正式 `AGENT_OUTPUT` 消息，则**立即丢弃**后续到达的同 `draftId`（且 `<= attempt`）的 `STREAM_DELTA` 帧并移除草稿，杜绝“草稿与正式消息双影”。
-6. Turn 被取消或失败时推送 `STREAM_ABORT(draftId, attempt, reason, message)`，已输出的部分按策略丢弃或作为「已中断」消息落库（默认落库并标注 `interrupted=true`）。
-7. **人类打断围栏（`No-New-Hops Fence`）**：当真人在任务会话中触发暂停/取消或高优打断时，Java 立即立起会话级围栏，停止自动链式唤醒（例如阻止 Agent A 刚发出的 `@B` 继续启动下一跳），并将进行中的 Turn 经 `ControlService` 通知 Worker 停止后按 `interrupted=true` 收敛落盘。
+2. Java 为每个 Activation 新生成一个 `draftId`（`attempt` 仅用于展示），先向会话推送 `STREAM_START(draftId, activationId, attempt, sender)`，之后推送 `STREAM_DELTA(draftId, activationId, attempt, deltaSeq, text)`，工具调用推送 `STREAM_TOOL(draftId, activationId, toolCallId, title, status)`。`deltaSeq` 在每个 `draftId` 内连续编号，计数器放在 Redis `act:draft:{draftId}:seq`（R5、R6）。
+3. 增量帧只经 Redis Pub/Sub 扇出，**不落库**。每个草稿在 Redis 中保留累积快照（`act:draft:{draftId}`，TTL 10 分钟），晚加入或断线重连的客户端依据 `SUB_ACK.activeDrafts` 拉取快照，再接增量（完整快照结构见 `phase1-api.md` §17，R5）。
+4. Turn 结束时，Worker 调用 `ActivationService.CompleteTurn` 提交最终文本。Java 先对 `mb_activation` 做 CAS（`status IN (CLAIMED, SUBMITTED, RUNNING, UNKNOWN)`）保证幂等（更新 0 行直接返回已有 `final_message_id`，R7），再按终止映射收敛：正常完成发 `STREAM_END(draftId, activationId, posted, message)`（`auto_post_output=false` 时 `message=null, posted=false`）；`FAILED`/`CANCELLED` 发 `STREAM_ABORT`；`YIELDED` 有文本发 `STREAM_END`、无文本发 `STREAM_ABORT(reason=YIELDED)`（R6）。
+5. **断网重连确定性收敛**：客户端按 `message.id` 对 `STREAM_END.message` 与 `PUSH{event:"NEW"}` 去重并共用游标推进规则（R7）；若通过 `SYNC` / `afterSeq` 先收到带 `draftId` 的正式 `AGENT_OUTPUT` 消息，则按 `draftId` **立即丢弃**后续迟到的同 `draftId` 增量帧并移除草稿（R6）。
+6. Worker 宕机导致租约过期且失联时，由对账任务读取 Redis 草稿快照，落一条 `interrupted=true` 消息并推送 `STREAM_ABORT` 闭环（R6、R20）。
+7. **人类打断围栏（`No-New-Hops` 语义，不新建围栏存储，R27）**：当用户调用 `:cancel`、暂停任务或暂停成员时，①同事务把该会话里 `chain_depth > 0` 的 `READY` 待办置为 `CANCELLED`；②在途 Turn 经 `ControlService` 下发取消并按 `interrupted=true` 收敛落盘；③Router 与 Guard 发现任务处于 `paused` 或已取消即拒绝链式唤醒并记录 `gd_guard_event`。恢复操作本身即解除围栏。
 8. 背压：Java 对每个草稿按 50~100ms 合并增量再扇出；客户端处理不过来时丢弃中间帧，以快照为准。
 
 这样既有实时体验，又不会把半成品写成事实，且在断连、重试、人类打断场景下都能确定性收敛。
@@ -606,31 +630,31 @@ Agent A 的 Turn 中调用 MCP post_message(@B)
 
 | 防护 | 机制 |
 |---|---|
-| 唤醒深度 | 每条消息携带 `chain_depth`。由人触发的消息重置为 0，Agent 触发的每次 +1，超过阈值（例如 8）不再唤醒，并通知人 |
+| 唤醒深度 | `mb_activation` 记录 `chain_depth`（取本批待办深度最大值）。规则：真人触发重置为 `0`；Agent 通过 MCP 发起的动作（发消息、建/改任务等）产生的待办深度为 `activation.chain_depth + 1`；系统超时触发继承来源深度。`chainDepth` 仅放在进程内领域事件 record 中，Kafka 信封不改。超过阈值（例如 8）不再唤醒，并通知人（R25） |
 | 往返检测 | 同一对 Agent 在时间窗内往返超过 N 次，暂停自动唤醒，生成待办「是否继续」 |
 | 轮次预算 | 每个 Team Session 的 Agent Turn 总数和 Token 预算，超限后停止新的调度 |
-| 引用不触发 | 只有结构化 mention 才触发 |
-| Fast Path 不触发 | Fast Responder 的回答默认不作为唤醒源 |
+| 引用不触发 | 只有结构化 mention 才触发；`LEADER_DEFAULT` 规则限定 `sender_type = HUMAN`，不对 Agent 输出默认唤醒 Leader（R26） |
+| Fast Path 不触发 | 一期 `FAST_ASK` 降级按 `NORMAL` 处理（`rule_code = FAST_ASK_DEGRADED`）；`causation_type` 新增 `FAST_PATH`、`sender_type` 预留 `ASSISTANT`，Router 对 Fast 答复固定走 `NONE`（R28） |
 | 自触发屏蔽 | Agent 不会被自己的消息唤醒 |
 
 ### 8.10 可见性与权限
 
-- **写入时确定受众**：消息记录 `conversation_id` 与可选的 `visibility_scope`（首版为会话全员可见。敏感附件按 Resource Grant 单独控制）。
+- **写入时确定受众**：消息记录 `conversation_id`、写入时快照的 `agent_readable`（R10）与可选的 `visibility_scope`（首版为 `CONVERSATION` 全员可见。敏感附件按 Resource Grant 单独控制）。
 - **读取时再次校验**：拉取历史、推送前、搜索、上下文注入四个出口都经过同一个 `MessageVisibilityPolicy`。
-- **新成员历史可见性**：会话级配置 `history_visible_from`，可选「全部」或「加入之后」。
-- **撤权实时生效**：成员被移除或撤权后，Gateway 收到 `grant.revoked` / `member.removed` 事件，立即对相关连接发送 `KICK`，后续拉取被拒绝。已注入 Agent 历史的内容按 `design.md` 3.4 的规则隔离 Session。
+- **新成员历史可见性**：会话级配置 `history_visibility`（R11），可选 `ALL`（全部）或 `SINCE_JOIN`（加入之后，按 `joined_seq` 截断；成员重新加入 `SINCE_JOIN` 会话时重置 `joined_seq` 与已读游标为当前 `last_seq`，R14）。
+- **撤权实时生效**：成员被移除或撤权后，Gateway 收到 `grant.revoked` / `member.removed` 事件，立即对相关连接发送 `KICK`，后续拉取被拒绝；会话归档后仍允许 `SUB`（`SUB_ACK.readOnly=true`）并统一推送 `CONV_UPDATED{fields:["status"]}`（R14）。已注入 Agent 历史的内容按 `design.md` 3.4 的规则隔离 Session。
 
-### 8.11 编辑与撤回
+### 8.11 编辑与撤回（摘要，协议以 [phase1-api.md §17](phase1-api.md) 为准，R1）
 
-- **编辑**：生成新版本 `message_revision`，消息主表指向最新版本，推送 `PUSH(type=EDITED)`。Agent 侧会生成 `message.edited` 事件，是否重新路由由策略决定（默认不重新唤醒，只更新上下文）。
-- **撤回**：标记 `recalled`，内容对普通成员隐藏，审计中保留。如果该消息触发的 Mailbox 待办**尚未被领取**，就取消这些待办；**已经注入 Turn** 的内容无法收回，只能发送一条撤回通知作为补充上下文。
+- **编辑（二期启用，R1、R15）**：一期预留 `PUSH{event:"EDITED"}` 帧语义，`im_message_revision` 版本表与编辑功能放到二期启用。
+- **撤回（R4、R15）**：主消息标记 `status=RECALLED`（内容对普通成员隐藏，审计保留），并在**同一事务**中追加一条 `type=SYSTEM`、`interaction_mode=ASIDE` 的墓碑消息（`content={event:"MESSAGE_RECALLED", params:{messageId, seq}}`），占用一个新 `seq`，保证断线补齐必然收到撤回事实；`PUSH{event:"RECALLED"}` 保留只起加速作用。若原消息触发的 Mailbox 待办尚未领取则取消；已注入 Turn 的内容无法收回。
 - 撤回时间窗口、管理员删除权限可以在配置中设置。
 
 ### 8.12 容量规划起点（待压测验证）
 
 | 指标 | 首版设计目标 |
 |---|---|
-| 单 `gateway` 实例连接数 | 2 万（虚拟线程 + 原生 WebSocket） |
+| 单 `gateway` 实例连接数 | 2 万（Tomcat NIO + 原生 WebSocket；空闲连接不占线程，推送走独立的有界发送线程池） |
 | 消息端到端推送延迟 | P95 < 300ms（同机房） |
 | 消息写入 TPS | 全局 2000/s，单会话 50/s |
 | 历史消息存储 | `message` 表按月分区。热数据保留 6 个月在线，冷数据归档 |
@@ -659,39 +683,47 @@ sequenceDiagram
     IM->>K: message.created（Outbox）
     K->>R: 消费
     R->>R: 规则：结构化 @开发 → Slow Path
-    R->>MB: 写 mailbox_item（同事务写 route_decision、outbox mailbox.ready）
+    R->>MB: 写 mb_mailbox_item（同事务写 rt_route_decision、outbox mailbox.ready）
     MB->>K: mailbox.ready（key=memberSessionId）
     K->>W: 通知
-    W->>MB: gRPC ClaimBatch(memberSessionId) → 返回 lease + fencingToken
-    W->>MB: gRPC GetActivationContext
+    W->>MB: gRPC MailboxService.ClaimBatch → 返回 lease + fencingToken
+    W->>MB: gRPC ContextService.GetActivationContext
     W->>H: 发起 Turn（稳定 requestId）
-    W-->>MB: gRPC ReportActivation(Submitted/Running…) → 写投影
+    W-->>MB: gRPC ActivationService.Report(SUBMITTED/RUNNING…) → 写 mb_activation
+    W-->>IM: gRPC ActivationService.StreamProgress（流式草稿与进度，R31）
     H->>MCP: Agent 调用 update_task / post_message / publish_artifact
-    MCP->>T: 同一用例，带执行令牌鉴权
+    MCP->>T: 同一用例，带成员会话凭证 + 有效租约鉴权
     H-->>W: Turn 终态
-    W->>MB: gRPC AckBatch(fencingToken, 每条 item 的结果)
+    W->>MB: gRPC ActivationService.CompleteTurn（CAS 幂等落正式消息，R7/R31）
+    W->>MB: gRPC MailboxService.AckBatch(fencingToken, 每条 item 的结果)
 ```
 
-### 9.2 Mailbox 领取协议（防止重复执行）
+### 9.2 Mailbox 领取协议、fencing 与对账（防止重复执行）
 
-- `ClaimBatch` 在数据库中执行：`SELECT … FROM mailbox_item WHERE member_session_id=? AND status='READY' ORDER BY priority, created_at FOR UPDATE SKIP LOCKED LIMIT n`，同时在 `mailbox_lease` 上做 CAS，确保**同一 Member Session 同一时刻只有一个有效租约**（会话串行）。
-- 租约带 `fencing_token`（单调递增）。之后的 `ReportActivation` 与 `AckBatch` 都必须携带该 token，旧 token 一律拒绝，防止已失效的 Worker 继续写入。
-- 租约有 TTL，由 Worker 通过 `RenewLease` 续期。过期后由 `scheduler` 的对账任务**先向 Harness 查询 requestId 的状态**，再决定是恢复关联、补录终态，还是允许重新领取。
+- **领取与空批次（R16、R31）**：`ClaimBatch` 在数据库中执行 `SELECT … FROM mb_mailbox_item WHERE member_session_id=? AND status='READY' AND available_at <= now() ORDER BY priority, create_time FOR UPDATE SKIP LOCKED LIMIT n`。**没有可领的待办时，不加 `fencing_token`、不占租约、不建 Activation**。有可领待办时在 `mb_lease` 上做 CAS，确保同一 Member Session 同一时刻只有一个有效租约（会话串行）；团队并发达上限时返回 `RESOURCE_EXHAUSTED/MB_4291`。
+- **延迟与补发唤醒（R16）**：新增 db-scheduler 周期任务 `mailbox-wake-scan`（配置 `mailbox.wake_scan.interval_ms`，默认 `1000`），扫描 `status='READY' AND available_at <= now()` 且无有效租约的成员会话，按会话写一条 outbox `mailbox.ready`，统一覆盖防抖、重试退避、主动释放、对账退回与并发拒绝后的重新唤醒。
+- **统一 fencing 校验（R18）**：`mb_lease.activation_id = req.activation_id AND fencing_token = req.fencing_token AND holder_worker_id IS NOT NULL`（`RenewLease` 另要求 `expires_at >= now()`）。`AckBatch`、`ReleaseLease` 和对账接管时 `fencing_token` 均加 1 并清空 `holder_worker_id`，防止失效 Worker 迟到写入。
+- **Activation 写入边界与游标推进（R19）**：`CLAIMED` 由 Java 在 `ClaimBatch` 写入，从 `SUBMITTED` 开始由 Worker 通过 `ActivationService.Report` 写入（终态含 `YIELDED`）；`sess_member_session.consumed_seq` 仅在 `SUCCEEDED` 或 `YIELDED` 时推进。
+- **审批等待的租约例外（R22）**：一期工具审批发生在 opencode Turn 内部，等待期间继续持有租约并照常 `RenewLease` 以保证串行，但**不计入** `maxConcurrentTurnsPerTeam`，只计入 Worker 物理进程上限；接入 CimiHarness `YIELD_SUSPEND` 后回到 `design.md` 3.4 原始语义。
+- **基于 ReportAlive 的对账（R20、R6）**：对账改由 `ReconcileService.ReportAlive` 判定（新增配置 `worker.alive.interval_seconds`，默认 `10`；`request_id` 仅用于追踪）。租约过期且 Worker 失联或 running 列表无该 Activation：标记 `FAILED(retryable=true)`、`fencing_token+1`、待办 `attempt+1` 退避后退回 `READY`，并读取 Redis 草稿快照落一条 `interrupted=true` 消息且推送 `STREAM_ABORT`；租约过期但 Worker 仍存活：将该 Activation 加入 `activation_ids_to_abort` 通知中止。
 
-### 9.3 gRPC 服务清单（Java 提供，`teams-contracts/proto`）
+### 9.3 gRPC 服务清单（摘要；权威定义见 `worker.proto` 与 [phase1-api.md §18](phase1-api.md)，R31）
 
 | 服务 / 方法 | 用途 |
 |---|---|
-| `MailboxService.ClaimBatch` | 领取待办批次（含聚合规则） |
-| `MailboxService.RenewLease` / `ReleaseLease` | 续期或主动释放 |
-| `MailboxService.AckBatch` | 逐条确认处理结果（已处理 / 跳过 / 失败可重试 / 失败终止） |
-| `ActivationService.Report` | 上报 Activation 生命周期，写入 Java 投影 |
-| `ActivationService.StreamProgress` | 客户端流：执行进度与流式输出，转发到 IM 临时通道 |
-| `ActivationService.CompleteTurn` | 提交 Turn 最终输出、用量（含分离的 `active_exec_ms` / `wait_duration_ms`）与 `draftId`/`attempt`，Java 写成正式 `AGENT_OUTPUT` 消息 |
-| `PermissionService.RequestPermission` / `GetPermissionDecision` | **异步权限契约**：执行提供方请求权限时（如 ACP `session/request_permission`），Java 按策略立即返回决定或生成真人待办返回 `PENDING` 票据；人工决出后经 `ControlService` 推送 `PERMISSION_DECIDED`（断连重连可调 `GetPermissionDecision` 补查） |
-| `ContextService.GetActivationContext` | 获取本次 Turn 所需的**结构化授权事实包**（已按权限过滤；Prompt L0–L3 渲染由 Worker 负责） |
-| `ExecutionContextService.IssueMcpCredential` | 为成员会话签发或轮换 Teams MCP 凭证 |
-| `ControlService.WatchControls` / `AckControl` | 服务端流：暂停、取消、权限决策结果（`PERMISSION_DECIDED`）、会话关闭等控制命令下发给 Worker |
+| `MailboxService.ClaimBatch` | 领取待办批次（含 `available_at <= now()` 过滤与聚合规则；持有者变化时作废旧 MCP 凭证，R16、R24） |
+| `MailboxService.RenewLease` / `ReleaseLease` | 续期（校验 `expires_at >= now()`）或主动释放（`fencing_token+1` 并清空持有者，R18） |
+| `MailboxService.AckBatch` | 逐条确认处理结果（`DONE` / `SKIPPED` / `FAILED_RETRYABLE` / `FAILED`），`fencing_token+1` 并清空持有者（R18） |
+| `ActivationService.Report` | 上报 Activation 生命周期（从 `SUBMITTED` 起，含 `YIELDED`），写入 `mb_activation` 投影（R19） |
+| `ActivationService.StreamProgress` | 客户端流：执行进度与流式输出，转发到 IM 临时通道（每草稿内 `deltaSeq` 连续，R5） |
+| `ActivationService.CompleteTurn` | 提交 Turn 最终输出、用量（含 `active_exec_ms` / `wait_duration_ms`）与 `draftId`/`attempt`；先对 `mb_activation` 做 CAS 幂等，再按终止映射发 `STREAM_END`/`STREAM_ABORT`（R6、R7） |
+| `PermissionService.RequestPermission` / `GetPermissionDecision` | **异步权限契约**：支持 `rule_pattern_hint` 落入 `agt_permission_decision.pattern_hint`；需人工时返回 `PENDING` 票据，结果以 `ControlService` 推送为主，Worker 等待期间每 15s 及 `expires_at` 调 `GetPermissionDecision` 兜底；Activation 进入终态时同事务作废其 `OPEN` 待办（`void_reason='ACTIVATION_ENDED'`，决定 `source='VOIDED'`，后续 `:decide` 返回 `TODO_4221`）（R17、R21） |
+| `ContextService.GetActivationContext` | 获取本次 Turn 所需的**结构化授权事实包**（已按权限与 `agent_readable` 过滤；Prompt L0–L3 渲染由 Worker 负责，R10） |
+| `ExecutionContextService.IssueMcpCredential` | 新进程或持有者变化时为成员会话签发/轮换 Teams MCP 凭证，并记录 `credential_worker_id`；MCP 鉴权额外校验 `mb_lease.holder_worker_id = credential_worker_id`（R24） |
+| `ControlService.WatchControls` / `AckControl` | 服务端流：暂停、取消、`PERMISSION_DECIDED`、会话关闭等控制命令下发；跨实例经 Redis 频道 `ctl:worker:{workerId}` 路由（R17） |
+| `ReconcileService.ReportAlive` | Worker 周期存活上报（默认 `worker.alive.interval_seconds = 10`），用于对账判定，并通过响应 `activation_ids_to_abort` 作为取消兜底（R17、R20、R31） |
+
+**新增关键配置（R16、R20）**：`mailbox.wake_scan.interval_ms`（默认 `1000`，`mailbox-wake-scan` 周期任务扫描间隔）、`worker.alive.interval_seconds`（默认 `10`，Worker 存活上报与失联对账周期）。
 
 Worker 需要读取的协作事实全部通过上述接口获取，**不直连数据库**。
 
@@ -721,39 +753,40 @@ Tools 的清单和描述根据成员权限与协作策略**动态裁剪**，没�
 
 ### 10.1 表设计规范
 
-- 表名前缀等于模块名：`im_message`、`task_task`、`mb_mailbox_item` 等。
-- 主键 `id varchar(64)`，值为 32 位无横线 UUID。每张表都带公共字段（`id`、`is_delete`、`create_by`、`create_time`、`update_by`、`update_time`）；需要并发控制的表另带 `version`。时间用 `timestamp` 存北京时间。不做多租户。一期完整表结构见 [phase1-db-schema.md](phase1-db-schema.md)。
+- 表名前缀使用**模块短码前缀**（如 `prj_`、`org_`、`agt_`、`def_`、`sess_`、`im_`、`rt_`、`gd_`、`mb_`、`task_`、`ap_`、`fs_`、`ws_`、`ctx_`、`evt_`、`nt_`、`bg_`、`sys_`、`ops_`），完整短码对照与表结构以 [phase1-db-schema.md §1](phase1-db-schema.md) 为权威（R35）。
+- 主键 `id varchar(64)`，值为 32 位无横线 UUID。所有业务表和平台表均带公共字段（`id`、`is_delete`、`create_by`、`create_time`、`update_by`、`update_time`）；需要并发控制的表另带 `version`；`shedlock`、`scheduled_tasks`、`event_publication` 为框架自有表除外（详见 [phase1-db-schema.md §0.2](phase1-db-schema.md)，R32）。时间用 `timestamp` 存北京时间。不做多租户。
 - 枚举存储为字符串（可读、便于演进），JSON 扩展字段用 `jsonb`，并对其做 Schema 校验。
 - 所有表通过 `is_delete` 逻辑删除。消息、事件、审计等只追加的数据永不删除。
 - 外键只在模块内部使用，跨模块只保存 ID，不建外键。
 
-### 10.2 核心表（按模块，节选）
+### 10.2 核心表摘要（按模块，节选；权威定义见 [phase1-db-schema.md](phase1-db-schema.md)，R31）
 
 | 模块 | 表 | 关键字段与约束 |
 |---|---|---|
-| org | `org_team` | name、status（DRAFT/ENABLED/DISABLED/ARCHIVED）、owner、project_id |
-| org | `org_team_member` | team_id、member_type（HUMAN/AGENT）、user_id / agent_ref、team_role，唯一键 (team_id, user_id/agent_ref) |
-| org | `org_team_version` | team_id、version_no、snapshot jsonb、status |
-| definition | `def_collab_definition` / `def_definition_version` | 策略、阶段、Hook、预算配置 jsonb |
-| session | `sess_team_session` | team_id、kind（DISCUSSION/TASK）、snapshot_id、root_task_id、status |
-| session | `sess_member_session` | session_id、member_id、harness_session_id、status（ACTIVE/ISOLATED） |
-| im | `im_conversation` | type、session_id、team_id、response_mode、agents_can_read、last_seq、status（ACTIVE/ARCHIVED） |
-| im | `im_conversation_member` | conversation_id、member_id、joined_at、history_visible_from_seq、mute |
-| im | `im_message`（**按月分区**） | conversation_id、seq、sender_member_id、type、interaction_mode、visibility_scope、classifications、context_refs、draft_id、attempt、content jsonb、reply_to、causation_id、chain_depth、client_msg_id |
-| im | `im_message_mention` | message_id、target_member_id / special |
-| im | `im_read_cursor` | (conversation_id, member_id) 主键、last_read_seq |
-| router | `rt_route_decision` | message_id、path（NONE/FAST/SLOW）、targets、rule_version、model_version、reason |
-| task | `task_task` | session_id、parent_id、title、status、owner_member_id、assignee_member_id、acceptor_rule、priority、due_at、stage_id、version |
-| task | `task_dependency` | from_task_id、to_task_id（写入时校验无环） |
-| task | `task_acceptance_record` | task_id、round、input_versions jsonb、artifact_version_id、method、result、decided_by，唯一键 (task_id, input_versions_hash, purpose, round) |
-| mailbox | `mb_mailbox_item` | member_session_id、trigger_type、trigger_ref、priority、causation_id、status（READY/LEASED/DONE/SKIPPED/CANCELLED）、dedup_key（唯一） |
-| mailbox | `mb_lease` | member_session_id（主键）、fencing_token、holder、expires_at |
-| mailbox | `mb_activation_projection` | activation_id、request_id、member_session_id、status、harness_turn_id、usage |
-| approval | `appr_human_todo` | kind、target_ref、target_version、assignee、due_at、escalate_to、status、decision、decided_by，唯一决定靠 version CAS |
-| event | `evt_event_store`（按月分区） | type、aggregate_type/id、aggregate_version、payload、causation_id、correlation_id |
-| event | `evt_subscription` | scope、filter_cel、action、expires_at、owner |
-| workspace | `ws_artifact` / `ws_artifact_version` | task_id、version_no、content_hash、file_ref、published_by、visibility |
-| platform | `outbox_event` / `inbox_record` / `idempotency_record` / `scheduled_tasks` | — |
+| org | `org_team` | name、status（DRAFT/ENABLED/DISABLED/ARCHIVED）、owner_user_id、project_id |
+| org | `org_team_member` | team_id、member_type（HUMAN/AGENT）、user_id / agent_definition_id、team_role、is_leader |
+| org | `org_team_version` | team_id、version_no、snapshot jsonb、confirmed_by、confirmed_at（无 status 列，confirmed_at 非空即已确认） |
+| agent | `agt_agent_definition` / `agt_permission_decision` | provider_code、tool_policy、pattern_hint（R21）、source（含 VOIDED） |
+| definition | `def_collab_definition` / `def_collab_definition_version` | mode、response_policy、guard_policy、autonomy_policy jsonb |
+| session | `sess_team_session` | team_id、kind（DISCUSSION/TASK）、team_version_id、collab_definition_version_id、snapshot jsonb、root_task_id、status |
+| session | `sess_member_session` | team_session_id、team_member_id、provider_session_id、credential_worker_id（R24）、consumed_seq、status（ACTIVE/PAUSED/ISOLATED/CLOSED） |
+| im | `im_conversation` | type、team_session_id、team_id、response_mode、agents_can_read、history_visibility、last_seq、status（ACTIVE/ARCHIVED） |
+| im | `im_conversation_member` | conversation_id、team_member_id、joined_at、joined_seq、muted |
+| im | `im_message`（**按月分区**） | conversation_id、seq、sender_member_id、type、interaction_mode、agent_readable（R10）、visibility_scope、classifications、context_refs、draft_id、attempt、content jsonb、reply_to_message_id、causation_type（含 FAST_PATH）、causation_id、chain_depth（幂等在 `im_message_send_dedup`） |
+| im | `im_message_mention` | message_id、conversation_id、seq（R8）、target_type、target_member_id |
+| im | `im_read_cursor` | (conversation_id, team_member_id) 唯一键、last_read_seq |
+| router | `rt_route_decision` | message_id、path（NONE/FAST/SLOW）、targets、rule_code、rule_version、reason、blocked_by_guard |
+| task | `task_task` | team_session_id、parent_id、title、status、paused、business_owner_member_id、assignee_member_id、acceptor_member_id、acceptance_mode、priority、due_at、version |
+| task | `task_dependency` | upstream_task_id、downstream_task_id（写入时校验无环） |
+| task | `task_acceptance_record` | task_id、round、artifact_version_ids jsonb、input_hash、method、status、decided_by，唯一键 (task_id, input_hash, purpose, round) |
+| mailbox | `mb_mailbox_item` | member_session_id、trigger_type、trigger_ref_type、trigger_ref_id、priority、causation_id、chain_depth、status（READY/LEASED/DONE/SKIPPED/FAILED/CANCELLED）、available_at、dedup_key（唯一） |
+| mailbox | `mb_lease` | member_session_id（唯一）、fencing_token、holder_worker_id、activation_id、expires_at |
+| mailbox | `mb_activation` | id、request_id、member_session_id、provider_code、provider_session_id、fencing_token、worker_id、status（含 YIELDED，R19）、chain_depth（R25）、active_exec_ms、wait_duration_ms |
+| approval | `ap_human_todo` | kind、target_type、target_id、target_version、assignee_user_id、due_at、escalate_to_user_id、escalated_at、status（OPEN/DECIDED/EXPIRED/VOIDED）、decision、decided_by、void_reason，唯一决定靠 version CAS |
+| event | `evt_event_store`（按月分区） | type、aggregate_type/id、aggregate_version、payload、causation_id、correlation_id（`evt_subscription` 属二期） |
+| workspace | `ws_artifact` / `ws_artifact_version` | task_id、visibility（`ws_artifact`）；version_no、content_hash、file_service_id、published_by_member_id、status（`ws_artifact_version`） |
+| budget | `bg_usage_ledger`（按月分区） | activation_id（普通索引，R7）、input_tokens、output_tokens、active_exec_ms（R7） |
+| platform | `outbox_event` / `inbox_record` / `idempotency_record` / `scheduled_tasks` / `shedlock` / `event_publication` | — |
 | audit | `audit_log`（按月分区） | actor、action、resource、before/after 摘要、trace_id |
 
 ### 10.3 Redis Key 设计（全部为非权威数据）
@@ -763,9 +796,11 @@ Tools 的清单和描述根据成员权限与协作策略**动态裁剪**，没�
 | `conn:{userId}` | Hash | 用户在线连接 → 实例 | 60s，心跳续期 |
 | `presence:{teamId}` | Set | 团队在线成员 | 随连接 |
 | `im:conv:{convId}` | Pub/Sub 频道 | 消息扇出 | — |
-| `im:typing:{convId}` | Hash | 正在输入 | 5s |
-| `act:progress:{activationId}` | String | Agent 执行进度快照 | 10min |
-| `act:draft:{draftId}` | String | 流式草稿累积文本快照 | 10min |
+| `ctl:worker:{workerId}` | Pub/Sub 频道 | 控制命令跨实例路由到持有 `WatchControls` 流的实例（R17） | — |
+| `im:typing:{convId}` | Hash | 正在输入（二期） | 5s |
+| `act:progress:{activationId}` | String | Agent 逐事件执行进度快照（仅保留 10 分钟，R23） | 10min |
+| `act:draft:{draftId}` | String | 流式草稿累积快照 | 10min |
+| `act:draft:{draftId}:seq` | String | 草稿内 `deltaSeq` 单调递增计数器（R5） | 10min |
 | `rl:{dim}:{id}` | 令牌桶 | 限流 | — |
 | `perm:{memberId}:{resource}` | String | 权限判定短缓存 | 30s，撤权时主动删除 |
 
@@ -805,9 +840,9 @@ Tools 的清单和描述根据成员权限与协作策略**动态裁剪**，没�
 | 真人待办唯一决定 | CAS 更新状态。群聊、工作台、Pack 三个入口共用同一用例 |
 | 定时与超时 | db-scheduler 持久化，节点宕机后由其他节点接管 |
 | 对外调用 | Resilience4j 超时、重试、熔断。不可重试的副作用调用必须带幂等键 |
-| Harness 对账 | 租约过期或回调超时 → 用 requestId 查询 Harness → 按 `design.md` 15.3 决策树处理 |
+| Harness / Worker 对账 | 租约过期 → 依据 `ReportAlive` 存活与 running 列表判定（R20），失联或不在运行中则标 `FAILED(retryable=true)`、token+1、待办退回 READY 并发 `STREAM_ABORT`（R6），仍存活则下发 `activation_ids_to_abort` |
 | 死信 | 有界重试后进入 DLT，`ops` 后台可查看、重放、忽略，所有操作留审计 |
-| 暂停与取消 | 控制命令走独立通道（`ControlService` 流 + 状态位），不排在普通 Mailbox 后面 |
+| 暂停与取消 | 控制命令走独立通道（`ControlService` 流经 Redis `ctl:worker:{workerId}` 跨实例路由 + `ReportAlive` 响应 `activation_ids_to_abort` 兜底，R17）+ 同事务取消会话内 `chain_depth>0` 的 READY 待办（R27） |
 
 **事务边界原则**：一个命令只修改一个聚合，必要时也可以修改同一模块内的少量关联聚合。跨模块的后续动作一律通过事件触发，最终一致。例外：「消息落库 + 路由所需的 Outbox」在同一事务内，「路由决策 + Mailbox 写入」在同一事务内。
 
@@ -821,7 +856,7 @@ Tools 的清单和描述根据成员权限与协作策略**动态裁剪**，没�
 | 主体 | 认证方式 | 授权依据 |
 |---|---|---|
 | 人（用户） | 企业 SSO → JWT | 平台角色（RBAC）+ 团队角色 + 资源级策略 |
-| Agent（成员） | **执行令牌**：Java 为每个 Activation 签发的短期 JWT，包含 member、session、task、scope、exp | 成员在团队中的角色、协作策略、Resource Grant，逐次鉴权 |
+| Agent（成员） | **成员会话级 MCP 凭证**（绑定 `sess_member_session.credential_worker_id`，新进程或持有者变化时作废旧凭证重签；调用时额外校验 `mb_lease.holder_worker_id = credential_worker_id` 且存在有效租约，R24） | 成员在团队中的角色、协作策略、Resource Grant，逐次鉴权 |
 | 系统（Pack、Worker、Harness） | mTLS 或服务 JWT | 服务白名单 + 接口级权限 |
 
 ### 12.2 授权模型
@@ -913,7 +948,7 @@ flowchart TB
 | 健康检查 | `/actuator/health/liveness`、`/readiness`。readiness 中包含数据库、Redis、Kafka 连通性 |
 | 优雅停机 | Gateway 先通知客户端重连（`KICK reason=RESTART`），再关闭。消费者提交 offset 后退出 |
 | 发布 | 滚动发布。数据库迁移遵循「先兼容扩展，后收缩」，Flyway 在发布前单独执行 |
-| JVM | 容器感知参数、ZGC（分代，JDK 21），堆为容器内存的 60%~70% |
+| JVM | JDK 17：容器感知参数，默认 G1 GC（`-XX:MaxGCPauseMillis=200`），堆为容器内存的 60%~70%；线程栈 `-Xss512k`；开启 GC 日志与 JFR 便于内网排障 |
 | 环境 | 本地用 docker-compose（PG、Redis、Kafka）一键拉起，`roles=all` |
 
 ---
@@ -973,3 +1008,5 @@ flowchart TB
 | J13 | 表公共字段 | `id varchar(64)`、`is_delete int2`、`create_by varchar(32)`、`create_time timestamp`、`update_by varchar(32)`、`update_time timestamp`；`version` 保留为业务字段 | 已确认 |
 | J14 | ID 生成 | 32 位无横线 UUID | 已确认 |
 | J15 | 时间存储 | `timestamp` 存北京时间，接口输出带 `+08:00` 偏移 | 已确认 |
+| J16 | JDK 版本 | Java 17 LTS（公司内网基线）；Spring Boot 4.x 最低支持 Java 17 | 已确认 |
+| J17 | 无虚拟线程时的并发方案 | 保持 Spring MVC；按外部依赖划分有界线程池；长时间等待（工具权限审批、流式输出）全部异步化（见 4.6） | 已确认 |
