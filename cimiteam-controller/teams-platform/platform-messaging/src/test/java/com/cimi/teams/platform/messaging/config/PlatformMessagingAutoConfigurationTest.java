@@ -8,6 +8,7 @@ import com.cimi.teams.platform.messaging.inbox.InboxService;
 import com.cimi.teams.platform.messaging.outbox.OutboxEventMapper;
 import com.cimi.teams.platform.messaging.outbox.OutboxRelay;
 import com.cimi.teams.platform.messaging.outbox.OutboxService;
+import org.apache.ibatis.session.SqlSessionFactory;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -35,6 +36,7 @@ class PlatformMessagingAutoConfigurationTest {
   @SuppressWarnings("unchecked")
   void shouldRegisterAllBeansWhenRequiredDependenciesExist() {
     contextRunner
+        .withBean(SqlSessionFactory.class, () -> mock(SqlSessionFactory.class))
         .withBean(OutboxEventMapper.class, () -> mock(OutboxEventMapper.class))
         .withBean(InboxRecordMapper.class, () -> mock(InboxRecordMapper.class))
         .withBean(ObjectMapper.class, () -> JsonMapper.builder().build())
@@ -53,6 +55,7 @@ class PlatformMessagingAutoConfigurationTest {
     InboxService custom = new InboxService(mapper);
 
     contextRunner
+        .withBean(SqlSessionFactory.class, () -> mock(SqlSessionFactory.class))
         .withBean(InboxRecordMapper.class, () -> mapper)
         .withBean(InboxService.class, () -> custom)
         .run(

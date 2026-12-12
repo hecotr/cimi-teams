@@ -7,6 +7,7 @@ import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerIntercept
 import com.cimi.teams.platform.data.handler.AuditMetaObjectHandler;
 import com.cimi.teams.platform.data.idempotency.IdempotencyRecordMapper;
 import com.cimi.teams.platform.data.idempotency.IdempotencyService;
+import org.apache.ibatis.session.SqlSessionFactory;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -17,7 +18,8 @@ import org.springframework.context.annotation.Bean;
  *
  * <p>注册 MyBatis-Plus 分页插件（PostgreSQL 方言，单页上限 1000）、乐观锁插件、公共审计字段自动填充处理器与幂等存储服务。
  */
-@AutoConfiguration
+@AutoConfiguration(
+    afterName = "com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration")
 public class MybatisPlusConfig {
 
   /** 单页查询最大条数限制，防止无界分页拖垮数据库。 */
@@ -58,7 +60,7 @@ public class MybatisPlusConfig {
    * @return {@link IdempotencyService} 实例
    */
   @Bean
-  @ConditionalOnBean(IdempotencyRecordMapper.class)
+  @ConditionalOnBean(SqlSessionFactory.class)
   @ConditionalOnMissingBean
   public IdempotencyService idempotencyService(IdempotencyRecordMapper mapper) {
     return new IdempotencyService(mapper);
