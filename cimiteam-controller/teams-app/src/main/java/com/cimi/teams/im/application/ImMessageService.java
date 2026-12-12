@@ -251,7 +251,8 @@ public class ImMessageService {
         resolveMentions(conv.getTeamId(), command.conversationId(), command.mentions());
 
     long allocatedSeq = allocateNextSeq(command.conversationId());
-    boolean agentReadableSnapshot = Boolean.TRUE.equals(conv.getAgentsCanRead());
+    boolean agentReadableSnapshot =
+        Boolean.TRUE.equals(conv.getAgentsCanRead()) && interactionMode != InteractionMode.ASIDE;
     LocalDateTime now = nowShanghai();
 
     MessageEntity entity = new MessageEntity();
@@ -508,6 +509,7 @@ public class ImMessageService {
     messageMapper.insert(tombstone);
 
     if (original.getId().equals(conv.getLastMessageId())) {
+      conv.setLastSeq(null);
       conv.setLastMessagePreview(ImDomainRules.RECALLED_PREVIEW_TEXT);
       conversationMapper.updateById(conv);
     }
@@ -841,6 +843,7 @@ public class ImMessageService {
 
   private void updateConversationSummary(
       ConversationEntity conv, String messageId, LocalDateTime at, String preview) {
+    conv.setLastSeq(null);
     conv.setLastMessageId(messageId);
     conv.setLastMessageAt(at);
     conv.setLastMessagePreview(preview);

@@ -134,7 +134,7 @@ public class RouterApplicationService implements RouterFacade {
         new RouteMessageCommand(
             event.conversationId(),
             event.teamId(),
-            event.conversationId(),
+            null,
             null,
             event.messageId(),
             event.senderMemberId(),
@@ -272,7 +272,7 @@ public class RouterApplicationService implements RouterFacade {
             command.conversationId(),
             command.messageId(),
             command.teamId(),
-            effectiveTeamSessionId,
+            command.teamSessionId(),
             command.taskId(),
             finalTargets,
             command.chainDepth(),

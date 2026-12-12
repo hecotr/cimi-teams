@@ -1309,7 +1309,7 @@ public class MailboxApplicationService implements MailboxFacade {
                 activation.getTeamMemberId()));
 
     approvalWaitingActivationIds.add(activation.getId());
-    String effectiveTodoId = !isBlank(evaluated.todoId()) ? evaluated.todoId() : todo.id();
+    String effectiveTodoId = !isBlank(todo.id()) ? todo.id() : evaluated.todoId();
     return new PermissionRequestResultDto(
         "PENDING", null, evaluated.source(), effectiveTodoId, expiresAt);
   }

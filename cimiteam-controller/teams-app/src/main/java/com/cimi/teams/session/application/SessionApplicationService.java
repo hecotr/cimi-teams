@@ -307,11 +307,11 @@ public class SessionApplicationService implements SessionFacade {
   @Override
   public McpCredentialPrincipalDto validateMcpCredential(
       String rawToken, String expectedHolderWorkerId) {
-    if (rawToken == null
-        || rawToken.isBlank()
-        || expectedHolderWorkerId == null
-        || expectedHolderWorkerId.isBlank()) {
-      throw new BizException(TeamsErrorCode.MCP_4031, "MCP 凭证或租约持有者标识为空");
+    if (rawToken == null || rawToken.isBlank()) {
+      throw new BizException(TeamsErrorCode.MCP_4031, "MCP 凭证不能为空");
+    }
+    if (expectedHolderWorkerId != null && expectedHolderWorkerId.isBlank()) {
+      throw new BizException(TeamsErrorCode.MCP_4031, "租约持有者标识不能为空白");
     }
 
     String tokenHash = McpCredentialToken.sha256Hex(rawToken.trim());
@@ -335,8 +335,9 @@ public class SessionApplicationService implements SessionFacade {
     if (!isMemberSessionActive(entity)) {
       throw new BizException(TeamsErrorCode.MCP_4031, "成员会话非活跃状态");
     }
-    if (!McpCredentialToken.isWorkerBound(
-        entity.getCredentialWorkerId(), expectedHolderWorkerId.trim())) {
+    if (expectedHolderWorkerId != null
+        && !McpCredentialToken.isWorkerBound(
+            entity.getCredentialWorkerId(), expectedHolderWorkerId.trim())) {
       throw new BizException(TeamsErrorCode.MCP_4031, "MCP 凭证绑定 Worker 与当前租约持有者不一致");
     }
 

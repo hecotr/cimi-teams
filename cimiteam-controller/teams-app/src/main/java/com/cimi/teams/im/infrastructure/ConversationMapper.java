@@ -2,6 +2,7 @@ package com.cimi.teams.im.infrastructure;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
@@ -24,5 +25,6 @@ public interface ConversationMapper extends BaseMapper<ConversationEntity> {
           + "SET last_seq = last_seq + 1, update_time = now() "
           + "WHERE id = #{conversationId} AND is_delete = 0 "
           + "RETURNING last_seq")
+  @Options(flushCache = Options.FlushCachePolicy.TRUE, useCache = false)
   Long incrementAndGetLastSeq(@Param("conversationId") String conversationId);
 }
