@@ -148,3 +148,11 @@ com.cimi.teams.mailbox
 团队 Owner 使用 `PUT /api/v1/tasks/{taskId}/review-subscriptions/{memberId}`，请求体示例 `{"expiresAt":"2027-05-01T00:00:00Z"}`。成员必须是本团队 ACTIVE Agent。重复 PUT 更新到期时间，DELETE 同一路径取消。两个接口成功时 data 为 true。
 
 任务进入 IN_REVIEW 后，系统重新检查成员状态，按任务、返工轮次和目标成员去重，向任务会话写入 REVIEW_REQUESTED 待办。到期和已取消的订阅不会触发。已入队的待办不因取消订阅被撤回。尚不合并人工 @，也不按产物版本区分验证请求。
+
+## V25 订阅管理和手动唤醒
+
+以下路径均以 `/api/v1/tasks/{taskId}` 为前缀，仅团队 Owner 可管理。
+
+- GET `/review-subscriptions` 列出未到期的动态订阅。PUT `/review-subscriptions/{memberId}/enabled?enabled=false` 暂停，传 true 恢复。重新订阅自动启用。静态名单与动态名单取并集，同一成员只入队一次。
+- POST `/agents/{memberId}/wake` 携带 Idempotency-Key（最多 96 字符），按任务、成员及请求标识去重。MANUAL_WAKE 优先级为 1，领取仍受预算和并发检查约束。
+- 扫描器优先选择高优先级成员会话，同优先级先唤醒从未扫描或上次扫描最早的会话。

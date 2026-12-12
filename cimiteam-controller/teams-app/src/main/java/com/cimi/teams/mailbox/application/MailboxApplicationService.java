@@ -1386,6 +1386,7 @@ public class MailboxApplicationService implements MailboxFacade {
               .map(ms -> resolveTeamId(ms.teamSessionId(), null))
               .orElse("");
       appendMailboxReadyOutbox(memberSessionId, teamId, (int) readyCount, 5);
+      mailboxItemMapper.markWake(memberSessionId, currentTime);
       woken++;
     }
     return woken;

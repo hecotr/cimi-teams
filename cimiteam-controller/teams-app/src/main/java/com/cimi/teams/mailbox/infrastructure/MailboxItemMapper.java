@@ -117,7 +117,7 @@ public interface MailboxItemMapper extends BaseMapper<MailboxItemEntity> {
    * @return 可唤醒的成员会话 ID 列表
    */
   @Select(
-      "SELECT DISTINCT i.member_session_id"
+      "SELECT i.member_session_id"
           + " FROM mb_mailbox_item i"
           + " LEFT JOIN mb_lease l"
           + "   ON l.member_session_id = i.member_session_id AND l.is_delete = 0"
@@ -125,7 +125,7 @@ public interface MailboxItemMapper extends BaseMapper<MailboxItemEntity> {
           + "   AND i.available_at <= #{now}"
           + "   AND i.is_delete = 0"
           + "   AND (l.id IS NULL OR l.holder_worker_id IS NULL OR l.expires_at < #{now})"
-          + " LIMIT #{limit}")
+          + " GROUP BY i.member_session_id ORDER BY min(i.priority),max(i.last_wake_time) NULLS FIRST,min(i.create_time),i.member_session_id LIMIT #{limit}")
   List<String> selectWakeableMemberSessionIds(
       @Param("now") LocalDateTime now, @Param("limit") int limit);
 
@@ -146,4 +146,8 @@ public interface MailboxItemMapper extends BaseMapper<MailboxItemEntity> {
       "update mb_mailbox_item set status='CANCELLED',result_note='TASK_REASSIGNED',update_time=#{now},version=version+1 where task_id=#{task} and team_member_id=#{member} and status='READY' and is_delete=0")
   int cancelReassigned(
       @Param("task") String task, @Param("member") String member, @Param("now") LocalDateTime now);
+
+  @Update(
+      "update mb_mailbox_item set last_wake_time=#{now} where member_session_id=#{session} and is_delete=0 and status='READY' and available_at<=#{now}")
+  int markWake(@Param("session") String session, @Param("now") LocalDateTime now);
 }

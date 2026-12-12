@@ -164,3 +164,7 @@ com.cimi.teams.definition
 团队活跃人类成员可 GET 同一路径，按版本号倒序取得 versionId、versionNo、instructions、stages。发布操作写入 definition.publish 审计，任务阶段操作写入 stage.approve、stage.advance、stage.rollback 审计。
 
 阶段可选填 exitHook，例如 `approved && openChildren == 0`。CEL 变量仅包括本阶段的批准状态 approved 和未完成直接子任务数 openChildren。发布时以 false、0 试算，表达式必须能返回布尔值。阶段推进和末阶段完成时使用数据库事实重新计算。返回 false 或求值出错时阻止操作，纠正后可用原 revision 重试。V20 的 tk_stage_hook_log 单独记录求值结果、原因和耗时，包含被拒绝的尝试。PASSED 仅说明表达式通过。
+
+## V25 模式与静态验收
+
+发布可传 mode 和 reviewers。省略 mode 沿用 STAGED，此时 stages 必须非空。DIRECT 与 LEADER_CENTRALIZED 传空 stages，分别关闭和开启真人未指定成员时由 Leader 默认响应。reviewers 是同一团队活跃 Agent 成员 ID 的去重列表。历史查询返回对应版本的模式和名单。旧任务沿用创建时的静态名单。圆桌配置尚未开放。

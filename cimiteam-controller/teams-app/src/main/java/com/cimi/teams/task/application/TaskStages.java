@@ -20,7 +20,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-public class TaskStages {
+public class TaskStages implements com.cimi.teams.task.api.TaskWorkflow {
+  @Override
+  public java.util.List<String> reviewers(String taskId) {
+    var version = snapshot(taskId, false).version();
+    return version == null ? java.util.List.of() : versions.reviewers(version);
+  }
+
   private final StageHookLog hooks;
   private final AuditFacade audit;
   private final JdbcTemplate db;

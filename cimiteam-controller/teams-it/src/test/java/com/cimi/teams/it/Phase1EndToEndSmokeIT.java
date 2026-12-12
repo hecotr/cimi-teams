@@ -1622,4 +1622,87 @@ class Phase1EndToEndSmokeIT {
         .filteredOn(r -> "VERIFICATION".equals(r.purpose()))
         .hasSize(2);
   }
+
+  @Test
+  @Order(16)
+  void publishedModesAndStaticReviewFollowTaskSnapshot() {
+    var direct =
+        publisher.publish(
+            teamId,
+            new Publish("测试流程" + teamId, 3, "直接协作", List.of(), "DIRECT", List.of(devAgentMemberId)),
+            aliceUserId);
+    assertThat(direct.routingPolicy().leaderDefaultForHumanEnabled()).isFalse();
+    var task =
+        taskFacade.createTask(
+            new CreateTaskCommand(
+                teamId,
+                null,
+                "静态验收",
+                null,
+                "完成",
+                aliceMemberId,
+                aliceMemberId,
+                bobMemberId,
+                "MANUAL",
+                "HIGH",
+                null,
+                true,
+                aliceUserId));
+    var leader =
+        publisher.publish(
+            teamId,
+            new Publish("测试流程" + teamId, 4, "中心化", List.of(), "LEADER_CENTRALIZED", List.of()),
+            aliceUserId);
+    assertThat(leader.routingPolicy().leaderDefaultForHumanEnabled()).isTrue();
+    taskApplication.submitTask(
+        task.id(),
+        new com.cimi.teams.task.api.SubmitTaskCommand(List.of(reportV2), "验收", null, aliceUserId));
+    assertThat(reviewCount(task.id())).isOne();
+    assertThatThrownBy(
+            () ->
+                publisher.publish(
+                    teamId,
+                    new Publish("非法", 5, null, List.of(), "DIRECT", List.of(bobMemberId)),
+                    aliceUserId))
+        .isInstanceOf(BizException.class);
+  }
+
+  @Test
+  @Order(17)
+  void pausedSubscriptionAndManualWake() {
+    var task =
+        taskFacade.createTask(
+            new CreateTaskCommand(
+                teamId,
+                null,
+                "调度",
+                null,
+                "完成",
+                aliceMemberId,
+                aliceMemberId,
+                bobMemberId,
+                "MANUAL",
+                "HIGH",
+                null,
+                true,
+                aliceUserId));
+    String id = task.id();
+    reviews.subscribe(id, devAgentMemberId, java.time.Instant.now().plusSeconds(300), aliceUserId);
+    reviews.setEnabled(id, devAgentMemberId, false, aliceUserId);
+    assertThat(reviews.list(id, aliceUserId).get(0).enabled()).isFalse();
+    taskApplication.submitTask(
+        id,
+        new com.cimi.teams.task.api.SubmitTaskCommand(List.of(reportV2), "验收", null, aliceUserId));
+    assertThat(reviewCount(id)).isZero();
+    assertThatThrownBy(() -> reviews.wake(id, devAgentMemberId, "req1", bobUserId))
+        .isInstanceOf(BizException.class);
+    reviews.wake(id, devAgentMemberId, "req1", aliceUserId);
+    reviews.wake(id, devAgentMemberId, "req1", aliceUserId);
+    assertThat(
+            database.queryForObject(
+                "select count(*) from mb_mailbox_item where task_id=? and trigger_type='MANUAL_WAKE'",
+                Integer.class,
+                id))
+        .isEqualTo(1);
+  }
 }
