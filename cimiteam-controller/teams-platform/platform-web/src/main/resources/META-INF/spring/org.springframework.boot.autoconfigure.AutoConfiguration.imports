@@ -1,0 +1,2 @@
+com.cimi.teams.platform.web.config.PlatformWebAutoConfiguration
+com.cimi.teams.platform.web.config.TeamsThreadPoolConfig

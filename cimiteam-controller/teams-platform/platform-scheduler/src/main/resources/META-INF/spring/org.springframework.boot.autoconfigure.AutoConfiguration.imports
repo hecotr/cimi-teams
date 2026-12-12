@@ -1,0 +1,2 @@
+com.cimi.teams.platform.scheduler.ShedLockAutoConfiguration
+com.cimi.teams.platform.scheduler.DistributedLockAutoConfiguration
