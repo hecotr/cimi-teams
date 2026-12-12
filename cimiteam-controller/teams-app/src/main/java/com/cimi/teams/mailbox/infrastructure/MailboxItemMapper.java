@@ -141,4 +141,9 @@ public interface MailboxItemMapper extends BaseMapper<MailboxItemEntity> {
           + " AND is_delete = 0"
           + " ORDER BY priority ASC, create_time ASC")
   List<MailboxItemEntity> selectByActivationId(@Param("activationId") String activationId);
+
+  @org.apache.ibatis.annotations.Update(
+      "update mb_mailbox_item set status='CANCELLED',result_note='TASK_REASSIGNED',update_time=#{now},version=version+1 where task_id=#{task} and team_member_id=#{member} and status='READY' and is_delete=0")
+  int cancelReassigned(
+      @Param("task") String task, @Param("member") String member, @Param("now") LocalDateTime now);
 }

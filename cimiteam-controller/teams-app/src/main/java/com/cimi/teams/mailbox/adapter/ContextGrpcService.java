@@ -27,13 +27,16 @@ import org.springframework.stereotype.Service;
 public class ContextGrpcService extends ContextServiceGrpc.ContextServiceImplBase {
 
   private final MailboxFacade mailboxFacade;
+  private final com.cimi.teams.task.api.HandoffReader handoffs;
 
   /**
    * 构造 Context gRPC 服务。
    *
    * @param mailboxFacade Mailbox 门面服务
    */
-  public ContextGrpcService(MailboxFacade mailboxFacade) {
+  public ContextGrpcService(
+      MailboxFacade mailboxFacade, com.cimi.teams.task.api.HandoffReader handoffs) {
+    this.handoffs = handoffs;
     this.mailboxFacade = mailboxFacade;
   }
 
@@ -86,7 +89,7 @@ public class ContextGrpcService extends ContextServiceGrpc.ContextServiceImplBas
           }
 
           if (ctx.task() != null) {
-            builder.setTask(
+            var snapshot =
                 TaskContextSnapshot.newBuilder()
                     .setTaskId(GrpcSupport.safe(ctx.task().id()))
                     .setRootTaskId(GrpcSupport.safe(ctx.task().rootId()))
@@ -95,8 +98,17 @@ public class ContextGrpcService extends ContextServiceGrpc.ContextServiceImplBas
                     .setCompletionCriteria(GrpcSupport.safe(ctx.task().completionCriteria()))
                     .setStatus(GrpcSupport.safe(ctx.task().status()))
                     .setPriority(GrpcSupport.safe(ctx.task().priority()))
-                    .setAcceptanceMode(GrpcSupport.safe(ctx.task().acceptanceMode()))
-                    .build());
+                    .setAcceptanceMode(GrpcSupport.safe(ctx.task().acceptanceMode()));
+            if (ctx.member() != null)
+              handoffs
+                  .latestFor(ctx.task().id(), ctx.member().id())
+                  .ifPresent(
+                      h ->
+                          snapshot
+                              .setHandoffSummary(h.summary())
+                              .setHandoffProgress(h.progress())
+                              .addAllHandoffArtifactVersionIds(h.artifactVersions()));
+            builder.setTask(snapshot.build());
           }
 
           if (ctx.deltaMessages() != null) {

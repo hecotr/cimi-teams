@@ -1523,4 +1523,62 @@ class Phase1EndToEndSmokeIT {
         .contains("ACCEPTED", "ARTIFACT_PUBLISHED", "COMPLETED", "REJECTED");
     assertThat(pack.events(link.id(), result.sequence(), aliceUserId)).isEmpty();
   }
+
+  @Autowired com.cimi.teams.task.application.Handoffs handoffs;
+
+  @Test
+  @Order(14)
+  void takeoverStopsAgentAndReturnPreservesNotes() {
+    String root = createStagedTask("交接根任务");
+    var task =
+        taskFacade.createSubtask(
+            root,
+            new CreateSubtaskCommand(
+                "开发",
+                "开发说明",
+                "测试通过",
+                devAgentMemberId,
+                aliceMemberId,
+                "MANUAL",
+                "HIGH",
+                null,
+                List.of(),
+                aliceUserId));
+    var take =
+        handoffs.transfer(
+            task.id(), task.version(), aliceMemberId, "处理接口", "已完成建模", List.of(), aliceUserId);
+    assertThat(taskFacade.findTaskById(task.id()).orElseThrow().assigneeMemberId())
+        .isEqualTo(aliceMemberId);
+    assertThat(
+            database.queryForObject(
+                "select count(*) from mb_mailbox_item where task_id=? and status='READY'",
+                Integer.class,
+                task.id()))
+        .isZero();
+    assertThatThrownBy(
+            () ->
+                handoffs.transfer(
+                    task.id(),
+                    task.version(),
+                    devAgentMemberId,
+                    "回交",
+                    "说明",
+                    List.of(),
+                    aliceUserId))
+        .isInstanceOf(BizException.class);
+    var current = taskFacade.findTaskById(task.id()).orElseThrow();
+    var returned =
+        handoffs.transfer(
+            task.id(), current.version(), devAgentMemberId, "回交", "接口已修复", List.of(), aliceUserId);
+    assertThat(returned.fromMember()).isEqualTo(take.toMember());
+    assertThat(handoffs.history(task.id(), aliceUserId))
+        .extracting(h -> h.progress())
+        .containsExactly("已完成建模", "接口已修复");
+    assertThat(
+            database.queryForObject(
+                "select count(*) from mb_mailbox_item where task_id=? and status='READY'",
+                Integer.class,
+                task.id()))
+        .isEqualTo(1);
+  }
 }

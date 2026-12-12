@@ -187,6 +187,9 @@ message TaskContextSnapshot {
   string acceptance_mode = 8;
   repeated string upstream_task_summaries = 9;
   repeated string open_todo_summaries = 10;
+  string handoff_summary = 11;
+  string handoff_progress = 12;
+  repeated string handoff_artifact_version_ids = 13;
 }
 
 message DecisionEntry {

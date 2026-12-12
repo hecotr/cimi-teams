@@ -1507,4 +1507,12 @@ public class WorkspaceApplicationService implements WorkspaceFacade {
       throw new BizException(CommonErrorCode.COMMON_4000, message);
     }
   }
+
+  @Override
+  public boolean belongsToRoot(String versionId, String rootId) {
+    var version = artifactVersionMapper.selectById(versionId);
+    if (version == null) return false;
+    var artifact = artifactMapper.selectById(version.getArtifactId());
+    return artifact != null && rootId.equals(artifact.getRootTaskId());
+  }
 }

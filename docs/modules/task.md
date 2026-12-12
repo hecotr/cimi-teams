@@ -244,3 +244,9 @@ Content-Type: application/json
 - 团队 Owner 调用 `POST /api/v1/tasks/{taskId}/stage/{action}?revision=0`，使用读取到的 revision。APPROVE 批准当前阶段，ADVANCE 前进一阶段，ROLLBACK 回退一阶段。每次成功返回更新后的进度，跨阶段清除批准。
 - allChildrenCompleted 要求所有未删除的直接子任务已完成。没有子任务时满足此条件。任务只能在末阶段且满足门禁时完成。未启用阶段的任务沿用一期行为。
 - 并发修改、门禁不通过、越界、暂停或终态任务上的修改均返回业务冲突。重新读取进度后再决定操作。
+
+## V24 交接、人工接管与回交
+
+团队所有者或当前人类执行者 POST `/api/v1/tasks/{taskId}/handoffs`。请求字段为 version、targetMemberId、summary、progress、artifactVersions。接管时指定人类接收人，回交时指定 Agent。仅接受同一根任务下的产物版本。GET 同路径按任务版本返回交接记录。
+
+改派后取消原成员在本任务上未领取的消息，对仍在执行的 Activation 发出取消控制。重新分配给 Agent 时沿用 TASK_ASSIGNED 唤醒。ContextService 的 TaskContextSnapshot 增加字段 11 至 13，分别传递 handoff_summary、handoff_progress、handoff_artifact_version_ids。只有当前接收者可获得最近一次交接摘要。外部 Worker 需更新契约并消费新字段。

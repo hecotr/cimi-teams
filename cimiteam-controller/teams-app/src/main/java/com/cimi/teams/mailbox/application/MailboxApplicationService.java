@@ -331,6 +331,16 @@ public class MailboxApplicationService implements MailboxFacade {
   @EventListener
   @Transactional(rollbackFor = Exception.class)
   public void onTaskAssigned(TaskAssignedEvent event) {
+    if (event != null
+        && event.previousAssigneeMemberId() != null
+        && !event.previousAssigneeMemberId().equals(event.assigneeMemberId())) {
+      String previous = event.previousAssigneeMemberId();
+      mailboxItemMapper.cancelReassigned(event.taskId(), previous, now());
+      for (var active : activationMapper.selectInFlightByTeamMemberId(previous)) {
+        if (event.taskId().equals(active.getTaskId()))
+          cancelSingle(active, "TASK_REASSIGNED", now());
+      }
+    }
     if (event == null
         || !"AGENT".equalsIgnoreCase(event.assigneeType())
         || event.assigneeMemberId() == null
@@ -1068,6 +1078,11 @@ public class MailboxApplicationService implements MailboxFacade {
     mailboxItemMapper.cancelChainReadyByTeamSession(
         activation.getTeamSessionId(), effectiveReason, currentTime);
 
+    return cancelSingle(activation, effectiveReason, currentTime);
+  }
+
+  private ActivationDto cancelSingle(
+      ActivationEntity activation, String effectiveReason, LocalDateTime currentTime) {
     if (!MailboxDomainRules.isTerminalActivation(activation.getStatus())) {
       int updated =
           activationMapper.completeTurnCas(

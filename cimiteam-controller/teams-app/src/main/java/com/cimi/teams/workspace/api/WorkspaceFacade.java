@@ -103,4 +103,6 @@ public interface WorkspaceFacade {
    * @return 文件元数据列表
    */
   List<WorkspaceFileDto> listWorkspaceFiles(String workspaceId, String pathPrefix);
+
+  boolean belongsToRoot(String versionId, String rootId);
 }

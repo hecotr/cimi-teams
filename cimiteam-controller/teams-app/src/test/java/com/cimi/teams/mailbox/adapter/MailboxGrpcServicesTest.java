@@ -136,7 +136,19 @@ class MailboxGrpcServicesTest {
   @Test
   void contextAndExecutionContextGrpcServicesShouldMapResponses() {
     MailboxFacade facade = mock(MailboxFacade.class);
-    ContextGrpcService ctxGrpc = new ContextGrpcService(facade);
+    var recipient = mock(com.cimi.teams.org.api.TeamMemberDto.class);
+    when(recipient.id()).thenReturn("agent-1");
+    var assigned = mock(com.cimi.teams.task.api.TaskDto.class);
+    when(assigned.id()).thenReturn("task-1");
+    ContextGrpcService ctxGrpc =
+        new ContextGrpcService(
+            facade,
+            (task, member) ->
+                "task-1".equals(task) && "agent-1".equals(member)
+                    ? java.util.Optional.of(
+                        new com.cimi.teams.task.api.Handoff(
+                            "h", "person", member, "交接说明", "已核对", List.of("v1")))
+                    : java.util.Optional.empty());
     ExecutionContextGrpcService execGrpc = new ExecutionContextGrpcService(facade);
 
     when(facade.getActivationContext("act-1", 2L, true))
@@ -149,9 +161,9 @@ class MailboxGrpcServicesTest {
                 "LEADER_MANAGED",
                 "rules",
                 List.of("read_messages", "post_message"),
-                null,
+                recipient,
                 List.of(),
-                null,
+                assigned,
                 List.of(),
                 List.of(),
                 null,
@@ -166,6 +178,10 @@ class MailboxGrpcServicesTest {
             .build(),
         ctxObs);
     assertThat(ctxObs.values.get(0).getBootstrap()).isTrue();
+    assertThat(ctxObs.values.get(0).getTask().getHandoffSummary()).isEqualTo("交接说明");
+    assertThat(ctxObs.values.get(0).getTask().getHandoffProgress()).isEqualTo("已核对");
+    assertThat(ctxObs.values.get(0).getTask().getHandoffArtifactVersionIdsList())
+        .containsExactly("v1");
     assertThat(ctxObs.values.get(0).getConsumedSeqAfter()).isEqualTo(20L);
 
     when(facade.issueMcpCredential("ms-1", "act-1", 2L))
