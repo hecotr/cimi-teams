@@ -18,6 +18,9 @@ import com.cimi.teams.budget.api.BudgetFacade;
 import com.cimi.teams.budget.api.UsageSummaryDto;
 import com.cimi.teams.definition.api.CollabDefinitionDto;
 import com.cimi.teams.definition.api.DefinitionFacade;
+import com.cimi.teams.definition.api.Stage;
+import com.cimi.teams.definition.application.WorkflowPublisher;
+import com.cimi.teams.definition.application.WorkflowPublisher.Publish;
 import com.cimi.teams.guard.api.GuardCheckCommand;
 import com.cimi.teams.guard.api.GuardCheckResultDto;
 import com.cimi.teams.guard.api.GuardEventDto;
@@ -78,6 +81,8 @@ import com.cimi.teams.task.api.CreateTaskFromMessageCommand;
 import com.cimi.teams.task.api.TaskDependencyDto;
 import com.cimi.teams.task.api.TaskDto;
 import com.cimi.teams.task.api.TaskFacade;
+import com.cimi.teams.task.application.TaskStages;
+import com.cimi.teams.task.application.TaskStages.Action;
 import com.cimi.teams.workspace.api.ArtifactVersionDto;
 import com.cimi.teams.workspace.api.PublishArtifactCommand;
 import com.cimi.teams.workspace.api.PublishArtifactResultDto;
@@ -1048,5 +1053,203 @@ class Phase1EndToEndSmokeIT {
     OpsHealthSummaryDto health = opsFacade.getHealthSummary();
     assertThat(health).isNotNull();
     assertThat(health.status()).isNotBlank();
+  }
+
+  @Autowired WorkflowPublisher publisher;
+  @Autowired TaskStages stages;
+
+  @Test
+  @Order(6)
+  void phase2VersionIsolationAndGate() {
+    var plan =
+        List.of(
+            new Stage("设计", true, false),
+            new Stage("开发", false, true),
+            new Stage("测试", true, false));
+    var first = new Publish("测试流程" + teamId, 0, "设计后开发", plan);
+    assertThatThrownBy(() -> publisher.publish(teamId, first, bobUserId))
+        .isInstanceOf(BizException.class);
+    var v1 = publisher.publish(teamId, first, aliceUserId);
+    var old = createStagedTask("老任务");
+    assertThatThrownBy(() -> publisher.publish(teamId, first, aliceUserId))
+        .isInstanceOf(BizException.class);
+    var v2 =
+        publisher.publish(
+            teamId, new Publish(first.name(), 1, "新版", plan.subList(1, 3)), aliceUserId);
+    var fresh = createStagedTask("新任务");
+    var history = publisher.history(teamId, aliceUserId);
+    assertThat(history)
+        .extracting(h -> h.versionId())
+        .containsExactly(v2.versionId(), v1.versionId());
+    assertThat(history.get(1).stages()).isEqualTo(plan);
+    assertThat(
+            database.queryForObject(
+                "select count(*) from aud_audit_log where action='definition.publish' and team_id=?",
+                Integer.class,
+                teamId))
+        .isEqualTo(2);
+    assertThat(stages.read(old, aliceUserId).versionId()).isEqualTo(v1.versionId());
+    assertThat(stages.read(fresh, aliceUserId).versionId()).isEqualTo(v2.versionId());
+    assertThat(stages.read(fresh, aliceUserId).stage().name()).isEqualTo("开发");
+    assertThatThrownBy(() -> stages.move(old, Action.ADVANCE, 0, aliceUserId))
+        .isInstanceOf(BizException.class);
+    stages.move(old, Action.APPROVE, 0, aliceUserId);
+    assertThatThrownBy(() -> stages.move(old, Action.ADVANCE, 0, aliceUserId))
+        .isInstanceOf(BizException.class);
+    assertThat(stages.move(old, Action.ADVANCE, 1, aliceUserId).stage().name()).isEqualTo("开发");
+    assertThat(stages.move(old, Action.ROLLBACK, 2, aliceUserId).stage().name()).isEqualTo("设计");
+    assertThatThrownBy(() -> stages.move(old, Action.ADVANCE, 3, aliceUserId))
+        .isInstanceOf(BizException.class);
+    assertThat(
+            database.queryForObject(
+                "select count(*) from aud_audit_log where resource_id=? and action like 'stage.%'",
+                Integer.class, old))
+        .isEqualTo(3);
+  }
+
+  private String createStagedTask(String title) {
+    return taskFacade
+        .createTask(
+            new CreateTaskCommand(
+                teamId,
+                null,
+                title,
+                null,
+                "完成",
+                null,
+                null,
+                aliceMemberId,
+                "MANUAL",
+                "HIGH",
+                null,
+                false,
+                aliceUserId))
+        .id();
+  }
+
+  @Autowired com.cimi.teams.task.application.TaskApplicationService taskApplication;
+
+  @Test
+  @Order(7)
+  void completionRequiresFinalApproval() {
+    var task =
+        taskFacade.createTask(
+            new CreateTaskCommand(
+                teamId,
+                null,
+                "自验收",
+                null,
+                "完成",
+                aliceMemberId,
+                aliceMemberId,
+                null,
+                "SELF",
+                "HIGH",
+                null,
+                true,
+                aliceUserId));
+    var submit = new com.cimi.teams.task.api.SubmitTaskCommand(List.of(), "提交", null, aliceUserId);
+    assertThat(task.status()).isEqualTo("IN_PROGRESS");
+    assertThatThrownBy(() -> taskApplication.submitTask(task.id(), submit))
+        .isInstanceOf(BizException.class);
+    stages.move(task.id(), Action.ADVANCE, 0, aliceUserId);
+    assertThatThrownBy(() -> taskApplication.submitTask(task.id(), submit))
+        .isInstanceOf(BizException.class);
+    stages.move(task.id(), Action.APPROVE, 1, aliceUserId);
+    taskApplication.submitTask(task.id(), submit);
+  }
+
+  @Autowired com.cimi.teams.mailbox.application.ReviewSubscriptions reviews;
+  @Autowired org.springframework.jdbc.core.JdbcTemplate database;
+
+  @Test
+  @Order(8)
+  void reviewSubscriptionWakesOnceAndExpires() {
+    var task =
+        taskFacade.createTask(
+            new CreateTaskCommand(
+                teamId,
+                null,
+                "订阅验收",
+                null,
+                "验收",
+                aliceMemberId,
+                aliceMemberId,
+                bobMemberId,
+                "MANUAL",
+                "HIGH",
+                null,
+                true,
+                aliceUserId));
+    var until = java.time.Instant.now().plusSeconds(600);
+    assertThatThrownBy(() -> reviews.subscribe(task.id(), devAgentMemberId, until, bobUserId))
+        .isInstanceOf(BizException.class);
+    reviews.subscribe(task.id(), devAgentMemberId, until, aliceUserId);
+    reviews.subscribe(task.id(), devAgentMemberId, until, aliceUserId);
+    taskApplication.submitTask(
+        task.id(),
+        new com.cimi.teams.task.api.SubmitTaskCommand(
+            List.of("artifact-v1"), "提交", null, aliceUserId));
+    var event =
+        com.cimi.teams.task.api.TaskStatusChangedEvent.of(
+            task.id(),
+            task.id(),
+            teamId,
+            task.conversationId(),
+            "IN_PROGRESS",
+            "IN_REVIEW",
+            "重放",
+            aliceUserId);
+    reviews.onReview(event);
+    assertThat(reviewCount(task.id())).isEqualTo(1);
+    reviews.subscribe(task.id(), leaderAgentMemberId, until, aliceUserId);
+    database.update(
+        "update mb_review_subscription set expires_at=now()-interval '1 second' where task_id=?",
+        task.id());
+    reviews.onReview(event);
+    assertThat(reviewCount(task.id())).isEqualTo(1);
+    reviews.subscribe(task.id(), leaderAgentMemberId, until, aliceUserId);
+    reviews.cancel(task.id(), leaderAgentMemberId, aliceUserId);
+    reviews.onReview(event);
+    assertThat(reviewCount(task.id())).isEqualTo(1);
+  }
+
+  private int reviewCount(String id) {
+    return database.queryForObject(
+        "select count(*) from mb_mailbox_item where task_id=? and trigger_type='REVIEW_REQUESTED'",
+        Integer.class,
+        id);
+  }
+
+  @Test
+  @Order(9)
+  void exitHookUsesPersistedFactsAndRecordsRejectedAttempt() {
+    var invalid = new Stage("设计", false, false, "unknownVariable");
+    assertThatThrownBy(
+            () ->
+                publisher.publish(
+                    teamId, new Publish("测试流程" + teamId, 2, null, List.of(invalid)), aliceUserId))
+        .isInstanceOf(BizException.class);
+    var plan =
+        List.of(
+            new Stage("设计", false, false, "approved && openChildren == 0"),
+            new Stage("开发", false, false));
+    publisher.publish(teamId, new Publish("测试流程" + teamId, 2, null, plan), aliceUserId);
+    String id = createStagedTask("门禁验证");
+    assertThatThrownBy(() -> stages.move(id, Action.ADVANCE, 0, aliceUserId))
+        .isInstanceOf(BizException.class);
+    assertThat(stages.read(id, aliceUserId).progress().revision()).isZero();
+    assertThat(
+            database.queryForObject(
+                "select result from tk_stage_hook_log where task_id=?", String.class, id))
+        .isEqualTo("BLOCKED");
+    stages.move(id, Action.APPROVE, 0, aliceUserId);
+    stages.move(id, Action.ADVANCE, 1, aliceUserId);
+    assertThat(
+            database.queryForObject(
+                "select count(*) from tk_stage_hook_log where task_id=? and result='PASSED'",
+                Integer.class,
+                id))
+        .isEqualTo(1);
   }
 }

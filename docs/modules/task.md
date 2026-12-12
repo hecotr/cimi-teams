@@ -237,3 +237,10 @@ Content-Type: application/json
 | `TaskApplicationServiceTest` | 根任务创建联动 IM/Workspace、子任务依赖阻塞、原子 CAS 认领成功与 409 `TASK_4091` 冲突、成环拦截 `TASK_4221`、上游完成自动解锁下游、暂停/恢复/取消级联与 R27 围栏检查、归档系统消息与事件、消息转任务 R12 幂等与 `SOURCE`/`CARD` 关联、来源消息撤回降级 `RECALLED` |
 | `TaskControllerTest` | MockMvc 覆盖全部 27 个 REST 端点、参数校验（400）、`Idempotency-Key` 缺失/超长拦截（R12）、404/409 `TASK_4091`/422 `TASK_4221` & `TASK_4222` 错误映射 |
 | `ArchitectureTest` / `ModularityTest` | 验证 `com.cimi.teams.task.domain` 零 Spring/MyBatis/Kafka 依赖及 Spring Modulith 模块边界合规 |
+
+## 二期阶段门禁（V18）
+
+- 团队成员调用 `GET /api/v1/tasks/{taskId}/stage` 获取 versionId、stage 与 progress（position、revision、approved，位置从 0 开始）。
+- 团队 Owner 调用 `POST /api/v1/tasks/{taskId}/stage/{action}?revision=0`，使用读取到的 revision。APPROVE 批准当前阶段，ADVANCE 前进一阶段，ROLLBACK 回退一阶段。每次成功返回更新后的进度，跨阶段清除批准。
+- allChildrenCompleted 要求所有未删除的直接子任务已完成。没有子任务时满足此条件。任务只能在末阶段且满足门禁时完成。未启用阶段的任务沿用一期行为。
+- 并发修改、门禁不通过、越界、暂停或终态任务上的修改均返回业务冲突。重新读取进度后再决定操作。

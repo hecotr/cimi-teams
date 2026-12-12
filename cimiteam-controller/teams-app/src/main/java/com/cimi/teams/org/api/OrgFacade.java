@@ -71,4 +71,6 @@ public interface OrgFacade {
    * @return 真人成员详情，不存在时返回 {@link Optional#empty()}
    */
   Optional<TeamMemberDto> findHumanMember(String teamId, String userId);
+
+  void bindWorkflow(String teamId, String definitionId, String actor, int expectedVersion);
 }

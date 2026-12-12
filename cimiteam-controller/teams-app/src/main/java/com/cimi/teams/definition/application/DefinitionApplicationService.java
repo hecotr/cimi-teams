@@ -14,22 +14,16 @@ import com.cimi.teams.definition.infrastructure.CollabDefinitionEntity;
 import com.cimi.teams.definition.infrastructure.CollabDefinitionMapper;
 import com.cimi.teams.definition.infrastructure.CollabDefinitionVersionEntity;
 import com.cimi.teams.definition.infrastructure.CollabDefinitionVersionMapper;
+import com.cimi.teams.org.api.OrgFacade;
 import com.cimi.teams.platform.core.error.BizException;
 import com.cimi.teams.platform.core.error.CommonErrorCode;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-/**
- * 协作定义应用服务，实现 {@link DefinitionFacade}（CD-005、CD-008）。
- *
- * <p>一期仅提供内置默认协作定义（Leader 中心化 + 显式 {@code @} + 默认 Guard 参数）的只读查询与新团队默认版本快照绑定；
- * 当团队未自定义或数据库中尚未写入种子数据时，自动安全回退至 {@link BuiltinDefaultDefinition} 领域默认策略。
- */
+/** 团队发布版本优先，未发布时使用内置定义。 */
 @Service
 public class DefinitionApplicationService implements DefinitionFacade {
 
@@ -49,9 +43,7 @@ public class DefinitionApplicationService implements DefinitionFacade {
   private final CollabDefinitionVersionMapper versionMapper;
   private final ObjectMapper objectMapper;
 
-  /** 团队到已绑定协作定义版本快照的映射（进程内缓存，一期无自定义编辑时用于固定团队绑定的默认版本快照）。 */
-  private final ConcurrentMap<String, TeamDefinitionBinding> teamBindings =
-      new ConcurrentHashMap<>();
+  private final OrgFacade org;
 
   /**
    * 构造协作定义应用服务。
@@ -63,7 +55,9 @@ public class DefinitionApplicationService implements DefinitionFacade {
   public DefinitionApplicationService(
       CollabDefinitionMapper definitionMapper,
       CollabDefinitionVersionMapper versionMapper,
-      ObjectMapper objectMapper) {
+      ObjectMapper objectMapper,
+      OrgFacade org) {
+    this.org = org;
     this.definitionMapper = definitionMapper;
     this.versionMapper = versionMapper;
     this.objectMapper = objectMapper;
@@ -73,16 +67,20 @@ public class DefinitionApplicationService implements DefinitionFacade {
   @Override
   public CollabDefinitionDto getEffectiveDefinitionForTeam(String teamId) {
     String normalizedTeamId = requireNonBlankTeamId(teamId);
-    TeamDefinitionBinding binding = teamBindings.get(normalizedTeamId);
-    if (binding != null) {
-      CollabDefinitionDto resolved =
-          loadByDefinitionAndVersionId(binding.definitionId(), binding.versionId());
-      if (resolved != null) {
-        return resolved;
-      }
-      return binding.snapshot();
-    }
-    return getBuiltinDefaultDefinition();
+    String id = org.findTeamById(normalizedTeamId).map(t -> t.collabDefinitionId()).orElse(null);
+    if (id == null
+        || id.equals("builtin-default-collab-v1")
+        || id.equals(BuiltinDefaultDefinition.DEFAULT_DEFINITION_ID))
+      return getBuiltinDefaultDefinition();
+    var definition = definitionMapper.activeForTeam(id, normalizedTeamId);
+    if (definition == null) return getBuiltinDefaultDefinition();
+    var version =
+        versionMapper.selectOne(
+            new LambdaQueryWrapper<CollabDefinitionVersionEntity>()
+                .eq(CollabDefinitionVersionEntity::getDefinitionId, id)
+                .eq(CollabDefinitionVersionEntity::getVersionNo, definition.getCurrentVersionNo()));
+    if (version == null) throw new BizException(CommonErrorCode.COMMON_4090, "协作版本不存在");
+    return toDto(definition, version);
   }
 
   /** {@inheritDoc} */
@@ -123,28 +121,7 @@ public class DefinitionApplicationService implements DefinitionFacade {
   @Override
   public CollabDefinitionDto bindDefaultDefinitionToTeam(String teamId) {
     String normalizedTeamId = requireNonBlankTeamId(teamId);
-    TeamDefinitionBinding existing = teamBindings.get(normalizedTeamId);
-    if (existing != null) {
-      return existing.snapshot();
-    }
-    CollabDefinitionDto defaultDefinition = getBuiltinDefaultDefinition();
-    TeamDefinitionBinding created =
-        new TeamDefinitionBinding(
-            defaultDefinition.definitionId(), defaultDefinition.versionId(), defaultDefinition);
-    TeamDefinitionBinding previous = teamBindings.putIfAbsent(normalizedTeamId, created);
-    return previous != null ? previous.snapshot() : created.snapshot();
-  }
-
-  private CollabDefinitionDto loadByDefinitionAndVersionId(String definitionId, String versionId) {
-    CollabDefinitionVersionEntity version = versionMapper.selectById(versionId);
-    if (version == null) {
-      return null;
-    }
-    CollabDefinitionEntity definition = definitionMapper.selectById(definitionId);
-    if (definition == null) {
-      return null;
-    }
-    return toDto(definition, version);
+    return getEffectiveDefinitionForTeam(normalizedTeamId);
   }
 
   private CollabDefinitionDto toDto(
@@ -294,7 +271,4 @@ public class DefinitionApplicationService implements DefinitionFacade {
         config.leaderDefaultForHumanEnabled(),
         config.fastAskDegradedToNormal());
   }
-
-  private record TeamDefinitionBinding(
-      String definitionId, String versionId, CollabDefinitionDto snapshot) {}
 }

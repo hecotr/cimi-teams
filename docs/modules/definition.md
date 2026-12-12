@@ -141,3 +141,26 @@ com.cimi.teams.definition
 | `DefinitionApplicationServiceTest` | 数据库命中加载、无种子回退工厂、损坏 JSON 安全降级、未绑定团队回退、团队快照幂等绑定、`teamId` 空白校验 |
 | `CollabDefinitionControllerTest` | MockMvc 验证 `GET /api/v1/collab-definitions/default` 与 `GET /api/v1/teams/{teamId}/collab-definition` 统一信封响应 |
 | `ArchitectureTest` & `ModularityTest` | 验证 `com.cimi.teams.definition.domain` 零框架依赖及 Spring Modulith 模块边界合规 |
+
+## 二期阶段化发布（V18）
+
+团队 Owner 调用 `POST /api/v1/teams/{teamId}/collab-definition/versions`。首次发布传 0，后续传上次响应的 versionNo。名称全局唯一，版本过期或名称冲突返回业务冲突。发布与团队绑定同事务提交。运行时通过 OrgFacade 读取数据库绑定，未发布的团队使用一期默认策略。阶段化版本继承原响应、自治和 Guard 策略。
+
+```json
+{
+  "name": "订单交付",
+  "expectedVersion": 0,
+  "instructions": "设计确认后开发",
+  "stages": [
+    {"name":"设计","approvalRequired":true,"allChildrenCompleted":false},
+    {"name":"开发","approvalRequired":false,"allChildrenCompleted":true},
+    {"name":"测试","approvalRequired":true,"allChildrenCompleted":false}
+  ]
+}
+```
+
+返回 CollabDefinitionDto。任务快照使用 versionId，后续发布只影响新根任务。子任务继承根任务版本并独立记录进度。
+
+团队活跃人类成员可 GET 同一路径，按版本号倒序取得 versionId、versionNo、instructions、stages。发布操作写入 definition.publish 审计，任务阶段操作写入 stage.approve、stage.advance、stage.rollback 审计。
+
+阶段可选填 exitHook，例如 `approved && openChildren == 0`。CEL 变量仅包括本阶段的批准状态 approved 和未完成直接子任务数 openChildren。发布时以 false、0 试算，表达式必须能返回布尔值。阶段推进和末阶段完成时使用数据库事实重新计算。返回 false 或求值出错时阻止操作，纠正后可用原 revision 重试。V20 的 tk_stage_hook_log 单独记录求值结果、原因和耗时，包含被拒绝的尝试。PASSED 仅说明表达式通过。

@@ -34,7 +34,12 @@ class DefinitionApplicationServiceTest {
     definitionMapper = mock(CollabDefinitionMapper.class);
     versionMapper = mock(CollabDefinitionVersionMapper.class);
     objectMapper = JsonMapper.builder().build();
-    service = new DefinitionApplicationService(definitionMapper, versionMapper, objectMapper);
+    service =
+        new DefinitionApplicationService(
+            definitionMapper,
+            versionMapper,
+            objectMapper,
+            mock(com.cimi.teams.org.api.OrgFacade.class));
   }
 
   @Test

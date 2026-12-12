@@ -142,3 +142,9 @@ com.cimi.teams.mailbox
 | `MailboxGrpcServicesTest` | 全量 7 个 gRPC 服务映射、`BizException` 到 gRPC Status/Trailer 映射、`StreamProgress` 客户端流、`WatchControls` 与 `RedisWorkerControlBus` 实时路由 |
 | `ActivationControllerTest` | MockMvc 验证 `GET /api/v1/activations/{id}`（R23）、`POST /api/v1/activations/{id}:cancel`（R27）、`GET /api/v1/teams/{teamId}/activations` |
 | `ArchitectureTest` & `ModularityTest` | 验证 `mailbox.domain` 零框架依赖及 Spring Modulith 跨模块边界合规 |
+
+## 二期任务验收订阅（V19）
+
+团队 Owner 使用 `PUT /api/v1/tasks/{taskId}/review-subscriptions/{memberId}`，请求体示例 `{"expiresAt":"2027-05-01T00:00:00Z"}`。成员必须是本团队 ACTIVE Agent。重复 PUT 更新到期时间，DELETE 同一路径取消。两个接口成功时 data 为 true。
+
+任务进入 IN_REVIEW 后，系统重新检查成员状态，按任务、返工轮次和目标成员去重，向任务会话写入 REVIEW_REQUESTED 待办。到期和已取消的订阅不会触发。已入队的待办不因取消订阅被撤回。尚不合并人工 @，也不按产物版本区分验证请求。

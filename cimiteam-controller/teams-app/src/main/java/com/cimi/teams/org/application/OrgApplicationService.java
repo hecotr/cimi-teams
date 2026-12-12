@@ -1591,4 +1591,22 @@ public class OrgApplicationService implements OrgFacade {
         entity.getConfirmedAt(),
         entity.getConfirmedAt() != null);
   }
+
+  @Override
+  @Transactional(rollbackFor = Exception.class)
+  public void bindWorkflow(String teamId, String definitionId, String actor, int expectedVersion) {
+    int changed =
+        teamMapper.update(
+            null,
+            new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<TeamEntity>()
+                .eq(TeamEntity::getId, teamId)
+                .eq(TeamEntity::getVersion, expectedVersion)
+                .eq(TeamEntity::getOwnerUserId, actor)
+                .eq(TeamEntity::getStatus, "ACTIVE")
+                .set(TeamEntity::getCollabDefinitionId, definitionId)
+                .set(TeamEntity::getVersion, expectedVersion + 1)
+                .set(TeamEntity::getUpdateBy, actor)
+                .set(TeamEntity::getUpdateTime, java.time.LocalDateTime.now()));
+    if (changed != 1) throw new BizException(CommonErrorCode.COMMON_4090, "团队已变更，请刷新后重试");
+  }
 }
