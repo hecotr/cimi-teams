@@ -246,8 +246,10 @@ public class ImConversationService {
 
     String targetStatus =
         (status == null || status.isBlank()) ? ConversationStatus.ACTIVE.name() : status.trim();
+    var pinned = new java.util.HashSet<String>();
     List<ConversationDto> results = new ArrayList<>();
     for (ConversationMemberEntity member : memberships) {
+      if (Boolean.TRUE.equals(member.getPinned())) pinned.add(member.getConversationId());
       ConversationEntity conv = conversationMapper.selectById(member.getConversationId());
       if (conv == null) {
         continue;
@@ -271,7 +273,8 @@ public class ImConversationService {
     }
 
     results.sort(
-        Comparator.comparing(
+        Comparator.comparing((ConversationDto c) -> !pinned.contains(c.id()))
+            .thenComparing(
                 ConversationDto::lastMessageAt, Comparator.nullsLast(Comparator.reverseOrder()))
             .thenComparing(ConversationDto::id));
     return results;

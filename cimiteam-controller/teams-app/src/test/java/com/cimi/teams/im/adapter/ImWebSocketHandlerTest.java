@@ -238,4 +238,33 @@ class ImWebSocketHandlerTest {
         .sendMessage(any(TextMessage.class));
     return session;
   }
+
+  @Test
+  void sendUsesTicketIdentityAndReturnsSequence() throws Exception {
+    when(iamFacade.verifyAndConsumeWsTicket("ticket")).thenReturn("alice");
+    List<String> sent = new ArrayList<>();
+    var session = mockSession("s", "ws://localhost/ws?ticket=ticket", sent);
+    handler.afterConnectionEstablished(session);
+    var message = mock(MessageDto.class);
+    when(message.id()).thenReturn("m1");
+    when(message.seq()).thenReturn(12L);
+    when(messageService.sendHumanMessage(
+            "c",
+            "alice",
+            "client",
+            "TEXT",
+            null,
+            java.util.Map.of("text", "hi"),
+            List.of(),
+            null,
+            null))
+        .thenReturn(message);
+    handler.handleTextMessage(
+        session,
+        new TextMessage(
+"""
+{"t":"SEND","id":"req","data":{"conversationId":"c","senderMemberId":"spoof","clientMsgId":"client","type":"TEXT","content":{"text":"hi"}}}
+"""));
+    assertThat(sent.get(1)).contains("SEND_ACK", "m1", "client", "12", "req");
+  }
 }

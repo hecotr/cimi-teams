@@ -1705,4 +1705,87 @@ class Phase1EndToEndSmokeIT {
                 id))
         .isEqualTo(1);
   }
+
+  @Autowired com.cimi.teams.im.application.MessageActions actions;
+
+  @Test
+  @Order(18)
+  void editsPreserveSequenceAndPersonalMarksStayPrivate() {
+    var msg =
+        imFacade.sendMessage(
+            new SendMessageCommand(
+                teamChannelId,
+                "edit-test",
+                aliceMemberId,
+                "HUMAN",
+                "TEXT",
+                "ASIDE",
+                Map.of("text", "初稿"),
+                "初稿",
+                List.of(),
+                null,
+                null,
+                "USER",
+                null,
+                0,
+                null,
+                null,
+                null,
+                false));
+    assertThatThrownBy(() -> actions.edit(teamChannelId, msg.id(), 0, "越权", bobUserId))
+        .isInstanceOf(BizException.class);
+    actions.edit(teamChannelId, msg.id(), 0, "修订", aliceUserId);
+    assertThatThrownBy(() -> actions.edit(teamChannelId, msg.id(), 0, "冲突", aliceUserId))
+        .isInstanceOf(BizException.class);
+    assertThat(actions.history(teamChannelId, msg.id(), aliceUserId).get(0).text()).isEqualTo("初稿");
+    assertThat(
+            database.queryForObject(
+                "select seq from im_message where id=? and content_text='修订'",
+                Long.class,
+                msg.id()))
+        .isEqualTo(msg.seq());
+    actions.mark(teamChannelId, msg.id(), "FAVORITE", true, aliceUserId);
+    actions.mark(teamChannelId, msg.id(), "FAVORITE", true, aliceUserId);
+    assertThat(actions.marks(teamChannelId, aliceUserId)).hasSize(1);
+    assertThat(actions.marks(teamChannelId, bobUserId)).isEmpty();
+    actions.preferences(teamChannelId, true, true, aliceUserId);
+    assertThat(
+            database.queryForObject(
+                "select pinned and muted from im_conversation_member where conversation_id=? and user_id=?",
+                Boolean.class,
+                teamChannelId,
+                aliceUserId))
+        .isTrue();
+  }
+
+  @Test
+  @Order(19)
+  void conversationPolicyGuardsSends() {
+    assertThatThrownBy(() -> actions.policy(teamChannelId, "SINCE_JOIN", true, false, bobUserId))
+        .isInstanceOf(BizException.class);
+    actions.policy(teamChannelId, "SINCE_JOIN", true, false, aliceUserId);
+    var send =
+        new SendMessageCommand(
+            teamChannelId,
+            "restricted",
+            bobMemberId,
+            "HUMAN",
+            "TEXT",
+            "ASIDE",
+            Map.of("text", "消息"),
+            "消息",
+            List.of(),
+            null,
+            null,
+            "USER",
+            null,
+            0,
+            null,
+            null,
+            null,
+            false);
+    assertThatThrownBy(() -> imFacade.sendMessage(send)).isInstanceOf(BizException.class);
+    actions.policy(teamChannelId, "ALL", false, true, aliceUserId);
+    assertThat(imFacade.sendMessage(send).id()).isNotBlank();
+  }
 }

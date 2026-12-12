@@ -188,6 +188,18 @@ public class ImWebSocketHandler extends TextWebSocketHandler implements WsSessio
           sendFrame(session, "PONG", frameId, null, Map.of("serverTime", Instant.now().toString()));
       case "SUB" -> handleSubscribe(session, userId, frameId, data);
       case "UNSUB" -> handleUnsubscribe(session, asString(data.get("conversationId")));
+      case "SEND" -> handleSend(session, userId, frameId, data);
+      case "TYPING" -> {
+        String c = asString(data.get("conversationId"));
+        if (c != null && sessionSubscriptions.getOrDefault(session.getId(), Set.of()).contains(c)) {
+          try {
+            var member = conversationService.requireActiveMemberByUser(c, userId);
+            broadcastToConversation(c, "TYPING", Map.of("memberId", member.getTeamMemberId()));
+          } catch (BizException denied) {
+            handleUnsubscribe(session, c);
+          }
+        }
+      }
       case "READ" -> handleRead(session, userId, data);
       default -> log.debug("Ignored unsupported WebSocket frame type '{}' from {}", type, userId);
     }
@@ -476,6 +488,58 @@ public class ImWebSocketHandler extends TextWebSocketHandler implements WsSessio
       return Long.parseLong(String.valueOf(value));
     } catch (NumberFormatException ex) {
       return null;
+    }
+  }
+
+  private void handleSend(
+      WebSocketSession session, String user, String frame, Map<String, Object> data) {
+    String conversation = asString(data.get("conversationId"));
+    try {
+      Map<String, Object> fields = new LinkedHashMap<>(data);
+      fields
+          .keySet()
+          .retainAll(
+              Set.of(
+                  "clientMsgId",
+                  "type",
+                  "interactionMode",
+                  "content",
+                  "mentions",
+                  "replyToMessageId",
+                  "contextRefs"));
+      var request = objectMapper.convertValue(fields, MessageController.SendMessageRequest.class);
+      if (conversation == null
+          || conversation.isBlank()
+          || request.clientMsgId() == null
+          || request.clientMsgId().isBlank()
+          || request.type() == null
+          || request.type().isBlank()
+          || request.content() == null
+          || (request.mentions() != null
+              && request.mentions().stream().anyMatch(java.util.Objects::isNull)))
+        throw new IllegalArgumentException();
+      var msg =
+          messageService.sendHumanMessage(
+              conversation,
+              user,
+              request.clientMsgId(),
+              request.type(),
+              request.interactionMode(),
+              request.content(),
+              request.mentions() == null ? List.of() : List.copyOf(request.mentions()),
+              request.replyToMessageId(),
+              request.contextRefs());
+      sendFrame(
+          session,
+          "SEND_ACK",
+          frame,
+          conversation,
+          Map.of("messageId", msg.id(), "seq", msg.seq(), "clientMsgId", request.clientMsgId()));
+    } catch (BizException ex) {
+      sendFrame(
+          session, "SEND_FAIL", frame, conversation, Map.of("code", ex.getErrorCode().code()));
+    } catch (IllegalArgumentException ex) {
+      sendFrame(session, "SEND_FAIL", frame, conversation, Map.of("code", "COMMON_4000"));
     }
   }
 }

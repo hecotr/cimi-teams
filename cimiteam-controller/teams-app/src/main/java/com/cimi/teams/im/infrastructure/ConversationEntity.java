@@ -154,4 +154,24 @@ public class ConversationEntity extends BaseEntity {
   public void setVersion(Integer version) {
     this.version = version;
   }
+
+  private Boolean adminsOnly;
+
+  private Boolean agentInitiation;
+
+  public Boolean getAdminsOnly() {
+    return adminsOnly;
+  }
+
+  public void setAdminsOnly(Boolean value) {
+    adminsOnly = value;
+  }
+
+  public Boolean getAgentInitiation() {
+    return agentInitiation;
+  }
+
+  public void setAgentInitiation(Boolean value) {
+    agentInitiation = value;
+  }
 }

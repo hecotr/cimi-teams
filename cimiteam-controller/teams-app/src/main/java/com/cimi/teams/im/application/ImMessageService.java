@@ -216,6 +216,17 @@ public class ImMessageService {
         requireActiveMemberByMemberId(command.conversationId(), command.senderMemberId());
 
     SenderType senderType = SenderType.parse(command.senderType());
+    if (Boolean.TRUE.equals(conv.getAdminsOnly())
+        && orgFacade
+            .findMemberById(conv.getTeamId(), senderMember.getTeamMemberId())
+            .filter(
+                m ->
+                    "ACTIVE".equals(m.status())
+                        && ("OWNER".equals(m.teamRole()) || "ADMIN".equals(m.teamRole())))
+            .isEmpty()) throw new BizException(TeamsErrorCode.IM_4031);
+    if (SenderType.AGENT == senderType
+        && Boolean.FALSE.equals(conv.getAgentInitiation())
+        && !validReply(command)) throw new BizException(TeamsErrorCode.IM_4031);
     MessageType messageType = MessageType.parse(command.type());
     ConversationType convType = ConversationType.parse(conv.getType());
     InteractionMode interactionMode =
@@ -1095,4 +1106,14 @@ public class ImMessageService {
 
   private record ResolvedMention(
       MentionTargetType targetType, String targetMemberId, String targetUserId) {}
+
+  private boolean validReply(SendMessageCommand command) {
+    if (command.replyToMessageId() == null || command.replyToMessageId().isBlank()) return false;
+    var original = messageMapper.selectById(command.replyToMessageId());
+    return original != null
+        && command.conversationId().equals(original.getConversationId())
+        && "NORMAL".equals(original.getStatus())
+        && Boolean.TRUE.equals(original.getAgentReadable())
+        && !command.senderMemberId().equals(original.getSenderMemberId());
+  }
 }
