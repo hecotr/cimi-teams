@@ -217,7 +217,7 @@ class Phase1EndToEndSmokeIT {
     // 2. 创建项目并添加 Bob 为项目成员
     ProjectSummaryDto project =
         projectService.createProject(
-            aliceUserId, new CreateProjectCommand("SMOKE01", "一期冒烟测试项目", "端到端集成测试项目", null));
+            aliceUserId, new CreateProjectCommand("SMOKE01", "一期冒烟测试项目", "端到端集成测试项目", "PACK01"));
     assertThat(project.id()).isNotBlank();
     this.projectId = project.id();
 
@@ -1436,5 +1436,91 @@ class Phase1EndToEndSmokeIT {
         "update gr_delegation set expires_at=now()-interval '1 second' where id=?", timed);
     assertThat(delegations.active(timed, taskId, leaderAgentMemberId, "orders", "read", bobUserId))
         .isFalse();
+  }
+
+  @Autowired com.cimi.teams.integration.application.PackService pack;
+
+  @Test
+  @Order(13)
+  void packDelegationAndRejectionReplay() {
+    var request =
+        new com.cimi.teams.integration.application.PackService.Request(
+            "PACK01", "business-1", "delegate-1", teamId, "交付订单报告");
+    var link = pack.delegate(request, aliceUserId);
+    assertThat(pack.delegate(request, aliceUserId)).isEqualTo(link);
+    assertThatThrownBy(
+            () ->
+                pack.delegate(
+                    new com.cimi.teams.integration.application.PackService.Request(
+                        "PACK01", "different", "delegate-1", teamId, "交付订单报告"),
+                    aliceUserId))
+        .isInstanceOf(BizException.class);
+    var status = pack.status(link.id(), aliceUserId);
+    assertThatThrownBy(() -> pack.status(link.id(), bobUserId)).isInstanceOf(BizException.class);
+    var paused =
+        pack.control(
+            link.id(),
+            com.cimi.teams.integration.application.PackService.Control.PAUSE,
+            "暂停验收",
+            status.taskVersion(),
+            aliceUserId);
+    assertThat(paused.taskStatus()).isEqualTo("PAUSED");
+    pack.control(
+        link.id(),
+        com.cimi.teams.integration.application.PackService.Control.RESUME,
+        null,
+        paused.taskVersion(),
+        aliceUserId);
+    var task = taskFacade.findTaskById(link.taskId()).orElseThrow();
+    assertThat(sessionFacade.findTeamSessionById(link.sessionId()).orElseThrow().rootTaskId())
+        .isEqualTo(task.id());
+    workspaceFacade.registerFile(
+        new RegisterFileCommand(
+            task.workspaceId(),
+            "report.md",
+            "pack-file",
+            "report.md",
+            42L,
+            "text/markdown",
+            "pack-hash",
+            "TASK",
+            task.id(),
+            aliceUserId));
+    var published =
+        workspaceFacade.publishArtifactVersion(
+            new PublishArtifactCommand(
+                teamId,
+                task.id(),
+                task.id(),
+                task.workspaceId(),
+                "report.md",
+                null,
+                "订单报告",
+                null,
+                null,
+                "TEAM",
+                aliceMemberId,
+                null,
+                "pack-artifact-1"));
+    String version = published.version().id();
+    var reject =
+        new com.cimi.teams.integration.application.PackService.Decision(
+            "decision-1", version, false, "请补充测试证据");
+    assertThatThrownBy(() -> pack.decide(link.id(), reject, aliceUserId))
+        .isInstanceOf(BizException.class);
+    workspaceFacade.markArtifactVersionAcceptance(version, true, aliceUserId);
+    stages.move(task.id(), Action.APPROVE, 0, aliceUserId);
+    stages.move(task.id(), Action.ADVANCE, 1, aliceUserId);
+    taskApplication.submitTask(
+        task.id(),
+        new com.cimi.teams.task.api.SubmitTaskCommand(List.of(version), "内部交付", null, aliceUserId));
+    var result = pack.decide(link.id(), reject, aliceUserId);
+    assertThat(result.reworkId()).isNotBlank();
+    assertThat(pack.decide(link.id(), reject, aliceUserId)).isEqualTo(result);
+    assertThat(taskFacade.findTaskById(task.id()).orElseThrow().status()).isEqualTo("COMPLETED");
+    assertThat(pack.events(link.id(), 0, aliceUserId))
+        .extracting(e -> e.kind())
+        .contains("ACCEPTED", "ARTIFACT_PUBLISHED", "COMPLETED", "REJECTED");
+    assertThat(pack.events(link.id(), result.sequence(), aliceUserId)).isEmpty();
   }
 }

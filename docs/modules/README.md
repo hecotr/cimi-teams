@@ -85,3 +85,13 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
 # 全量 14 模块编译、单测、ArchUnit/Modulith 边界检查 + Testcontainers 集成冒烟
 ./mvnw verify
 ```
+
+## 二期开发中的接口
+
+| 迁移 | 文档 |
+|---|---|
+| V18、V20 | [协作发布和退出条件](definition.md)、[任务阶段](task.md) |
+| V19 | [验收订阅](mailbox.md) |
+| V21、既有 ctx_item | [预算、团队记忆与资源引用](context-event-budget-audit.md) |
+| V22 | [个人连接器委托](grant.md) |
+| V23 | [Pack 本地联调](integration.md) |

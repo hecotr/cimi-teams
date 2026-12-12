@@ -1,0 +1,37 @@
+create table int_pack_delegation(
+ id varchar(64) primary key,
+ pack_project varchar(128) not null,
+ business_task varchar(128) not null,
+ delegation_id varchar(128) not null,
+ team_id varchar(64) not null,
+ title varchar(256) not null,
+ task_id varchar(64) unique,
+ session_id varchar(64) unique,
+ definition_version_id varchar(64),
+ sequence bigint not null default 0,
+ decision_id varchar(128),
+ delivered_version varchar(64),
+ accepted boolean,
+ reason text,
+ rework_id varchar(64) references int_pack_delegation(id),
+ is_delete int2 not null default 0,
+ create_by varchar(32) not null,
+ create_time timestamp not null default now(),
+ update_by varchar(32) not null,
+ update_time timestamp not null default now(),
+ unique(pack_project,delegation_id),
+ unique(pack_project,decision_id)
+);
+create table int_pack_event(
+ id varchar(64) primary key,
+ link_id varchar(64) not null references int_pack_delegation(id),
+ seq bigint not null,
+ kind varchar(64) not null,
+ ref_id varchar(128),
+ is_delete int2 not null default 0,
+ create_by varchar(32) not null,
+ create_time timestamp not null default now(),
+ update_by varchar(32) not null,
+ update_time timestamp not null default now(),
+ unique(link_id,seq)
+);
