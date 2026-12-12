@@ -20,7 +20,11 @@ import tools.jackson.databind.ObjectMapper;
  * ConditionalOnBean} 与 {@link ConditionalOnMissingBean}，确保在缺少数据库或 Kafka 依赖的最小测试上下文中不产生启动冲突。
  */
 @AutoConfiguration(
-    afterName = "com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration")
+    afterName = {
+      "com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration",
+      "org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration",
+      "org.springframework.boot.kafka.autoconfigure.KafkaAutoConfiguration"
+    })
 public class PlatformMessagingAutoConfiguration {
 
   /**

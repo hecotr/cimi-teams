@@ -1,0 +1,144 @@
+# Mailbox 与 Agent 执行模块文档（`mailbox`）
+
+> 本文档说明 `teams-app` 中 `com.cimi.teams.mailbox`（一期最核心的 Agent 协作执行调度模块）的职责边界、六边形分层架构、Flyway 表结构（`V17__mailbox_tables.sql`）、全量 `worker.proto` gRPC 服务契约、Spring AI MCP Server Tools、REST 接口、定时唤醒扫描（`mailbox-wake-scan`）、`ReportAlive` 故障对账与单元测试覆盖情况。
+> 架构与接口权威来源：
+> - [一期数据库表结构](../architecture/java/phase1-db-schema.md)（§0.2、§10，R6 / R7 / R16 / R18 / R19 / R20 / R21 / R22 / R24 / R25 / R27）
+> - [一期对外接口文档](../architecture/java/phase1-api.md)（§11、§18、§19、§20）
+> - [Worker gRPC 协议定义](../../contracts/proto/cimi/teams/worker/v1/worker.proto)
+
+---
+
+## 1. 功能总览
+
+| 能力域 | 核心规则 |
+|---|---|
+| 事件驱动入队与防抖 | 监听 `RouteDecidedEvent`、`TaskAssignedEvent` 写 `mb_mailbox_item`（普通聊天带 `debounce-ms` 防抖延迟）并同事务经 `OutboxService` 写 `teams.mailbox` / `mailbox.ready`；监听 `MessageRecalledEvent` 取消未领 `READY` 待办 |
+| 批量领取与独占租约（R16/R22/R24/R25） | `ClaimBatch` 先查 `status='READY' AND available_at <= now()` 按 `(priority, create_time)` 排序：无到期可领待办时返回空批次，**不递增 `fencing_token`、不占租约、不建 Activation**（R16）；团队并发统计排除处于审批等待中的 Activation（R22），满载返回 `MB_4291 / RESOURCE_EXHAUSTED`（R16）；换主调用 `SessionFacade.revokeCredentialIfHolderChanged` 作废旧凭证（R24）；聚合本批待办最大 `chain_depth` 落入 Activation（R25） |
+| 统一 Fencing 校验（R18） | `RenewLease`、`ReleaseLease`、`AckBatch`、`GetActivationContext`、`IssueMcpCredential`、`Report`、`StreamProgress`、`CompleteTurn`、`RequestPermission`、`GetPermissionDecision` 统一校验 `mb_lease.activation_id = req.activation_id AND fencing_token = req.fencing_token AND holder_worker_id IS NOT NULL`（`RenewLease` 额外要求 `expires_at >= now()`），不满足抛 `MB_4091 / FAILED_PRECONDITION`；释放、确认与对账接管均递增 `fencing_token` 并清空持有者 |
+| Turn 终态提交（R6/R7/R19/R21） | 先执行非终态 CAS `UPDATE mb_activation ... WHERE id=? AND status IN ('CLAIMED','SUBMITTED','RUNNING','UNKNOWN')` 保证幂等（R7）；同事务调用 `ApprovalFacade.voidOpenTodosByActivation` 与 `AgentFacade.voidOpenDecisionsByActivation` 作废未决待办与权限决策（R21）；仅 `SUCCEEDED`/`YIELDED` 推进 `consumed_seq`（R19）；调用 `BudgetFacade.recordUsage` 记账（含 `active_exec_ms`，R7）；按 R6 发 `STREAM_END` 或 `STREAM_ABORT`（`YIELDED` 无文本时发 `STREAM_ABORT(reason=YIELDED)`） |
+| 级联取消与控制路由（R17/R27） | `POST /api/v1/activations/{id}:cancel` 及 `TaskPausedEvent`/`TaskCancelledEvent`/`TeamMemberPausedEvent` 同事务取消会话内 `chain_depth > 0` 的 `READY` 待办（R27），并经 `WorkerControlBus`（Redis `ctl:worker:{workerId}`）实时向 `ControlService.WatchControls` 推送 `CANCEL_ACTIVATION`；`TodoDecidedEvent` 实时推送 `PERMISSION_DECIDED` |
+| 定时唤醒扫描（R16） | `MailboxWakeScanJob`（`@ConditionalOnTeamsRole(TeamsRole.SCHEDULER)` + `@SchedulerLock("mailbox-wake-scan")`）周期扫描存在到期 `READY` 待办且无有效租约的成员会话并补发 `mailbox.ready` Outbox |
+| 存活上报与故障对账（R20） | `ReconcileService.ReportAlive` 对账在途 Activation：租约过期/已取消但 Worker 仍在跑的返回 `activation_ids_to_abort`；失联/缺失的标 `FAILED(retryable=true)`、`fencing_token + 1`、待办退避退回 `READY`、作废未决审批，并按 R6 读草稿快照落 `interrupted=true` 消息发 `STREAM_ABORT` |
+| MCP Server Tools（R3/R24/R25） | 基于 Spring AI `@Tool` 暴露 `read_messages`（返回 `nextSeq` 与 `messageId`）、`post_message`（可选 `clientMsgId` + `turn:{activationId}:{conversationId}:{hash}` 去重，传播 `chain_depth + 1`）、`create_subtask`、`claim_task`、`publish_artifact`；统一校验 MCP 令牌与 `mb_lease.holder_worker_id` 一致（R24），不满足抛 `MCP_4031` |
+
+---
+
+## 2. 六边形包结构
+
+```text
+com.cimi.teams.mailbox
+├── package-info.java                              # @ApplicationModule(displayName = "Member Mailbox")
+├── api/                                           # @NamedInterface("api") — 唯一对外可见包
+│   ├── package-info.java
+│   ├── MailboxFacade.java                         # 跨模块同步门面契约
+│   ├── EnqueueMailboxItemCommand.java             # 待办入队命令
+│   ├── MailboxItemDto.java                        # 待办 DTO
+│   ├── ClaimBatchResultDto.java                   # 批量领取结果 DTO
+│   ├── ItemAckCommand.java / AckBatchResultDto.java
+│   ├── CompleteTurnCommand.java / CompleteTurnResultDto.java
+│   ├── ActivationDto.java / ActivationTimelineEntryDto.java / ActivationDetailDto.java
+│   ├── ActivationContextDto.java / IssuedMcpEndpointDto.java / McpActiveActivationDto.java
+│   ├── PermissionRequestCommand.java / PermissionRequestResultDto.java / PermissionDecisionQueryResultDto.java
+│   ├── ControlCommandDto.java / ReportAliveResultDto.java
+├── domain/                                        # 纯 Java 领域层（零 Spring/MyBatis/Kafka 依赖）
+│   ├── MailboxItemStatus.java                     # READY / CLAIMED / DONE / SKIPPED / CANCELLED / FAILED
+│   ├── ActivationStatus.java                      # CLAIMED / SUBMITTED / RUNNING / SUCCEEDED / FAILED / CANCELLED / YIELDED / UNKNOWN
+│   ├── YieldKind.java                             # NONE / YIELD_CHECKPOINT / YIELD_SUSPEND / YIELD_WAIT_EVENT
+│   └── MailboxDomainRules.java                    # R18 fencing、指数退避、R7 终态/序号、R19 consumed_seq、R25 chain_depth、R6 终止帧、R3 去重键
+├── infrastructure/                                # MyBatis-Plus 持久化与 Redis 控制总线
+│   ├── MailboxItemEntity.java / MailboxItemMapper.java
+│   ├── MailboxLeaseEntity.java / MailboxLeaseMapper.java
+│   ├── ActivationEntity.java / ActivationMapper.java
+│   ├── ActivationItemEntity.java / ActivationItemMapper.java
+│   └── ControlCommandListener.java / WorkerControlBus.java / RedisWorkerControlBus.java
+├── application/                                   # 用例编排、事务边界、事件监听与定时扫描
+│   ├── MailboxApplicationService.java             # 实现 MailboxFacade + @EventListener
+│   └── MailboxWakeScanJob.java                    # @ConditionalOnTeamsRole(SCHEDULER) + @SchedulerLock
+└── adapter/                                       # gRPC、MCP Tools、REST 入站适配器
+    ├── GrpcSupport.java                           # BizException -> gRPC Status + x-teams-error-reason 元数据
+    ├── MailboxGrpcService.java                    # @ConditionalOnTeamsRole(CORE) MailboxService
+    ├── ContextGrpcService.java                    # @ConditionalOnTeamsRole(CORE) ContextService
+    ├── ExecutionContextGrpcService.java           # @ConditionalOnTeamsRole(CORE) ExecutionContextService
+    ├── ActivationGrpcService.java                 # @ConditionalOnTeamsRole(CORE) ActivationService
+    ├── PermissionGrpcService.java                 # @ConditionalOnTeamsRole(CORE) PermissionService
+    ├── ControlGrpcService.java                    # @ConditionalOnTeamsRole(CORE) ControlService
+    ├── ReconcileGrpcService.java                  # @ConditionalOnTeamsRole(CORE) ReconcileService
+    ├── TeamsMcpToolService.java / TeamsMcpToolConfig.java  # @ConditionalOnTeamsRole(CORE) Spring AI @Tool
+    └── ActivationController.java / CancelActivationRequest.java # @ConditionalOnTeamsRole(API)
+```
+
+---
+
+## 3. Flyway 表结构（`V17__mailbox_tables.sql`）
+
+所有表均包含 6 个平台公共字段（`id`、`is_delete`、`create_by`、`create_time`、`update_by`、`update_time`）：
+
+| 表名 | 用途 | 关键字段与索引 |
+|---|---|---|
+| `mb_mailbox_item` | Agent 待办队列 | `member_session_id`、`team_member_id`、`team_session_id`、`trigger_type`、`priority`、`dedup_key`（唯一索引）、`chain_depth`（R25）、`status`、`available_at`、`version`（乐观锁）；部分索引 `idx_mb_ready (member_session_id, priority, create_time) WHERE status='READY'`、`idx_mb_trigger_ref`、`idx_mb_team_session_ready` |
+| `mb_lease` | 成员会话独占租约 | `member_session_id`（唯一索引）、`fencing_token`（R18 单调递增）、`holder_worker_id`、`activation_id`、`expires_at`；部分索引 `idx_mb_lease_holder_worker`、`idx_mb_lease_expires_at` |
+| `mb_activation` | Activation 执行投影 | `request_id`（唯一索引）、`team_id`、`fencing_token`、`worker_id`、`status`（支持 `YIELDED` R19）、`chain_depth`（R25）、`draft_id`/`attempt`（R6）、`yield_kind`、`active_exec_ms`/`wait_duration_ms`（R7）、`status_seq`；索引 `idx_mb_activation_member_session`、`idx_mb_activation_task`、`idx_mb_activation_team`、`idx_mb_activation_in_flight` |
+| `mb_activation_item` | Activation 与待办批次关系 | `(activation_id, mailbox_item_id)` 唯一索引、`ack_status`、`acked_at` |
+
+---
+
+## 4. Worker gRPC 服务契约（`TeamsRole.CORE`）
+
+所有 gRPC 服务继承 `teams-contracts` 生成的 `*ImplBase` 并由 Spring Boot 4.2 `spring-boot-starter-grpc-server` 自动注册；业务异常由 `GrpcSupport` 映射为标准 gRPC 状态码并在 Trailer `x-teams-error-reason` 中透传错误码：
+
+| gRPC Service | RPC 方法 | 核心行为与错误码 |
+|---|---|---|
+| `MailboxService` | `ClaimBatch` / `RenewLease` / `ReleaseLease` / `AckBatch` | 空批次不占租约（R16）；已占租约 `ALREADY_EXISTS (MB_4092)`；并发满载 `RESOURCE_EXHAUSTED (MB_4291)`；fencing 失效 `FAILED_PRECONDITION (MB_4091)` |
+| `ContextService` | `GetActivationContext` | 校验 R18 fencing，返回结构化 L1/L3 协作事实包与 `consumed_seq_after`、`previous_turn_interrupted` |
+| `ExecutionContextService` | `IssueMcpCredential` | 校验 R18 fencing，调用 `SessionFacade.issueMcpCredential` 签发/轮换短期凭证并绑定当前 `worker_id`（R24） |
+| `ActivationService` | `Report` / `StreamProgress` / `CompleteTurn` | `Report` 按 `status_seq` 防乱序并回填 `provider_session_id`；`StreamProgress` 客户端流扇出 IM 草稿帧；`CompleteTurn` 落实 R6/R7/R19/R21 |
+| `PermissionService` | `RequestPermission` / `GetPermissionDecision` | 策略命中立即 `DECIDED`；需人工审批时同事务建 `PERMISSION_APPROVAL` 待办（含 `rule_pattern_hint` R21）并返回 `PENDING`；`GetPermissionDecision` 支持 R17 轮询兜底与 R21 `VOIDED` |
+| `ControlService` | `WatchControls` / `AckControl` | 服务端流订阅 `WorkerControlBus`（Redis `ctl:worker:{workerId}`），实时推取消与权限审批结果（R17） |
+| `ReconcileService` | `ReportAlive` | R20 存活上报对账，返回 `activation_ids_to_abort` 并回收失联 Activation |
+
+---
+
+## 5. Spring AI MCP Server Tools（`TeamsRole.CORE`）
+
+由 `TeamsMcpToolService` 声明 `@Tool` 并经 `TeamsMcpToolConfig` 注册为 `ToolCallbackProvider`：
+
+| Tool 名称 | 核心参数 | 返回内容 | 关键规约 |
+|---|---|---|---|
+| `read_messages` | `authorization`, `conversationId?`, `afterSeq?`, `limit?` | `{ messages: [{ messageId, seq, senderMemberId, senderType, text, createdAt }], nextSeq, hasMore }` | R3 / R10 / R24 |
+| `post_message` | `authorization`, `conversationId?`, `markdown`, `mentions?`, `replyToMessageId?`, `clientMsgId?` | `{ messageId, seq }` | R3（自动 `turn:{activationId}:{conversationId}:{hash}` 去重）/ R24 / R25（`chain_depth + 1`） |
+| `create_subtask` | `authorization`, `parentTaskId?`, `title`, `description?`, `assigneeMemberId?`, `acceptanceMode?`, `priority?`, `dependsOn?` | `{ taskId }` | R24 |
+| `claim_task` | `authorization`, `taskId`, `expectedVersion?` | `{ taskId, version }` | R24 |
+| `publish_artifact` | `authorization`, `taskId?`, `sourcePath`, `artifactName`, `artifactId?`, `note?`, `visibility?` | `{ artifactId, versionId, versionNo }` | R24 + 幂等键 `art:{activationId}:{sourcePath}` |
+
+---
+
+## 6. REST 接口（`TeamsRole.API`）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `GET` | `/api/v1/activations/{id}` | 查询 Activation 执行详情（含 `timeline`、`toolCalls`、`triggers`，R23） |
+| `GET` | `/api/v1/activations/{id}/stream-snapshot` | 查询进行中执行的流式草稿快照（断线续看，R5） |
+| `POST` | `/api/v1/activations/{id}:cancel` | 取消在途执行（R27 同事务取消会话内 `chain_depth > 0` 的 READY 待办并推送控制命令） |
+| `GET` | `/api/v1/teams/{teamId}/activations` | 按团队查询 Activation 列表（支持 `?status=&limit=`） |
+
+---
+
+## 7. 定时唤醒与故障对账流程
+
+1. **`mailbox-wake-scan`（R16）**：`MailboxWakeScanJob` 每 5 秒在 `SCHEDULER` 角色实例上持 ShedLock 执行 `scanWakeableSessions`，查询 `mb_mailbox_item` 中 `status = 'READY' AND available_at <= now()` 且对应 `mb_lease` 空闲或已过期的成员会话，写入 `mailbox.ready` Outbox 事件唤醒 Worker 再次 `ClaimBatch`。
+2. **`ReportAlive` 故障对账（R20）**：Worker 周期上报 `running_activation_ids`：
+   - 仍在运行但租约已过期或 Activation 已终态/取消的 ID 放入 `activation_ids_to_abort`；
+   - 账面在途但未出现在 `running_activation_ids` 中的 Activation，CAS 标为 `FAILED(retryable=true)`、`mb_lease.fencing_token + 1` 并清空持有者、未完成待办指数退避退回 `READY`、作废未决审批与权限决策（R21）、读取 Redis 流式草稿快照落 `interrupted=true` 消息并发送 `STREAM_ABORT`（R6）。
+
+---
+
+## 8. 单元测试覆盖说明
+
+| 测试类 | 覆盖范围 |
+|---|---|
+| `MailboxDomainRulesTest` | R18 fencing 校验（含 RenewLease 过期检查）、指数退避封顶、R19 `consumed_seq` 推进、R25 `chain_depth` 聚合与传播、R6 终止帧映射、R3 去重键、状态上报防乱序、枚举解析 |
+| `MailboxApplicationServiceTest` | 入队去重与 Outbox、空批次不占租约（R16）、并发满载 `MB_4291` 与 R22 审批等待豁免、R24 换主作废凭证、R18 `MB_4091`、指数退避重试、R7 CAS 幂等与活跃耗时记账、R19 游标推进、R21 终态作废、R20 `ReportAlive` 对账与中断消息、R27 级联取消、R16 唤醒扫描、消息撤回取消、R24 MCP 持有者一致性校验 |
+| `TeamsMcpToolServiceTest` | R24 `MCP_4031` 拦截、`read_messages` 返回 `messageId` & `nextSeq`（R3）、`post_message` 自动去重（R3）与 `chain_depth + 1`（R25）、`create_subtask` / `claim_task` / `publish_artifact` |
+| `MailboxGrpcServicesTest` | 全量 7 个 gRPC 服务映射、`BizException` 到 gRPC Status/Trailer 映射、`StreamProgress` 客户端流、`WatchControls` 与 `RedisWorkerControlBus` 实时路由 |
+| `ActivationControllerTest` | MockMvc 验证 `GET /api/v1/activations/{id}`（R23）、`POST /api/v1/activations/{id}:cancel`（R27）、`GET /api/v1/teams/{teamId}/activations` |
+| `ArchitectureTest` & `ModularityTest` | 验证 `mailbox.domain` 零框架依赖及 Spring Modulith 跨模块边界合规 |
