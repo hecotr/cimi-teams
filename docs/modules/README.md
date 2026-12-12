@@ -95,3 +95,5 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
 | V21、既有 ctx_item | [预算、团队记忆与资源引用](context-event-budget-audit.md) |
 | V22 | [个人连接器委托](grant.md) |
 | V23 | [Pack 本地联调](integration.md) |
+| V24 | [人工接管与交接包](task.md) |
+| 复用 V12 | [独立验证和交付验收](approval.md) |

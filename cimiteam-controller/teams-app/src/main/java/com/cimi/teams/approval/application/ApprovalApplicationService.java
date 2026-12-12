@@ -74,6 +74,7 @@ public class ApprovalApplicationService implements ApprovalFacade {
   private static final ZoneId BEIJING_ZONE = ZoneId.of("Asia/Shanghai");
   private static final String SYSTEM_ACTOR = "system";
   private static final String EMPTY_JSON_OBJECT = "{}";
+  private static final String VERIFICATION = "VERIFICATION";
   private static final String DEFAULT_ACCEPTANCE_PURPOSE = "DELIVERY";
   private static final String ACCEPTANCE_METHOD_MANUAL = "MANUAL";
   private static final String ACCEPTANCE_METHOD_SELF = "SELF";
@@ -475,9 +476,31 @@ public class ApprovalApplicationService implements ApprovalFacade {
     LocalDateTime now = LocalDateTime.now(BEIJING_ZONE);
     String operatorId = resolveOperatorId(command.operatorId(), submittedByMemberId);
 
-    // 版本隔离（TD-034）：将同任务此前未决的验收记录标记为 SUPERSEDED 并作废其旧待办
+    acceptanceRecordMapper.lockSubmissions(taskId);
+    boolean verification = VERIFICATION.equals(purpose);
+    if (verification && !ACCEPTANCE_METHOD_MANUAL.equals(method))
+      throw new BizException(CommonErrorCode.COMMON_4000, "独立验证需要明确的验收人");
+    int requested = command.round() == null ? FIRST_ROUND : command.round();
+    if (requested < 1) throw new BizException(CommonErrorCode.COMMON_4000, "轮次必须为正数");
+    if (verification || command.round() != null) {
+      var prior =
+          acceptanceRecordMapper.selectOne(
+              new LambdaQueryWrapper<AcceptanceRecordEntity>()
+                  .eq(AcceptanceRecordEntity::getTaskId, taskId)
+                  .eq(AcceptanceRecordEntity::getInputHash, inputHash)
+                  .eq(AcceptanceRecordEntity::getPurpose, purpose)
+                  .eq(AcceptanceRecordEntity::getRound, requested));
+      if (prior != null) {
+        if (!teamId.equals(prior.getTeamId()) || !method.equals(prior.getMethod()))
+          throw new BizException(CommonErrorCode.COMMON_4090, "验收参数不匹配");
+        return toAcceptanceDto(prior, readStringListJson(prior.getArtifactVersionIds()));
+      }
+    }
     int nextRound =
-        supersedePendingRecordsAndResolveRound(taskId, command.round(), operatorId, now);
+        verification
+            ? requested
+            : supersedePendingRecordsAndResolveRound(
+                taskId, purpose, command.round(), operatorId, now);
 
     AcceptanceRecordEntity record = new AcceptanceRecordEntity();
     record.setId(IdGenerator.nextId());
@@ -739,6 +762,7 @@ public class ApprovalApplicationService implements ApprovalFacade {
     record.setUpdateTime(now);
     acceptanceRecordMapper.updateById(record);
 
+    if (VERIFICATION.equals(record.getPurpose())) return;
     List<String> versionIds = readStringListJson(record.getArtifactVersionIds());
     if (versionIds.isEmpty() && record.getArtifactVersionId() != null) {
       versionIds = List.of(record.getArtifactVersionId());
@@ -749,10 +773,11 @@ public class ApprovalApplicationService implements ApprovalFacade {
   }
 
   private int supersedePendingRecordsAndResolveRound(
-      String taskId, Integer requestedRound, String operatorId, LocalDateTime now) {
+      String taskId, String purpose, Integer requestedRound, String operatorId, LocalDateTime now) {
     LambdaQueryWrapper<AcceptanceRecordEntity> query =
         new LambdaQueryWrapper<AcceptanceRecordEntity>()
             .eq(AcceptanceRecordEntity::getTaskId, taskId)
+            .eq(AcceptanceRecordEntity::getPurpose, purpose)
             .orderByDesc(AcceptanceRecordEntity::getRound);
     List<AcceptanceRecordEntity> existing = acceptanceRecordMapper.selectList(query);
     int maxRound = 0;

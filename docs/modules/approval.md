@@ -131,3 +131,9 @@ com.cimi.teams.approval
 | `ApprovalApplicationServiceTest` | 创建待办并通知与发布事件、多入口并发决定 CAS 冲突返回 `TODO_4091`、已作废待办决定返回 `TODO_4221`、权限待办同步回调 `AgentFacade.recordHumanDecision` 与发布 `TodoDecidedEvent`、Activation 终态批量作废（`ACTIVATION_ENDED`）与 `TodoVoidedEvent`、绑定 `artifactVersionId` 提交验收与驳回返工回调 `WorkspaceFacade.markArtifactVersionAcceptance`、逾期扫描升级通知团队负责人、待办汇总统计 |
 | `TodoControllerTest` | MockMvc 验证 `phase1-api.md §9` 全部 9 个 REST 端点路由、查询参数透传、统一 `ApiResponse` 封装及 `TODO_4221` 422 错误映射 |
 | `ArchitectureTest` / `ModularityTest` | 验证 `com.cimi.teams.approval.domain` 零 Spring/MyBatis/Kafka 依赖及 Spring Modulith 模块边界合规 |
+
+## 二期独立验证
+
+POST `/api/v1/tasks/{id}/acceptance-records` 时传 purpose 为 VERIFICATION、method 为 MANUAL，并提供验收人和输入版本集合。轮次默认 1，独立复核需显式指定新轮次。相同任务、输入哈希、目的和轮次重复提交复用已有记录与待办。数据库事务锁按任务串行处理并发提交。
+
+新版验证不会作废旧版验证。迟到的验证决定写回原记录，不修改正式交付的产物状态。普通交付仍按相同验收目的替代未决旧轮次。订阅与人工 @ 触发源的自动归并尚未接入。

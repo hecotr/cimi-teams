@@ -172,6 +172,8 @@ class Phase1EndToEndSmokeIT {
   private String teamSessionId;
   private String devMemberSessionId;
   private String mainTaskId;
+  private String reportV1;
+  private String reportV2;
   private String mainTaskWorkspaceId;
 
   @Test
@@ -919,6 +921,8 @@ class Phase1EndToEndSmokeIT {
                 activationId,
                 "idem-publish-v2"));
     assertThat(pubV2.version().versionNo()).isEqualTo(2);
+    reportV1 = pubV1.version().id();
+    reportV2 = pubV2.version().id();
 
     AcceptanceRecordDto accV2 =
         approvalFacade.submitAcceptance(
@@ -1580,5 +1584,42 @@ class Phase1EndToEndSmokeIT {
                 Integer.class,
                 task.id()))
         .isEqualTo(1);
+  }
+
+  private SubmitAcceptanceCommand verification(String version) {
+    return new SubmitAcceptanceCommand(
+        teamId,
+        teamSessionId,
+        mainTaskId,
+        "验证报告",
+        "MANUAL",
+        "VERIFICATION",
+        1,
+        List.of(version),
+        devAgentMemberId,
+        "测试验证",
+        aliceUserId,
+        aliceUserId,
+        LocalDateTime.now().plusHours(1),
+        aliceUserId);
+  }
+
+  @Test
+  @Order(15)
+  void delayedReportOnlyAffectsItsOwnInputVersion() {
+    var old = approvalFacade.submitAcceptance(verification(reportV1));
+    var fresh = approvalFacade.submitAcceptance(verification(reportV2));
+    assertThat(approvalFacade.findTodoById(old.todoId()).orElseThrow().status()).isEqualTo("OPEN");
+    assertThat(approvalFacade.submitAcceptance(verification(reportV2)).id()).isEqualTo(fresh.id());
+    approvalFacade.decideTodo(
+        new DecideTodoCommand(
+            old.todoId(), aliceUserId, "APPROVE", "旧版验证通过", null, "WORKBENCH", null, false, null));
+    assertThat(approvalFacade.findTodoById(fresh.todoId()).orElseThrow().status())
+        .isEqualTo("OPEN");
+    assertThat(workspaceFacade.getArtifactVersion(reportV1).orElseThrow().status())
+        .isEqualTo("REJECTED");
+    assertThat(approvalFacade.listAcceptanceRecords(mainTaskId))
+        .filteredOn(r -> "VERIFICATION".equals(r.purpose()))
+        .hasSize(2);
   }
 }
