@@ -1322,4 +1322,119 @@ class Phase1EndToEndSmokeIT {
         .isEqualTo("APPROVE");
     assertThat(mailboxFacade.claimBatch(member.id(), "budget-worker", 1).isEmpty()).isFalse();
   }
+
+  @Autowired com.cimi.teams.context.application.SharedContext shared;
+
+  @Test
+  @Order(11)
+  void sharedMemoryUsesVersionsAndScopedReferences() {
+    var entry =
+        new com.cimi.teams.context.application.SharedContext.Entry("订单约定", "以确认时间为准", null, null);
+    assertThatThrownBy(() -> shared.create(teamId, null, entry, bobUserId))
+        .isInstanceOf(BizException.class);
+    var first = shared.create(teamId, null, entry, aliceUserId);
+    assertThat(shared.list(teamId, null, bobUserId)).extracting(e -> e.id()).contains(first.id());
+    var changed =
+        shared.update(
+            teamId,
+            null,
+            first.id(),
+            first.version(),
+            new com.cimi.teams.context.application.SharedContext.Entry(
+                "订单约定", "以支付时间为准", null, null),
+            aliceUserId);
+    assertThat(changed.version()).isEqualTo(first.version() + 1);
+    assertThatThrownBy(() -> shared.remove(teamId, null, first.id(), first.version(), aliceUserId))
+        .isInstanceOf(BizException.class);
+    var ref =
+        shared.create(
+            teamId,
+            mainTaskId,
+            new com.cimi.teams.context.application.SharedContext.Entry(
+                "参考", "见团队约定", "MEMORY", first.id()),
+            aliceUserId);
+    assertThat(shared.list(teamId, mainTaskId, bobUserId))
+        .extracting(e -> e.refId())
+        .contains(first.id());
+    assertThatThrownBy(
+            () -> shared.remove(teamId, null, first.id(), changed.version(), aliceUserId))
+        .isInstanceOf(BizException.class);
+    shared.remove(teamId, mainTaskId, ref.id(), ref.version(), aliceUserId);
+    shared.remove(teamId, null, first.id(), changed.version(), aliceUserId);
+    assertThat(shared.list(teamId, null, bobUserId))
+        .extracting(e -> e.id())
+        .doesNotContain(first.id());
+    assertThatThrownBy(
+            () ->
+                shared.create(
+                    teamId,
+                    mainTaskId,
+                    new com.cimi.teams.context.application.SharedContext.Entry(
+                        "失效", "说明", "MEMORY", first.id()),
+                    aliceUserId))
+        .isInstanceOf(BizException.class);
+  }
+
+  @Autowired com.cimi.teams.grant.application.Delegations delegations;
+
+  @Test
+  @Order(12)
+  void revokeDelegationIsolatesOnlyAffectedMember() {
+    String taskId = createStagedTask("委托");
+    var task = taskFacade.findTaskById(taskId).orElseThrow();
+    var session = sessionFacade.ensureTeamSession(teamId, "TASK", task.conversationId(), taskId);
+    var dev = sessionFacade.ensureMemberSession(session.id(), devAgentMemberId);
+    var other = sessionFacade.ensureMemberSession(session.id(), leaderAgentMemberId);
+    var token =
+        sessionFacade.issueMcpCredential(dev.id(), "delegate-worker", Duration.ofMinutes(5));
+    var item =
+        new EnqueueMailboxItemCommand(
+            dev.id(),
+            devAgentMemberId,
+            session.id(),
+            teamId,
+            "TASK_ASSIGNED",
+            "TASK",
+            taskId,
+            taskId,
+            3,
+            "delegate:" + taskId,
+            true,
+            null,
+            0,
+            java.time.LocalDateTime.now());
+    mailboxFacade.enqueueItems(List.of(item));
+    var expires = java.time.Instant.now().plusSeconds(600);
+    String grant =
+        delegations.delegate(taskId, devAgentMemberId, "orders", "read", expires, bobUserId);
+    assertThat(delegations.active(grant, taskId, devAgentMemberId, "orders", "read", bobUserId))
+        .isTrue();
+    assertThat(delegations.active(grant, taskId, leaderAgentMemberId, "orders", "read", bobUserId))
+        .isFalse();
+    assertThatThrownBy(() -> delegations.revoke(grant, aliceUserId))
+        .isInstanceOf(BizException.class);
+    delegations.revoke(grant, bobUserId);
+    delegations.revoke(grant, bobUserId);
+    assertThat(delegations.active(grant, taskId, devAgentMemberId, "orders", "read", bobUserId))
+        .isFalse();
+    assertThatThrownBy(
+            () -> sessionFacade.validateMcpCredential(token.rawToken(), "delegate-worker"))
+        .isInstanceOf(BizException.class);
+    assertThat(sessionFacade.findMemberSessionById(dev.id()).orElseThrow().status())
+        .isEqualTo("CLOSED");
+    assertThat(sessionFacade.findMemberSessionById(other.id()).orElseThrow().status())
+        .isEqualTo("ACTIVE");
+    assertThat(
+            database.queryForObject(
+                "select status from mb_mailbox_item where dedup_key=?",
+                String.class,
+                "delegate:" + taskId))
+        .isEqualTo("CANCELLED");
+    String timed =
+        delegations.delegate(taskId, leaderAgentMemberId, "orders", "read", expires, bobUserId);
+    database.update(
+        "update gr_delegation set expires_at=now()-interval '1 second' where id=?", timed);
+    assertThat(delegations.active(timed, taskId, leaderAgentMemberId, "orders", "read", bobUserId))
+        .isFalse();
+  }
 }

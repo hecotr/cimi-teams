@@ -164,3 +164,9 @@
 Owner 调用 `GET /api/v1/teams/{teamId}/token-budget`，可选查询参数 rootTaskId 指向团队内根任务。未配置时 data 为空。PUT 同一路径设置总额度，例如 `{"tokens":20000,"expectedVersion":0}`。首次传 0，更新传上次返回的 version。返回 tokens、used、version、id 和关联的 todoId。
 
 ClaimBatch 在领取租约前检查已记账的输入与输出 Token 之和。命中缓存的输入单列 cached_tokens，不重复计费。达到团队或根任务额度后返回空批次，生成一条追加预算待办。设置高于已用量的新额度时结清尚在 OPEN 的待办，下次领取重新检查。已运行的 Turn 不会被中止，未预留其预计用量。
+
+## 团队记忆和资源引用
+
+活跃成员 GET `/api/v1/teams/{teamId}/shared-context`。Owner POST 同路径，传 title、content 创建团队记忆。附 refType 和 refId 创建引用，类型为 DOCUMENT、KNOWLEDGE_BASE 或 MEMORY。可加 taskId 查询参数将引用限制在本团队指定任务。外部引用仅保存标识，不授予访问权限。
+
+PUT 或 DELETE `/api/v1/teams/{teamId}/shared-context/{id}?version=1` 更新或删除。任务引用需要带原 taskId。版本冲突或仍有引用时拒绝删除。MEMORY 只能引用同一团队中有效的记忆。
