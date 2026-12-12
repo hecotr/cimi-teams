@@ -125,4 +125,6 @@ public interface SessionFacade {
    * @return 若发生换主并实际吊销了旧凭证则返回 {@code true}，否则返回 {@code false}
    */
   boolean revokeCredentialIfHolderChanged(String memberSessionId, String newWorkerId);
+
+  Optional<TeamSessionDto> findTeamSessionById(String id);
 }

@@ -782,6 +782,7 @@ class Phase1EndToEndSmokeIT {
             null,
             500L,
             300L,
+            120L,
             2500L,
             1200L,
             1300L,
@@ -812,6 +813,12 @@ class Phase1EndToEndSmokeIT {
         sessionFacade.findMemberSessionById(devMemberSessionId).orElseThrow();
     assertThat(afterTurnSession.consumedSeq()).isGreaterThanOrEqualTo(mentionMsg.seq());
 
+    assertThat(
+            database.queryForObject(
+                "select cached_tokens from bg_usage_ledger where activation_id=?",
+                Long.class,
+                activationId))
+        .isEqualTo(120L);
     UsageSummaryDto teamUsage = budgetFacade.summarizeTeamUsage(teamId);
     assertThat(teamUsage.turnCount()).isGreaterThanOrEqualTo(1L);
     assertThat(teamUsage.totalActiveExecMs()).isGreaterThanOrEqualTo(1200L);
@@ -1251,5 +1258,68 @@ class Phase1EndToEndSmokeIT {
                 Integer.class,
                 id))
         .isEqualTo(1);
+  }
+
+  @Autowired com.cimi.teams.budget.application.TokenBudgets limits;
+
+  @Test
+  @Order(10)
+  void taskBudgetBlocksBeforeLeaseAndRecoversAfterIncrease() {
+    String id = createStagedTask("预算任务");
+    var task = taskFacade.findTaskById(id).orElseThrow();
+    var session = sessionFacade.ensureTeamSession(teamId, "TASK", task.conversationId(), id);
+    var member = sessionFacade.ensureMemberSession(session.id(), devAgentMemberId);
+    var item =
+        new EnqueueMailboxItemCommand(
+            member.id(),
+            devAgentMemberId,
+            session.id(),
+            teamId,
+            "TASK_ASSIGNED",
+            "TASK",
+            id,
+            id,
+            3,
+            "budget:" + id,
+            true,
+            null,
+            0,
+            java.time.LocalDateTime.now().minusDays(1));
+    mailboxFacade.enqueueItems(List.of(item));
+    assertThatThrownBy(() -> limits.set(teamId, id, 10, 0, bobUserId))
+        .isInstanceOf(BizException.class);
+    limits.set(teamId, id, 10, 0, aliceUserId);
+    budgetFacade.recordUsage(
+        new com.cimi.teams.budget.api.RecordUsageCommand(
+            teamId,
+            session.id(),
+            id,
+            id,
+            devAgentMemberId,
+            null,
+            "TURN",
+            "test",
+            8,
+            2,
+            0L,
+            100L,
+            100L));
+    assertThat(mailboxFacade.claimBatch(member.id(), "budget-worker", 1).isEmpty()).isTrue();
+    assertThat(mailboxFacade.claimBatch(member.id(), "budget-worker", 1).isEmpty()).isTrue();
+    var blocked = limits.read(teamId, id, aliceUserId);
+    assertThat(blocked.used()).isEqualTo(10);
+    assertThat(blocked.todoId()).isNotBlank();
+    assertThat(
+            database.queryForObject(
+                "select count(*) from ap_human_todo where target_type='TOKEN_BUDGET' and task_id=?",
+                Integer.class,
+                id))
+        .isEqualTo(1);
+    assertThatThrownBy(() -> limits.set(teamId, id, 20, 0, aliceUserId))
+        .isInstanceOf(BizException.class);
+    limits.set(teamId, id, 20, 1, aliceUserId);
+    assertThat(approvalFacade.findTodoById(blocked.todoId()).orElseThrow().decision())
+        .isEqualTo("APPROVE");
+    assertThat(mailboxFacade.claimBatch(member.id(), "budget-worker", 1).isEmpty()).isFalse();
   }
 }

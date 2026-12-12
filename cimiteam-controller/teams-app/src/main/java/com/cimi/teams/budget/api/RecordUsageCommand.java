@@ -12,6 +12,7 @@ package com.cimi.teams.budget.api;
  * @param kind 记账类型（{@code TURN}/{@code SUMMARY}，必填）
  * @param model 模型标识（可选）
  * @param inputTokens 输入 Token 数（必须大于等于 0）
+ * @param cachedTokens 命中缓存的输入 Token 数，已计入输入用量
  * @param outputTokens 输出 Token 数（必须大于等于 0）
  * @param durationMs 总耗时（毫秒，可选，非负）
  * @param activeExecMs 不含人工/事件等待的活跃执行时长（毫秒，可选，非负，R7 冗余落账字段）
@@ -27,5 +28,6 @@ public record RecordUsageCommand(
     String model,
     long inputTokens,
     long outputTokens,
+    long cachedTokens,
     Long durationMs,
     Long activeExecMs) {}

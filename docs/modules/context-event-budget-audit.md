@@ -158,3 +158,9 @@
     -Dsurefire.failIfNoSpecifiedTests=false test spotless:check
   ```
 - 结果：**32 tests run, 0 failures, 0 errors, 0 skipped**（含 `ArchitectureTest`、`ModularityTest` 及 4 个模块全部单元测试），`spotless:check` 全部通过。
+
+## V21 团队与任务预算
+
+Owner 调用 `GET /api/v1/teams/{teamId}/token-budget`，可选查询参数 rootTaskId 指向团队内根任务。未配置时 data 为空。PUT 同一路径设置总额度，例如 `{"tokens":20000,"expectedVersion":0}`。首次传 0，更新传上次返回的 version。返回 tokens、used、version、id 和关联的 todoId。
+
+ClaimBatch 在领取租约前检查已记账的输入与输出 Token 之和。命中缓存的输入单列 cached_tokens，不重复计费。达到团队或根任务额度后返回空批次，生成一条追加预算待办。设置高于已用量的新额度时结清尚在 OPEN 的待办，下次领取重新检查。已运行的 Turn 不会被中止，未预留其预计用量。

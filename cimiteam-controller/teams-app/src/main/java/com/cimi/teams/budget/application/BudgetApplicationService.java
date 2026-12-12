@@ -32,13 +32,15 @@ public class BudgetApplicationService implements BudgetFacade {
   private static final ZoneId BEIJING_ZONE = ZoneId.of("Asia/Shanghai");
 
   private final UsageLedgerMapper usageLedgerMapper;
+  private final TokenBudgets budgets;
 
   /**
    * 构造预算与用量账本应用服务。
    *
    * @param usageLedgerMapper 用量账本 Mapper
    */
-  public BudgetApplicationService(UsageLedgerMapper usageLedgerMapper) {
+  public BudgetApplicationService(UsageLedgerMapper usageLedgerMapper, TokenBudgets budgets) {
+    this.budgets = budgets;
     this.usageLedgerMapper = Objects.requireNonNull(usageLedgerMapper);
   }
 
@@ -84,6 +86,8 @@ public class BudgetApplicationService implements BudgetFacade {
     entity.setKind(kind.name());
     entity.setModel(model);
     entity.setInputTokens(inputTokens);
+    entity.setCachedTokens(
+        BudgetPolicy.validateNonNegativeTokens(command.cachedTokens(), "缓存 Token 数"));
     entity.setOutputTokens(outputTokens);
     entity.setDurationMs(command.durationMs());
     entity.setActiveExecMs(command.activeExecMs());
@@ -148,9 +152,17 @@ public class BudgetApplicationService implements BudgetFacade {
         entity.getModel(),
         inTokens,
         outTokens,
+        entity.getCachedTokens(),
         inTokens + outTokens,
         entity.getDurationMs(),
         entity.getActiveExecMs(),
         entity.getCreateTime());
+  }
+
+  @Override
+  @Transactional(rollbackFor = Exception.class)
+  public boolean schedulingBlocked(String teamId, String rootTaskId) {
+    return budgets.blocked(teamId, null)
+        || (rootTaskId != null && budgets.blocked(teamId, rootTaskId));
   }
 }

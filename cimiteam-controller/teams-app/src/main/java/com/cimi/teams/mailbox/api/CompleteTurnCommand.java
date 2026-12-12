@@ -14,6 +14,7 @@ import java.time.LocalDateTime;
  * @param errorCode 错误码（可选）
  * @param errorMessage 错误详情（可选）
  * @param inputTokens 输入 Token 数
+ * @param cachedTokens 命中缓存的输入 Token 数，已计入输入用量
  * @param outputTokens 输出 Token 数
  * @param durationMs 总耗时（毫秒）
  * @param activeExecMs 不含等待的活跃执行时长（毫秒，R7）
@@ -37,6 +38,7 @@ public record CompleteTurnCommand(
     String errorMessage,
     long inputTokens,
     long outputTokens,
+    long cachedTokens,
     long durationMs,
     long activeExecMs,
     long waitDurationMs,

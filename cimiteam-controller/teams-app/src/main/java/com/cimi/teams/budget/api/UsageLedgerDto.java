@@ -15,6 +15,7 @@ import java.time.LocalDateTime;
  * @param kind 记账类型（{@code TURN}/{@code SUMMARY}）
  * @param model 模型标识
  * @param inputTokens 输入 Token 数
+ * @param cachedTokens 命中缓存的输入 Token 数，已计入输入用量
  * @param outputTokens 输出 Token 数
  * @param totalTokens 总 Token 数（{@code inputTokens + outputTokens}）
  * @param durationMs 总耗时（毫秒）
@@ -33,6 +34,7 @@ public record UsageLedgerDto(
     String model,
     long inputTokens,
     long outputTokens,
+    long cachedTokens,
     long totalTokens,
     Long durationMs,
     Long activeExecMs,

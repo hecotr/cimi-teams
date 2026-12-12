@@ -48,6 +48,9 @@ public class UsageLedgerEntity extends BaseEntity {
   private String model;
 
   /** 输入 Token 数。 */
+  @TableField("cached_tokens")
+  private Long cachedTokens;
+
   @TableField("input_tokens")
   private Long inputTokens;
 
@@ -277,5 +280,13 @@ public class UsageLedgerEntity extends BaseEntity {
    */
   public void setActiveExecMs(Long activeExecMs) {
     this.activeExecMs = activeExecMs;
+  }
+
+  public Long getCachedTokens() {
+    return cachedTokens;
+  }
+
+  public void setCachedTokens(Long value) {
+    cachedTokens = value;
   }
 }

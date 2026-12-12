@@ -578,7 +578,16 @@ public class MailboxApplicationService implements MailboxFacade {
             .filter(id -> !isBlank(id))
             .findFirst()
             .orElse(null);
-    String teamId = resolveTeamId(memberSession.teamSessionId(), batchTaskId);
+    var scope = sessionFacade.findTeamSessionById(memberSession.teamSessionId());
+    String teamId =
+        scope
+            .map(TeamSessionDto::teamId)
+            .orElseGet(() -> resolveTeamId(memberSession.teamSessionId(), batchTaskId));
+    String root = scope.map(TeamSessionDto::rootTaskId).orElse(null);
+    if (root == null && batchTaskId != null)
+      root = taskFacade.findTaskById(batchTaskId).map(TaskDto::rootId).orElse(null);
+    if (!isBlank(teamId) && budgetFacade.schedulingBlocked(teamId, root))
+      return ClaimBatchResultDto.empty(memberSessionId);
 
     // R16 / R22: 团队并发校验，排除处于审批等待中的 Activation
     if (!isBlank(teamId)) {
@@ -1031,6 +1040,7 @@ public class MailboxApplicationService implements MailboxFacade {
               command.model(),
               Math.max(command.inputTokens(), 0L),
               Math.max(command.outputTokens(), 0L),
+              Math.max(command.cachedTokens(), 0L),
               Math.max(command.durationMs(), 0L),
               Math.max(command.activeExecMs(), 0L)));
     }

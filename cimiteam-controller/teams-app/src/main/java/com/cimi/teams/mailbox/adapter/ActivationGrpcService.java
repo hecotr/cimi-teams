@@ -111,6 +111,7 @@ public class ActivationGrpcService extends ActivationServiceGrpc.ActivationServi
                   request.getErrorMessage(),
                   usage.getInputTokens(),
                   usage.getOutputTokens(),
+                  usage.getCachedTokens(),
                   usage.getDurationMs(),
                   usage.getActiveExecMs(),
                   usage.getWaitDurationMs(),

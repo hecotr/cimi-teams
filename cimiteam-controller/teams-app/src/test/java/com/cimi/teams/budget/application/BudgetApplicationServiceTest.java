@@ -28,7 +28,7 @@ class BudgetApplicationServiceTest {
   @BeforeEach
   void setUp() {
     usageLedgerMapper = mock(UsageLedgerMapper.class);
-    service = new BudgetApplicationService(usageLedgerMapper);
+    service = new BudgetApplicationService(usageLedgerMapper, mock(TokenBudgets.class));
   }
 
   @Test
@@ -47,6 +47,7 @@ class BudgetApplicationServiceTest {
             "claude-3-7-sonnet",
             1500L,
             600L,
+            0L,
             8000L,
             2400L);
 
@@ -107,7 +108,7 @@ class BudgetApplicationServiceTest {
 
     RecordUsageCommand badTokens =
         new RecordUsageCommand(
-            "team-1", null, null, null, null, null, "TURN", "gpt-4o", -10L, 0L, 100L, 50L);
+            "team-1", null, null, null, null, null, "TURN", "gpt-4o", -10L, 0L, 0L, 100L, 50L);
     assertThatThrownBy(() -> service.recordUsage(badTokens))
         .isInstanceOf(BizException.class)
         .extracting("errorCode")

@@ -30,4 +30,6 @@ public interface BudgetFacade {
    * @return 任务用量汇总 DTO
    */
   UsageSummaryDto summarizeTaskUsage(String rootTaskId);
+
+  boolean schedulingBlocked(String teamId, String rootTaskId);
 }

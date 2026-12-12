@@ -553,4 +553,10 @@ public class SessionApplicationService implements SessionFacade {
         entity.getCreateTime(),
         entity.getUpdateTime());
   }
+
+  @Override
+  public Optional<TeamSessionDto> findTeamSessionById(String id) {
+    return Optional.ofNullable(teamSessionMapper.selectById(id))
+        .map(SessionApplicationService::toTeamSessionDto);
+  }
 }
