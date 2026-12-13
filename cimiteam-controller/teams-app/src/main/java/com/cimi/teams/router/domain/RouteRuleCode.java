@@ -29,5 +29,8 @@ public enum RouteRuleCode {
   GUARD_BLOCKED,
 
   /** 未命中任何可唤醒的活跃 Agent 目标。 */
-  NO_TARGET
+  NO_TARGET,
+  ROUNDTABLE_TURN,
+  ROUNDTABLE_WAIT,
+  ROUNDTABLE_END
 }

@@ -2,14 +2,12 @@ package com.cimi.teams.task.application;
 
 import com.cimi.teams.audit.api.AuditFacade;
 import com.cimi.teams.audit.api.RecordAuditCommand;
-import com.cimi.teams.definition.api.DefinitionFacade;
 import com.cimi.teams.definition.api.Stage;
 import com.cimi.teams.definition.api.StageExitPolicy;
 import com.cimi.teams.definition.api.WorkflowVersions;
 import com.cimi.teams.org.api.OrgFacade;
 import com.cimi.teams.platform.core.error.BizException;
 import com.cimi.teams.platform.core.error.CommonErrorCode;
-import com.cimi.teams.task.api.TaskCreatedEvent;
 import com.cimi.teams.task.api.TaskStatusChangedEvent;
 import com.cimi.teams.task.domain.StageProgress;
 import com.cimi.teams.task.domain.TaskStatus;
@@ -22,30 +20,42 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class TaskStages implements com.cimi.teams.task.api.TaskWorkflow {
   @Override
+  public java.util.Optional<Root> rootForConversation(String team, String conversation) {
+    return db
+        .query(
+            "select id, workflow_version_id from tk_task where team_id=? and conversation_id=? and parent_id is null and is_delete=0",
+            (rs, n) -> new Root(rs.getString(1), rs.getString(2)),
+            team,
+            conversation)
+        .stream()
+        .findFirst();
+  }
+
+  @Override
   public java.util.List<String> reviewers(String taskId) {
     var version = snapshot(taskId, false).version();
     return version == null ? java.util.List.of() : versions.reviewers(version);
   }
 
+  private final StageHookRunner runner;
   private final StageHookLog hooks;
   private final AuditFacade audit;
   private final JdbcTemplate db;
   private final OrgFacade org;
-  private final DefinitionFacade definitions;
   private final WorkflowVersions versions;
 
   public TaskStages(
+      StageHookRunner runner,
       StageHookLog hooks,
       AuditFacade audit,
       JdbcTemplate db,
       OrgFacade org,
-      DefinitionFacade definitions,
       WorkflowVersions versions) {
+    this.runner = runner;
     this.hooks = hooks;
     this.audit = audit;
     this.db = db;
     this.org = org;
-    this.definitions = definitions;
     this.versions = versions;
   }
 
@@ -59,25 +69,6 @@ public class TaskStages implements com.cimi.teams.task.api.TaskWorkflow {
 
   private record Snapshot(
       String team, String version, StageProgress progress, TaskStatus status, boolean paused) {}
-
-  @EventListener
-  public void capture(TaskCreatedEvent event) {
-    if (event.parentId() != null) {
-      db.update(
-"""
-update tk_task set workflow_version_id=(select workflow_version_id from tk_task where id=?)
-where id=? and workflow_version_id is null
-""",
-          event.rootId(),
-          event.taskId());
-      return;
-    }
-    var definition = definitions.getEffectiveDefinitionForTeam(event.teamId());
-    db.update(
-        "update tk_task set workflow_version_id=? where id=? and workflow_version_id is null",
-        definition.versionId(),
-        event.taskId());
-  }
 
   private Snapshot load(String id, String actor, boolean edit) {
     var row = snapshot(id, edit);
@@ -159,6 +150,34 @@ from tk_task where id=? and is_delete=0
               current.advance(plan.size(), stage.approvalRequired(), childrenReady(id, stage));
         };
     if (action == Action.ADVANCE) checkHook(id, row, stage, actor);
+    return persist(
+        id,
+        row,
+        next,
+        plan.get(next.position()),
+        actor,
+        action.name().toLowerCase(java.util.Locale.ROOT));
+  }
+
+  @Transactional(rollbackFor = Exception.class)
+  public View skipHook(String id, int expected, String reason, String actor) {
+    var row = load(id, actor, true);
+    var current = row.progress();
+    if (reason == null || reason.isBlank() || reason.length() > 256)
+      throw new BizException(CommonErrorCode.COMMON_4000, "跳过原因必填且不能超过256字符");
+    var plan = versions.stages(row.version());
+    if (expected != current.revision()
+        || plan.isEmpty()
+        || plan.get(current.position()).exitHook() == null
+        || !hooks.hasResult(id, row.version(), current, false))
+      throw new BizException(CommonErrorCode.COMMON_4090, "当前阶段修订没有可跳过的失败记录");
+    var next = new StageProgress(current.position(), expected + 1, current.approved());
+    hooks.skip(id, row.version(), next, reason.strip(), actor);
+    return persist(id, row, next, plan.get(next.position()), actor, "skip_hook");
+  }
+
+  private View persist(
+      String id, Snapshot row, StageProgress next, Stage stage, String actor, String operation) {
     db.update(
 """
 update tk_task set stage_index=?,stage_revision=?,stage_approved=?,update_by=?,update_time=now(),version=version+1 where id=?
@@ -173,7 +192,7 @@ update tk_task set stage_index=?,stage_revision=?,stage_approved=?,update_by=?,u
             actor,
             "USER",
             null,
-            "stage." + action.name().toLowerCase(java.util.Locale.ROOT),
+            "stage." + operation,
             "TASK",
             id,
             row.team(),
@@ -182,7 +201,7 @@ update tk_task set stage_index=?,stage_revision=?,stage_approved=?,update_by=?,u
             "WEB",
             null,
             "SUCCESS"));
-    return new View(row.version(), plan.get(next.position()), next);
+    return new View(row.version(), stage, next);
   }
 
   private boolean childrenReady(String id, Stage stage) {
@@ -197,7 +216,8 @@ select not exists(select 1 from tk_task where parent_id=? and is_delete=0 and st
   }
 
   private void checkHook(String id, Snapshot row, Stage stage, String actor) {
-    if (stage.exitHook() == null) return;
+    if (stage.exitHook() == null || hooks.hasResult(id, row.version(), row.progress(), true))
+      return;
     long count =
         db.queryForObject(
             "select count(*) from tk_task where parent_id=? and is_delete=0 and status<>'COMPLETED'",
@@ -206,10 +226,16 @@ select not exists(select 1 from tk_task where parent_id=? and is_delete=0 and st
     long start = System.nanoTime();
     boolean passed;
     try {
-      passed = StageExitPolicy.allows(stage.exitHook(), row.progress().approved(), count);
+      passed =
+          runner.run(
+              () -> StageExitPolicy.allows(stage.exitHook(), row.progress().approved(), count));
+    } catch (java.util.concurrent.TimeoutException e) {
+      hooks.record(
+          id, row.version(), row.progress(), "TIMEOUT", System.nanoTime() - start, "阶段门禁超时", actor);
+      throw new BizException(CommonErrorCode.COMMON_4090, "阶段门禁超时");
     } catch (BizException e) {
       hooks.record(
-          id, row.version(), row.progress(), "ERROR", System.nanoTime() - start, "CEL 求值失败", actor);
+          id, row.version(), row.progress(), "ERROR", System.nanoTime() - start, "阶段门禁执行失败", actor);
       throw e;
     }
     hooks.record(
@@ -221,5 +247,74 @@ select not exists(select 1 from tk_task where parent_id=? and is_delete=0 and st
         passed ? null : "退出条件未满足",
         actor);
     if (!passed) throw new BizException(CommonErrorCode.COMMON_4090, "阶段退出条件未满足");
+  }
+
+  public record StageSummary(
+      String taskId,
+      String versionId,
+      String name,
+      int position,
+      int stageCount,
+      int revision,
+      boolean approvalSatisfied,
+      long incompleteChildren,
+      boolean childrenSatisfied,
+      String exitHookResult) {}
+
+  @Transactional(readOnly = true)
+  public java.util.List<StageSummary> board(String team, String actor) {
+    if (org.findHumanMember(team, actor).filter(m -> "ACTIVE".equals(m.status())).isEmpty())
+      throw new BizException(CommonErrorCode.COMMON_4030, "无权查看团队阶段");
+    record Row(
+        String id,
+        String version,
+        int index,
+        int revision,
+        boolean approved,
+        long children,
+        String result) {}
+    var rows =
+        db.query(
+            """
+ select t.id,t.workflow_version_id,t.stage_index,t.stage_revision,t.stage_approved,
+ (select count(*) from tk_task c where c.parent_id=t.id and c.is_delete=0 and c.status<>'COMPLETED'),
+ (select l.result from tk_stage_hook_log l where l.task_id=t.id and l.workflow_version_id=t.workflow_version_id
+ and l.stage_index=t.stage_index and l.stage_revision=t.stage_revision and l.is_delete=0
+ order by l.create_time desc,l.id desc limit 1)
+ from tk_task t where t.team_id=? and t.is_delete=0 and t.workflow_version_id is not null
+ and t.status not in ('COMPLETED','ARCHIVED','CANCELLED') order by t.update_time desc,t.id
+ """,
+            (rs, n) ->
+                new Row(
+                    rs.getString(1),
+                    rs.getString(2),
+                    rs.getInt(3),
+                    rs.getInt(4),
+                    rs.getBoolean(5),
+                    rs.getLong(6),
+                    rs.getString(7)),
+            team);
+    var plans = new java.util.HashMap<String, java.util.List<Stage>>();
+    var result = new java.util.ArrayList<StageSummary>();
+    for (var row : rows) {
+      var plan = plans.computeIfAbsent(row.version(), versions::stages);
+      if (plan.isEmpty()) continue;
+      var current = plan.get(row.index());
+      result.add(
+          new StageSummary(
+              row.id(),
+              row.version(),
+              current.name(),
+              row.index(),
+              plan.size(),
+              row.revision(),
+              !current.approvalRequired() || row.approved(),
+              row.children(),
+              !current.allChildrenCompleted() || row.children() == 0,
+              current.exitHook() == null
+                  ? "NOT_REQUIRED"
+                  : java.util.Objects.requireNonNullElse(row.result(), "NOT_EVALUATED")));
+    }
+    return java.util.List.copyOf(result);
   }
 }

@@ -30,4 +30,18 @@ and m.status in ('ACTIVE','PAUSED') and m.is_delete=0 returning m.id
         event.rootTaskId(),
         event.memberId());
   }
+
+  @EventListener
+  public List<MemberSessionIsolated> isolateResource(
+      com.cimi.teams.grant.api.ResourceAccessRemoved event) {
+    return db.query(
+        """
+      update sess_member_session set status='CLOSED',mcp_credential_hash=null,credential_worker_id=null,
+        credential_revoked_at=now(),isolated_reason='GRANT_REVOKED',version=version+1,update_time=now(),update_by=?
+      where id=? and status in ('ACTIVE','PAUSED') and is_delete=0 returning id
+      """,
+        (rs, n) -> new MemberSessionIsolated(rs.getString(1), event.actor()),
+        event.actor(),
+        event.memberSessionId());
+  }
 }

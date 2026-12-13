@@ -11,6 +11,7 @@ import java.util.Optional;
  * query} 等模块创建与处理真人待办、作废终态 Activation 待办、扫描逾期升级以及提交绑定产物版本的人工验收。
  */
 public interface ApprovalFacade {
+  void voidResourceRequest(String todoId, String grantId, String actor);
 
   /**
    * 创建一条统一真人待办，并经 {@code NotificationFacade} 发送站内提醒及发布 {@link TodoCreatedEvent}（TD-001）。
@@ -116,4 +117,6 @@ public interface ApprovalFacade {
    * @return 按轮次倒序排列的验收记录列表
    */
   List<AcceptanceRecordDto> listAcceptanceRecords(String taskId);
+
+  Optional<AcceptanceRecordDto> findPendingVerification(String teamId, String id);
 }

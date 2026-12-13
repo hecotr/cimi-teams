@@ -105,4 +105,8 @@ public interface WorkspaceFacade {
   List<WorkspaceFileDto> listWorkspaceFiles(String workspaceId, String pathPrefix);
 
   boolean belongsToRoot(String versionId, String rootId);
+
+  record ArtifactRef(String teamId, String taskId, String name, String visibility) {}
+
+  Optional<ArtifactRef> artifactRef(String id);
 }

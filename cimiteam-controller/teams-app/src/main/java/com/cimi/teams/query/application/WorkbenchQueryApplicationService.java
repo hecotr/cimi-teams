@@ -89,7 +89,10 @@ public class WorkbenchQueryApplicationService implements WorkbenchQueryFacade {
 
     List<String> todoDerivedTeamIds = extractTeamIdsFromOpenTodos(validUserId);
     List<String> candidateTeamIds =
-        WorkbenchAggregationPolicy.mergeDistinctIds(teamIds, todoDerivedTeamIds);
+        WorkbenchAggregationPolicy.mergeDistinctIds(
+            teamIds == null || teamIds.isEmpty() ? orgFacade.activeTeamIds(validUserId) : teamIds,
+            todoDerivedTeamIds);
+    var created = new ArrayList<PersonalWorkbenchDto.CreatedTask>();
 
     List<MyTeamBriefDto> myTeams = new ArrayList<>();
     List<String> teamDerivedProjectIds = new ArrayList<>();
@@ -102,8 +105,19 @@ public class WorkbenchQueryApplicationService implements WorkbenchQueryFacade {
         continue;
       }
       TeamSummaryDto team = teamOpt.get();
-      String myRole =
-          orgFacade.findHumanMember(teamId, validUserId).map(TeamMemberDto::teamRole).orElse(null);
+      var human = orgFacade.findHumanMember(teamId, validUserId);
+      String myRole = human.map(TeamMemberDto::teamRole).orElse(null);
+      human
+          .filter(m -> "ACTIVE".equals(m.status()))
+          .ifPresent(
+              m -> {
+                for (var task : taskFacade.listTasksByTeam(teamId)) {
+                  if (teamId.equals(task.teamId()) && m.id().equals(task.creatorMemberId()))
+                    created.add(
+                        new PersonalWorkbenchDto.CreatedTask(
+                            teamId, task.id(), task.title(), task.status(), task.createTime()));
+                }
+              });
       myTeams.add(
           new MyTeamBriefDto(
               team.id(),
@@ -144,7 +158,14 @@ public class WorkbenchQueryApplicationService implements WorkbenchQueryFacade {
         overflow,
         displayText,
         List.copyOf(myProjects),
-        List.copyOf(myTeams));
+        List.copyOf(myTeams),
+        created.stream()
+            .sorted(
+                java.util.Comparator.comparing(
+                        PersonalWorkbenchDto.CreatedTask::createTime,
+                        java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder()))
+                    .thenComparing(PersonalWorkbenchDto.CreatedTask::taskId))
+            .toList());
   }
 
   @Override

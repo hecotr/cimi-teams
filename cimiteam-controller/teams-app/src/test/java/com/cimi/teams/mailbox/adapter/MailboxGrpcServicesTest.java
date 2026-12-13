@@ -140,9 +140,21 @@ class MailboxGrpcServicesTest {
     when(recipient.id()).thenReturn("agent-1");
     var assigned = mock(com.cimi.teams.task.api.TaskDto.class);
     when(assigned.id()).thenReturn("task-1");
+    var approvals = mock(com.cimi.teams.approval.api.ApprovalFacade.class);
+    var verification = mock(com.cimi.teams.approval.api.AcceptanceRecordDto.class);
+    when(verification.taskId()).thenReturn("task-1");
+    when(verification.artifactVersionIds()).thenReturn(List.of("v2", "v3"));
+    when(verification.round()).thenReturn(2);
+    when(approvals.findPendingVerification("team-1", "check"))
+        .thenReturn(java.util.Optional.of(verification));
+    var trigger = mock(MailboxItemDto.class);
+    when(trigger.triggerRefType()).thenReturn("VERIFICATION");
+    when(trigger.triggerRefId()).thenReturn("check");
+    when(trigger.taskId()).thenReturn("task-1");
     ContextGrpcService ctxGrpc =
         new ContextGrpcService(
             facade,
+            approvals,
             (task, member) ->
                 "task-1".equals(task) && "agent-1".equals(member)
                     ? java.util.Optional.of(
@@ -165,7 +177,7 @@ class MailboxGrpcServicesTest {
                 List.of(),
                 assigned,
                 List.of(),
-                List.of(),
+                List.of(trigger),
                 null,
                 20L,
                 false));
@@ -177,6 +189,9 @@ class MailboxGrpcServicesTest {
             .setForceBootstrap(true)
             .build(),
         ctxObs);
+    assertThat(ctxObs.values.get(0).getTriggers(0).getVerificationArtifactVersionIdsList())
+        .containsExactly("v2", "v3");
+    assertThat(ctxObs.values.get(0).getTriggers(0).getVerificationRound()).isEqualTo(2);
     assertThat(ctxObs.values.get(0).getBootstrap()).isTrue();
     assertThat(ctxObs.values.get(0).getTask().getHandoffSummary()).isEqualTo("交接说明");
     assertThat(ctxObs.values.get(0).getTask().getHandoffProgress()).isEqualTo("已核对");

@@ -25,4 +25,12 @@ public record PersonalWorkbenchDto(
     boolean unreadNotificationOverflow,
     String unreadDisplayText,
     List<MyProjectBriefDto> projects,
-    List<MyTeamBriefDto> teams) {}
+    List<MyTeamBriefDto> teams,
+    List<CreatedTask> createdTasks) {
+  public record CreatedTask(
+      String teamId,
+      String taskId,
+      String title,
+      String status,
+      java.time.LocalDateTime createTime) {}
+}

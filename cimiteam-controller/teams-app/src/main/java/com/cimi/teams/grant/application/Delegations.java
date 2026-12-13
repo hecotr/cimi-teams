@@ -3,6 +3,8 @@ package com.cimi.teams.grant.application;
 import com.cimi.teams.audit.api.AuditFacade;
 import com.cimi.teams.audit.api.RecordAuditCommand;
 import com.cimi.teams.grant.api.DelegationRevoked;
+import com.cimi.teams.notification.api.NotificationFacade;
+import com.cimi.teams.notification.api.SendNotificationCommand;
 import com.cimi.teams.org.api.OrgFacade;
 import com.cimi.teams.platform.core.error.BizException;
 import com.cimi.teams.platform.core.error.CommonErrorCode;
@@ -18,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class Delegations {
+  private final NotificationFacade notifications;
   private final JdbcTemplate db;
   private final OrgFacade org;
   private final TaskFacade tasks;
@@ -25,11 +28,13 @@ public class Delegations {
   private final ApplicationEventPublisher events;
 
   public Delegations(
+      NotificationFacade notifications,
       JdbcTemplate db,
       OrgFacade org,
       TaskFacade tasks,
       AuditFacade audit,
       ApplicationEventPublisher events) {
+    this.notifications = notifications;
     this.db = db;
     this.org = org;
     this.tasks = tasks;
@@ -43,7 +48,8 @@ public class Delegations {
       String memberId,
       String connector,
       String operation,
-      Instant expiresAt) {}
+      Instant expiresAt,
+      int version) {}
 
   private boolean eligible(String team, String member, String actor) {
     return org.findTeamById(team).filter(t -> "ACTIVE".equals(t.status())).isPresent()
@@ -100,7 +106,7 @@ values(?,?,?,?,?,?,?,?,?,?)
   public List<Delegation> list(String actor) {
     return db.query(
 """
-select id,task_id,member_id,connector,operation,expires_at from gr_delegation where create_by=? and revoked_at is null and is_delete=0 and expires_at>clock_timestamp() order by create_time desc
+select id,task_id,member_id,connector,operation,expires_at,version from gr_delegation where create_by=? and revoked_at is null and expired_at is null and is_delete=0 and expires_at>clock_timestamp() order by create_time desc
 """,
         (rs, n) ->
             new Delegation(
@@ -109,7 +115,8 @@ select id,task_id,member_id,connector,operation,expires_at from gr_delegation wh
                 rs.getString(3),
                 rs.getString(4),
                 rs.getString(5),
-                rs.getTimestamp(6).toInstant()),
+                rs.getTimestamp(6).toInstant(),
+                rs.getInt(7)),
         actor);
   }
 
@@ -118,7 +125,7 @@ select id,task_id,member_id,connector,operation,expires_at from gr_delegation wh
     var teams =
         db.queryForList(
 """
-select team_id from gr_delegation where id=? and task_id=? and member_id=? and connector=? and operation=? and create_by=? and revoked_at is null and is_delete=0 and expires_at>clock_timestamp()
+select team_id from gr_delegation where id=? and task_id=? and member_id=? and connector=? and operation=? and create_by=? and revoked_at is null and expired_at is null and is_delete=0 and expires_at>clock_timestamp()
 """,
             String.class,
             id,
@@ -128,6 +135,94 @@ select team_id from gr_delegation where id=? and task_id=? and member_id=? and c
             operation,
             actor);
     return !teams.isEmpty() && eligible(teams.get(0), member, actor);
+  }
+
+  @Transactional(rollbackFor = Exception.class)
+  public void renew(String id, Integer expected, Instant expires, String actor) {
+    if (expected == null || expires == null || !expires.isAfter(Instant.now()))
+      throw new BizException(CommonErrorCode.COMMON_4000, "请提供版本和有效的续期时间");
+    var owner =
+        db
+            .query(
+                "select team_id,member_id,task_id from gr_delegation where id=? and create_by=? and is_delete=0 for update",
+                (rs, n) -> new Owner(rs.getString(1), rs.getString(2), rs.getString(3)),
+                id,
+                actor)
+            .stream()
+            .findFirst()
+            .orElseThrow(this::denied);
+    if (!eligible(owner.team(), owner.member(), actor)
+        || tasks
+            .findTaskById(owner.task())
+            .filter(
+                t ->
+                    !t.archived()
+                        && !"CANCELLED".equals(t.status())
+                        && !"COMPLETED".equals(t.status()))
+            .isEmpty()) throw denied();
+    if (db.update(
+            """
+      update gr_delegation set expires_at=?,reminded_at=null,version=version+1,update_time=now(),update_by=?
+      where id=? and version=? and revoked_at is null and expired_at is null and expires_at>clock_timestamp() and expires_at<?
+      """,
+            Timestamp.from(expires),
+            actor,
+            id,
+            expected,
+            Timestamp.from(expires))
+        != 1) throw new BizException(CommonErrorCode.COMMON_4090, "委托已失效、版本冲突或未延长期限");
+    record(actor, "grant.renew", id, owner.team());
+  }
+
+  private record Owner(String team, String member, String task) {}
+
+  private record Due(
+      String id, String owner, String team, String root, String member, boolean expired) {}
+
+  @Transactional(rollbackFor = Exception.class)
+  public void scan() {
+    var due =
+        db.query(
+            """
+      select id,create_by,team_id,root_task_id,member_id,expires_at<=statement_timestamp()
+      from gr_delegation where is_delete=0 and revoked_at is null and expired_at is null
+      and expires_at<=statement_timestamp()+interval '24 hours'
+      and (reminded_at is null or expires_at<=statement_timestamp())
+      order by expires_at,id limit 100 for update skip locked
+      """,
+            (rs, n) ->
+                new Due(
+                    rs.getString(1),
+                    rs.getString(2),
+                    rs.getString(3),
+                    rs.getString(4),
+                    rs.getString(5),
+                    rs.getBoolean(6)));
+    for (var grant : due) {
+      if (grant.expired()) {
+        db.update(
+            "update gr_delegation set expired_at=now(),version=version+1,update_time=now(),update_by='SYSTEM' where id=?",
+            grant.id());
+        events.publishEvent(
+            new DelegationRevoked(grant.team(), grant.root(), grant.member(), "SYSTEM"));
+        record("SYSTEM", "grant.expire", grant.id(), grant.team());
+      } else {
+        db.update(
+            "update gr_delegation set reminded_at=now(),update_time=now(),update_by='SYSTEM' where id=?",
+            grant.id());
+      }
+      notifications.sendNotification(
+          new SendNotificationCommand(
+              grant.owner(),
+              "SYSTEM",
+              grant.expired() ? "DELEGATION_EXPIRED" : "DELEGATION_EXPIRING",
+              "HIGH",
+              grant.expired() ? "个人委托已到期" : "个人委托即将到期",
+              grant.expired() ? "本次委托已失效，相关成员会话已隔离。" : "委托将在 24 小时内到期，如需继续使用请及时续期。",
+              "DELEGATION",
+              grant.id(),
+              null));
+    }
   }
 
   private BizException denied() {
@@ -147,7 +242,7 @@ select team_id,root_task_id,member_id from gr_delegation where id=? and create_b
             actor);
     if (rows.isEmpty()) throw denied();
     if (db.update(
-            "update gr_delegation set revoked_at=now(),update_time=now(),update_by=? where id=? and revoked_at is null",
+            "update gr_delegation set revoked_at=now(),update_time=now(),version=version+1,update_by=? where id=? and revoked_at is null and expired_at is null",
             actor,
             id)
         == 0) return;
@@ -159,7 +254,7 @@ select team_id,root_task_id,member_id from gr_delegation where id=? and create_b
     audit.record(
         new RecordAuditCommand(
             actor,
-            "USER",
+            "SYSTEM".equals(actor) ? "SYSTEM" : "USER",
             null,
             action,
             "DELEGATION",
@@ -167,7 +262,7 @@ select team_id,root_task_id,member_id from gr_delegation where id=? and create_b
             team,
             null,
             null,
-            "WEB",
+            "SYSTEM".equals(actor) ? "SYSTEM" : "WEB",
             null,
             "SUCCESS"));
   }

@@ -3,7 +3,6 @@ package com.cimi.teams.session.application;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.cimi.teams.agent.api.AgentFacade;
 import com.cimi.teams.agent.api.AgentProfileDto;
-import com.cimi.teams.definition.api.CollabDefinitionDto;
 import com.cimi.teams.definition.api.DefinitionFacade;
 import com.cimi.teams.org.api.OrgFacade;
 import com.cimi.teams.org.api.TeamMemberDto;
@@ -25,6 +24,7 @@ import com.cimi.teams.session.infrastructure.MemberSessionEntity;
 import com.cimi.teams.session.infrastructure.MemberSessionMapper;
 import com.cimi.teams.session.infrastructure.TeamSessionEntity;
 import com.cimi.teams.session.infrastructure.TeamSessionMapper;
+import com.cimi.teams.task.api.TaskWorkflow;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -55,6 +55,7 @@ public class SessionApplicationService implements SessionFacade {
   private static final List<String> REUSABLE_MEMBER_STATUSES =
       List.of(MemberSessionStatus.ACTIVE.name(), MemberSessionStatus.PAUSED.name());
 
+  private final TaskWorkflow workflows;
   private final TeamSessionMapper teamSessionMapper;
   private final MemberSessionMapper memberSessionMapper;
   private final OrgFacade orgFacade;
@@ -73,12 +74,14 @@ public class SessionApplicationService implements SessionFacade {
    */
   @Autowired
   public SessionApplicationService(
+      TaskWorkflow workflows,
       TeamSessionMapper teamSessionMapper,
       MemberSessionMapper memberSessionMapper,
       OrgFacade orgFacade,
       DefinitionFacade definitionFacade,
       AgentFacade agentFacade) {
     this(
+        workflows,
         teamSessionMapper,
         memberSessionMapper,
         orgFacade,
@@ -98,12 +101,14 @@ public class SessionApplicationService implements SessionFacade {
    * @param clock 时钟实例
    */
   SessionApplicationService(
+      TaskWorkflow workflows,
       TeamSessionMapper teamSessionMapper,
       MemberSessionMapper memberSessionMapper,
       OrgFacade orgFacade,
       DefinitionFacade definitionFacade,
       AgentFacade agentFacade,
       Clock clock) {
+    this.workflows = workflows;
     this.teamSessionMapper =
         Objects.requireNonNull(teamSessionMapper, "teamSessionMapper must not be null");
     this.memberSessionMapper =
@@ -130,13 +135,32 @@ public class SessionApplicationService implements SessionFacade {
     TeamSessionEntity existing =
         findExistingTeamSession(
             normalizedTeamId, sessionKind, normalizedConversationId, rootTaskId);
+    if (existing == null) {
+      teamSessionMapper.lockConversation(
+          "SESSION:" + normalizedTeamId + ":" + normalizedConversationId);
+      existing =
+          findExistingTeamSession(
+              normalizedTeamId, sessionKind, normalizedConversationId, rootTaskId);
+    }
     if (existing != null) {
+      if (!normalizedTeamId.equals(existing.getTeamId())
+          || !normalizedConversationId.equals(existing.getConversationId()))
+        throw new BizException(CommonErrorCode.COMMON_4090, "任务会话不匹配");
       return toTeamSessionDto(existing);
     }
 
     TeamSummaryDto team = orgFacade.requireActiveTeam(normalizedTeamId);
-    CollabDefinitionDto definition =
-        definitionFacade.getEffectiveDefinitionForTeam(normalizedTeamId);
+    var root =
+        sessionKind == TeamSessionKind.TASK
+            ? workflows.rootForConversation(normalizedTeamId, normalizedConversationId)
+            : java.util.Optional.<TaskWorkflow.Root>empty();
+    if (sessionKind == TeamSessionKind.TASK
+        && (root.isEmpty() || !root.get().id().equals(rootTaskId.trim())))
+      throw new BizException(CommonErrorCode.COMMON_4090, "根任务与会话不匹配");
+    String version =
+        root.map(TaskWorkflow.Root::versionId)
+            .orElseGet(
+                () -> definitionFacade.getEffectiveDefinitionForTeam(normalizedTeamId).versionId());
 
     TeamSessionEntity entity = new TeamSessionEntity();
     entity.setTeamId(normalizedTeamId);
@@ -145,7 +169,7 @@ public class SessionApplicationService implements SessionFacade {
         team.currentVersionId() != null && !team.currentVersionId().isBlank()
             ? team.currentVersionId()
             : DEFAULT_VERSION_PLACEHOLDER);
-    entity.setCollabDefinitionVersionId(definition.versionId());
+    entity.setCollabDefinitionVersionId(version);
     entity.setSnapshot(EMPTY_JSON_OBJECT);
     entity.setRootTaskId(rootTaskId != null && !rootTaskId.isBlank() ? rootTaskId.trim() : null);
     entity.setConversationId(normalizedConversationId);
@@ -552,6 +576,30 @@ public class SessionApplicationService implements SessionFacade {
         entity.getVersion(),
         entity.getCreateTime(),
         entity.getUpdateTime());
+  }
+
+  @Override
+  @Transactional(rollbackFor = Exception.class)
+  public TeamSessionDto forMessage(String team, String conversation, String sessionId) {
+    if (sessionId != null && !sessionId.isBlank()) {
+      return findTeamSessionById(sessionId)
+          .filter(
+              s ->
+                  team.equals(s.teamId())
+                      && conversation.equals(s.conversationId())
+                      && "ACTIVE".equals(s.status()))
+          .orElseThrow(() -> new BizException(CommonErrorCode.COMMON_4090, "协作会话不匹配或已关闭"));
+    }
+    var root = workflows.rootForConversation(team, conversation);
+    var resolved =
+        ensureTeamSession(
+            team,
+            root.isPresent() ? "TASK" : "DISCUSSION",
+            conversation,
+            root.map(TaskWorkflow.Root::id).orElse(null));
+    if (!"ACTIVE".equals(resolved.status()))
+      throw new BizException(CommonErrorCode.COMMON_4090, "协作会话已关闭");
+    return resolved;
   }
 
   @Override

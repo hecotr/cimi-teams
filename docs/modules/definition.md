@@ -167,4 +167,58 @@ com.cimi.teams.definition
 
 ## V25 模式与静态验收
 
-发布可传 mode 和 reviewers。省略 mode 沿用 STAGED，此时 stages 必须非空。DIRECT 与 LEADER_CENTRALIZED 传空 stages，分别关闭和开启真人未指定成员时由 Leader 默认响应。reviewers 是同一团队活跃 Agent 成员 ID 的去重列表。历史查询返回对应版本的模式和名单。旧任务沿用创建时的静态名单。圆桌配置尚未开放。
+发布可传 mode 和 reviewers。省略 mode 沿用 STAGED，此时 stages 必须非空。DIRECT 与 LEADER_CENTRALIZED 传空 stages，分别关闭和开启真人未指定成员时由 Leader 默认响应。reviewers 是同一团队活跃 Agent 成员 ID 的去重列表。历史查询返回对应版本的模式和名单。旧任务沿用创建时的静态名单。圆桌配置见 V29。
+
+## V28 草稿、预览和任务策略
+
+以下路径相对于 `/api/v1/teams/{teamId}/collab-definition/versions`。管理操作要求当前用户为启用团队的所有者。每个团队最多保留一份活动草稿，已发布版本不可删除。
+
+| 方法与路径 | 用途 |
+|---|---|
+| PUT `/draft` | 用发布请求体新建草稿，返回 revision 和 input。已有草稿时返回冲突 |
+| GET `/draft` | 读取当前草稿。没有草稿时返回 404 |
+| PUT `/draft?revision=…` | 替换整份草稿，返回新的 revision |
+| POST `/{versionId}/copy` | 从本团队历史版本复制配置到新草稿，名称和 expectedVersion 采用当前定义的值 |
+| DELETE `/draft?revision=…` | 删除指定修订的草稿 |
+| POST `/preview` | 校验发布请求体，返回合并后的 autonomy 和 defaults，不写入数据 |
+| POST `/draft/publish?revision=…` | 校验草稿并发布，成功后移除草稿，失败保留原修订 |
+
+草稿允许暂存未完成的配置。发布同时检查草稿 revision 和请求体中的 expectedVersion。已有发布接口仍可直接使用。历史查询增加 autonomyPolicy 和 taskDefaults。以下为首次发布的请求示例。
+
+```json
+{
+  "name": "交付流程",
+  "expectedVersion": 0,
+  "mode": "STAGED",
+  "stages": [{"name":"设计","approvalRequired":true},{"name":"开发"},{"name":"测试"}],
+  "autonomyPolicy": {
+    "createTask": ["OWNER", "ADMIN", "HUMAN_MEMBER"],
+    "createSubtask": ["LEADER", "OWNER"],
+    "assignTask": ["OWNER"],
+    "claimTask": ["AGENT"],
+    "editDependency": ["OWNER", "ADMIN"]
+  },
+  "taskDefaults": {"completionCriteria":"附验收报告","acceptanceMode":"MANUAL"}
+}
+```
+
+自治策略按操作覆盖旧版本，省略的操作继续沿用，空数组禁止所有人执行。角色按任一匹配，支持 OWNER、ADMIN、MEMBER、LEADER、HUMAN_MEMBER、AGENT 和 ANY_MEMBER。只有活跃的非观察者成员可操作。旧版未定义的 createTask 默认 ANY_MEMBER。创建时指定执行者需同时满足 assignTask，拆分时附带前置任务还需 editDependency。
+
+省略整个 taskDefaults 会沿用上版默认值。提供该对象时完整替换默认值，验收方式可选 SELF 或 MANUAL，缺省为 SELF。任务显式给出的完成条件和验收方式优先。新根任务在创建时固定版本，子任务继承父任务版本。已固定版本的任务按原策略和成员当前角色检查权限。没有版本号的历史任务使用内置策略。
+
+## V29 固定轮次圆桌
+
+草稿、预览和发布共用以下配置。participants 是有序的团队成员 ID，必须是至少两名互不重复的本团队活跃 Agent。rounds 为正整数，每位参与者各发言一次算一轮。只有 ROUNDTABLE 模式可传 roundtable，stages 传空数组。版本历史和草稿复制保留名单顺序与轮次。
+
+```json
+{
+  "name": "方案评审",
+  "expectedVersion": 0,
+  "mode": "ROUNDTABLE",
+  "instructions": "评估迁移方案，最后一位总结分歧。",
+  "stages": [],
+  "roundtable": {"participants": ["agent-member-a", "agent-member-b"], "rounds": 2}
+}
+```
+
+新版本只影响新会话及新根任务。圆桌发言和停止规则见 [路由与 Guard](router-guard.md#v29-圆桌发言与停止)。

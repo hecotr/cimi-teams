@@ -52,6 +52,11 @@ public class ImFacadeImpl implements ImFacade {
   }
 
   @Override
+  public Optional<String> verificationReference(String conversationId, String messageId) {
+    return messageService.verificationReference(conversationId, messageId);
+  }
+
+  @Override
   public MessageDto sendMessage(SendMessageCommand command) {
     return messageService.sendMessage(command);
   }
@@ -90,5 +95,10 @@ public class ImFacadeImpl implements ImFacade {
   @Override
   public void kickUserConnections(String userId, String reason) {
     conversationService.kickUserConnections(userId, reason);
+  }
+
+  @Override
+  public java.util.Optional<ConversationRef> visibleConversation(String id, String user) {
+    return conversationService.visibleConversation(id, user);
   }
 }

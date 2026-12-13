@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @ConditionalOnTeamsRole(TeamsRole.API)
-@RequestMapping("/api/v1/tasks/{taskId}/stage")
+@RequestMapping("/api/v1")
 public class TaskStageController {
   private final TaskStages stages;
   private final CurrentUserResolver users;
@@ -24,16 +24,33 @@ public class TaskStageController {
     this.users = users;
   }
 
-  @GetMapping
+  @GetMapping("/tasks/{taskId}/stage")
   public ApiResponse<TaskStages.View> read(@PathVariable("taskId") String id) {
     return ApiResponse.ok(stages.read(id, users.requireCurrentUser().userId()));
   }
 
-  @PostMapping("/{action}")
+  public record SkipRequest(String reason) {}
+
+  @PostMapping("/tasks/{taskId}/stage/skip-hook")
+  public ApiResponse<TaskStages.View> skipHook(
+      @PathVariable("taskId") String id,
+      @RequestParam("revision") int revision,
+      @org.springframework.web.bind.annotation.RequestBody SkipRequest request) {
+    return ApiResponse.ok(
+        stages.skipHook(id, revision, request.reason(), users.requireCurrentUser().userId()));
+  }
+
+  @PostMapping("/tasks/{taskId}/stage/{action}")
   public ApiResponse<TaskStages.View> move(
       @PathVariable("taskId") String id,
       @PathVariable("action") TaskStages.Action action,
       @RequestParam("revision") int revision) {
     return ApiResponse.ok(stages.move(id, action, revision, users.requireCurrentUser().userId()));
+  }
+
+  @GetMapping("/teams/{teamId}/workbench/stages")
+  public ApiResponse<java.util.List<TaskStages.StageSummary>> board(
+      @PathVariable("teamId") String team) {
+    return ApiResponse.ok(stages.board(team, users.requireCurrentUser().userId()));
   }
 }

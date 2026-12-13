@@ -12,6 +12,7 @@ import java.util.Optional;
  * 游标推进（R19）及 MCP 短期凭证生命周期（R24）。
  */
 public interface SessionFacade {
+  TeamSessionDto forMessage(String teamId, String conversationId, String sessionId);
 
   /**
    * 幂等确保指定团队会话对应的协作会话（{@code sess_team_session}）存在。

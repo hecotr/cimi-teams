@@ -134,3 +134,9 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home \
 | `SessionApplicationServiceTest` | 8 | `ensureTeamSession` 幂等创建/复用、`ensureMemberSession` Agent 创建与真人拦截、`updateProviderSessionId`、`advanceConsumedSeq` 单调推进与防回退、`issueMcpCredential` 仅存哈希与 `workerId`、`validateMcpCredential` 全场景 `MCP_4031` 拦截、`revokeCredentialIfHolderChanged` 换主作废、`TeamMemberRemovedEvent` 级联吊销并关闭会话 |
 | `SessionControllerTest` | 3 | `@ConditionalOnTeamsRole(TeamsRole.API)` 角色门禁、`GET /api/v1/teams/{teamId}/sessions` 与 `GET /api/v1/member-sessions/{id}` 正常响应及 `404 COMMON_4040` |
 | `ArchitectureTest` & `ModularityTest` | 2 | 验证 `com.cimi.teams.session.domain` 零 Spring/MyBatis/Kafka 依赖及 Spring Modulith `@NamedInterface("api")` 边界合规 |
+
+## V29 会话版本与并发创建
+
+路由使用 SessionFacade.forMessage 定位协作会话。显式会话 ID 必须对应当前团队、聊天和 ACTIVE 会话。未传 ID 时按团队及聊天查找根任务，任务会话沿用根任务的 workflow_version_id，普通讨论在首次创建时绑定团队当前版本。后续发布不会切换已存在的会话。旧数据中没有绑定版本的根任务在首次建会话时使用团队生效版本。
+
+首次创建按团队和聊天加事务锁并重新查询，已有会话直接复用。消息路由、Guard、领取并发限制及 Worker 上下文读取同一协作版本。成员活跃状态和预算仍实时检查。验证订阅与人工 @ 均先取得会话再加验证记录锁。

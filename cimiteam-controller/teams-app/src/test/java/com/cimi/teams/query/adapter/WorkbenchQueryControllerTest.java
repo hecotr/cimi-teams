@@ -39,7 +39,8 @@ class WorkbenchQueryControllerTest {
   void workbenchEndpointsDelegateToFacade() {
     when(workbenchQueryFacade.getPersonalWorkbench("u-1", null, null))
         .thenReturn(
-            new PersonalWorkbenchDto("u-1", 2L, 0L, Map.of(), 5, false, "5", List.of(), List.of()));
+            new PersonalWorkbenchDto(
+                "u-1", 2L, 0L, Map.of(), 5, false, "5", List.of(), List.of(), List.of()));
     when(workbenchQueryFacade.getTeamWorkbench("u-1", "team-1", false))
         .thenReturn(
             new TeamWorkbenchDto(

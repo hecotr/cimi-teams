@@ -1515,4 +1515,10 @@ public class WorkspaceApplicationService implements WorkspaceFacade {
     var artifact = artifactMapper.selectById(version.getArtifactId());
     return artifact != null && rootId.equals(artifact.getRootTaskId());
   }
+
+  @Override
+  public Optional<ArtifactRef> artifactRef(String id) {
+    return Optional.ofNullable(artifactMapper.selectById(id))
+        .map(a -> new ArtifactRef(a.getTeamId(), a.getTaskId(), a.getName(), a.getVisibility()));
+  }
 }

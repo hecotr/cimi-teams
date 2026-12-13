@@ -12,6 +12,7 @@ import com.cimi.teams.approval.api.TodoCreatedEvent;
 import com.cimi.teams.approval.api.TodoDecidedEvent;
 import com.cimi.teams.approval.api.TodoSummaryDto;
 import com.cimi.teams.approval.api.TodoVoidedEvent;
+import com.cimi.teams.approval.api.VerificationRequested;
 import com.cimi.teams.approval.domain.AcceptanceStatus;
 import com.cimi.teams.approval.domain.HumanTodoStatus;
 import com.cimi.teams.approval.domain.HumanTodoType;
@@ -169,6 +170,27 @@ public class ApprovalApplicationService implements ApprovalFacade {
     this.orgFacade = Objects.requireNonNull(orgFacade);
     this.eventPublisher = Objects.requireNonNull(eventPublisher);
     this.objectMapper = objectMapper == null ? new ObjectMapper() : objectMapper;
+  }
+
+  @Override
+  @Transactional(rollbackFor = Exception.class)
+  public void voidResourceRequest(String todoId, String grantId, String actor) {
+    var todo = humanTodoMapper.selectById(todoId);
+    if (todo == null
+        || !"RESOURCE_GRANT".equals(todo.getTargetType())
+        || !grantId.equals(todo.getTargetId())) return;
+    String reason = "GRANT_REVOKED";
+    if (humanTodoMapper.voidOpenById(todoId, reason, actor, LocalDateTime.now(BEIJING_ZONE)) == 1)
+      eventPublisher.publishEvent(
+          TodoVoidedEvent.of(
+              todoId,
+              todo.getKind(),
+              todo.getTeamId(),
+              todo.getTaskId(),
+              todo.getActivationId(),
+              todo.getTargetType(),
+              grantId,
+              reason));
   }
 
   /** {@inheritDoc} */
@@ -562,8 +584,21 @@ public class ApprovalApplicationService implements ApprovalFacade {
 
     record.setTodoId(createdTodo.id());
     acceptanceRecordMapper.updateById(record);
+    if (verification)
+      eventPublisher.publishEvent(new VerificationRequested(record.getId(), taskId, teamId));
 
     return toAcceptanceDto(record, cleanVersionIds);
+  }
+
+  @Override
+  public Optional<AcceptanceRecordDto> findPendingVerification(String teamId, String id) {
+    return Optional.ofNullable(acceptanceRecordMapper.selectById(id))
+        .filter(
+            r ->
+                teamId.equals(r.getTeamId())
+                    && VERIFICATION.equals(r.getPurpose())
+                    && AcceptanceStatus.PENDING.name().equals(r.getStatus()))
+        .map(r -> toAcceptanceDto(r, readStringListJson(r.getArtifactVersionIds())));
   }
 
   /** {@inheritDoc} */
@@ -692,7 +727,8 @@ public class ApprovalApplicationService implements ApprovalFacade {
       entity.setReadAt(now);
       entity.setUpdateBy(normalizedUserId);
       entity.setUpdateTime(now);
-      humanTodoMapper.updateById(entity);
+      if (humanTodoMapper.markRead(normalizedTodoId, normalizedUserId, now) != 1)
+        throw new BizException(CommonErrorCode.COMMON_4090, "处理人已变更");
     }
     return toTodoDto(entity, now);
   }

@@ -23,6 +23,7 @@ import com.cimi.teams.org.api.TeamSummaryDto;
 import com.cimi.teams.platform.core.error.BizException;
 import com.cimi.teams.platform.core.error.CommonErrorCode;
 import com.cimi.teams.platform.core.id.IdGenerator;
+import com.cimi.teams.session.api.SessionFacade;
 import com.cimi.teams.task.api.TaskFacade;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
@@ -56,6 +57,7 @@ public class GuardApplicationService implements GuardFacade {
   private static final String TODO_KIND_GUARD_CONTINUE = "GUARD_CONTINUE";
   private static final String TARGET_TYPE_GUARD_EVENT = "GUARD_EVENT";
 
+  private final SessionFacade sessions;
   private final DefinitionFacade definitionFacade;
   private final TaskFacade taskFacade;
   private final ApprovalFacade approvalFacade;
@@ -79,6 +81,7 @@ public class GuardApplicationService implements GuardFacade {
    */
   @Autowired
   public GuardApplicationService(
+      SessionFacade sessions,
       DefinitionFacade definitionFacade,
       TaskFacade taskFacade,
       ApprovalFacade approvalFacade,
@@ -88,6 +91,7 @@ public class GuardApplicationService implements GuardFacade {
       ApplicationEventPublisher eventPublisher,
       ObjectProvider<ObjectMapper> objectMapperProvider) {
     this(
+        sessions,
         definitionFacade,
         taskFacade,
         approvalFacade,
@@ -111,6 +115,7 @@ public class GuardApplicationService implements GuardFacade {
    * @param objectMapper Jackson 3 ObjectMapper
    */
   public GuardApplicationService(
+      SessionFacade sessions,
       DefinitionFacade definitionFacade,
       TaskFacade taskFacade,
       ApprovalFacade approvalFacade,
@@ -119,6 +124,7 @@ public class GuardApplicationService implements GuardFacade {
       PingPongCounterStore pingPongCounterStore,
       ApplicationEventPublisher eventPublisher,
       ObjectMapper objectMapper) {
+    this.sessions = sessions;
     this.definitionFacade =
         Objects.requireNonNull(definitionFacade, "definitionFacade must not be null");
     this.taskFacade = Objects.requireNonNull(taskFacade, "taskFacade must not be null");
@@ -139,7 +145,15 @@ public class GuardApplicationService implements GuardFacade {
       throw new BizException(CommonErrorCode.COMMON_4000, "teamId 与 teamSessionId 不能为空");
     }
 
-    GuardPolicyDto policy = definitionFacade.getEffectiveGuardPolicy(command.teamId());
+    GuardPolicyDto policy =
+        sessions
+            .findTeamSessionById(command.teamSessionId())
+            .map(
+                s ->
+                    definitionFacade
+                        .versionForTeam(command.teamId(), s.collabDefinitionVersionId())
+                        .guardPolicy())
+            .orElseGet(() -> definitionFacade.getEffectiveGuardPolicy(command.teamId()));
 
     // 1. R27 任务暂停/取消围栏校验：链式唤醒 (chainDepth > 0) 一律拒绝并落 gd_guard_event
     if (command.taskId() != null && !command.taskId().isBlank() && command.chainDepth() > 0) {

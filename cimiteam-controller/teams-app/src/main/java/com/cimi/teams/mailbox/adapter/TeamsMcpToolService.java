@@ -2,6 +2,7 @@ package com.cimi.teams.mailbox.adapter;
 
 import com.cimi.teams.bootstrap.ConditionalOnTeamsRole;
 import com.cimi.teams.bootstrap.TeamsRole;
+import com.cimi.teams.grant.api.ResourceAccess;
 import com.cimi.teams.im.api.ImFacade;
 import com.cimi.teams.im.api.MentionInput;
 import com.cimi.teams.im.api.MessageDto;
@@ -44,6 +45,7 @@ public class TeamsMcpToolService {
   private static final int DEFAULT_READ_LIMIT = 50;
   private static final int MAX_READ_LIMIT = 100;
 
+  private final ResourceAccess access;
   private final MailboxFacade mailboxFacade;
   private final ImFacade imFacade;
   private final TaskFacade taskFacade;
@@ -61,7 +63,9 @@ public class TeamsMcpToolService {
       MailboxFacade mailboxFacade,
       ImFacade imFacade,
       TaskFacade taskFacade,
-      WorkspaceFacade workspaceFacade) {
+      WorkspaceFacade workspaceFacade,
+      ResourceAccess access) {
+    this.access = access;
     this.mailboxFacade = mailboxFacade;
     this.imFacade = imFacade;
     this.taskFacade = taskFacade;
@@ -312,6 +316,27 @@ public class TeamsMcpToolService {
     result.put("versionId", published.version().id());
     result.put("versionNo", published.version().versionNo());
     return result;
+  }
+
+  @Tool(name = "check_resource_access", description = "校验当前任务的资源权限，可请求团队所有者审批。结果不包含外部凭证。")
+  public ResourceAccess.Decision resourceAccess(
+      @ToolParam(description = "当前执行的 Bearer 凭证") String authorization,
+      @ToolParam(description = "资源类型") String kind,
+      @ToolParam(description = "资源标识") String resource,
+      @ToolParam(description = "操作名称") String operation,
+      @ToolParam(description = "缺少确认时是否申请审批") boolean request) {
+    var ctx = authenticate(authorization);
+    return access.check(
+        new ResourceAccess.Execution(
+            ctx.teamId(),
+            ctx.taskId(),
+            ctx.teamMemberId(),
+            ctx.memberSessionId(),
+            ctx.activationId()),
+        kind,
+        resource,
+        operation,
+        request);
   }
 
   private McpActiveActivationDto authenticate(String authorization) {

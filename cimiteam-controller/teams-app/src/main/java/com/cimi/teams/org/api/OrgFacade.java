@@ -37,6 +37,8 @@ public interface OrgFacade {
    */
   List<TeamMemberDto> listActiveMembers(String teamId);
 
+  List<String> activeTeamIds(String userId);
+
   /**
    * 查询指定团队当前的活跃 Leader 成员。
    *

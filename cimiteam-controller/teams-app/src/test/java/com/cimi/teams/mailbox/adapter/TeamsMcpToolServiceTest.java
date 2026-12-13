@@ -53,7 +53,13 @@ class TeamsMcpToolServiceTest {
     imFacade = mock(ImFacade.class);
     taskFacade = mock(TaskFacade.class);
     workspaceFacade = mock(WorkspaceFacade.class);
-    mcpToolService = new TeamsMcpToolService(mailboxFacade, imFacade, taskFacade, workspaceFacade);
+    mcpToolService =
+        new TeamsMcpToolService(
+            mailboxFacade,
+            imFacade,
+            taskFacade,
+            workspaceFacade,
+            mock(com.cimi.teams.grant.api.ResourceAccess.class));
   }
 
   @Test

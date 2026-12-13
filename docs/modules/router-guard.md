@@ -139,3 +139,16 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home \
 | `RouterApplicationServiceTest` | 5 | `MessageCreatedEvent` 自动路由与事件发布、Guard 拦截覆写 `GUARD_BLOCKED`、`NONE` 跳过 Guard、`messageId` 幂等防重、路由历史查询 |
 | `RouterControllerTest` | 2 | `@ConditionalOnTeamsRole(TeamsRole.API)` 注解与 `GET /api/v1/conversations/{conversationId}/route-decisions` 响应信封 |
 | `ArchitectureTest` & `ModularityTest` | 2 | 验证 `guard.domain` / `router.domain` 零框架依赖及 Spring Modulith 模块边界合规 |
+
+## V29 圆桌发言与停止
+
+圆桌使用会话绑定版本的参与者顺序和轮次。每个协作会话只能启动一次圆桌。首条可供 Agent 读取、没有显式提及的真人 NORMAL 消息唤醒首位参与者。真人显式 @ 仍走普通路由，不改变轮次。旁白、系统消息和不可读消息不推进圆桌。
+
+轮到的 Agent 发送一条可读 NORMAL 消息后，系统计一次发言，按名单顺序唤醒下一位。其他参与者提前发言、重复投递同一消息或真人补充说明均不推进。每轮全员各发言一次。所有发言完成后进入 COMPLETED。下一位已停用时进入 INACTIVE，Guard 拦截时进入 GUARD_BLOCKED。预算仍在领取时检查。
+
+| 请求 | 权限及结果 |
+|---|---|
+| GET `/api/v1/team-sessions/{id}/roundtable` | 团队所有者或活跃真人成员查询 status、completedTurns 和 waitingFor。尚未启动时返回 404 |
+| POST `/api/v1/team-sessions/{id}/roundtable/stop` | 所有者将 RUNNING 改为 STOPPED。重复停止保留终态 |
+
+id 是协作会话 ID。每次轮换或停止都会取消该会话未领取的 ROUNDTABLE_TURN 待办。已领取的执行可继续返回消息，停止后的消息不会重新开启圆桌。Worker 上下文中的 response_mode 为 ROUNDTABLE。结论整理可写入协作说明，系统不自动生成总结。

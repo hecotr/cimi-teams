@@ -52,7 +52,12 @@ class RouterApplicationServiceTest {
     routeDecisionMapper = mock(RouteDecisionMapper.class);
     eventPublisher = mock(ApplicationEventPublisher.class);
 
-    when(definitionFacade.getEffectiveDefinitionForTeam("team-1")).thenReturn(sampleDefinition());
+    var sessions = mock(com.cimi.teams.session.api.SessionFacade.class);
+    var session = mock(com.cimi.teams.session.api.TeamSessionDto.class);
+    when(session.id()).thenReturn("sess-1");
+    when(session.collabDefinitionVersionId()).thenReturn("version-1");
+    when(sessions.forMessage(any(), any(), any())).thenReturn(session);
+    when(definitionFacade.versionForTeam("team-1", "version-1")).thenReturn(sampleDefinition());
     when(orgFacade.listActiveMembers("team-1"))
         .thenReturn(
             List.of(
@@ -65,6 +70,8 @@ class RouterApplicationServiceTest {
 
     service =
         new RouterApplicationService(
+            sessions,
+            mock(RoundtableTurns.class),
             definitionFacade,
             orgFacade,
             guardFacade,

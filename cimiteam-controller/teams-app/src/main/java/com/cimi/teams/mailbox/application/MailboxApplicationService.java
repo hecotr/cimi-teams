@@ -66,6 +66,7 @@ import com.cimi.teams.platform.core.id.IdGenerator;
 import com.cimi.teams.platform.data.handler.AuditMetaObjectHandler;
 import com.cimi.teams.platform.messaging.envelope.EventEnvelope;
 import com.cimi.teams.platform.messaging.outbox.OutboxService;
+import com.cimi.teams.router.api.RoundtableTurnClosed;
 import com.cimi.teams.router.api.RouteDecidedEvent;
 import com.cimi.teams.session.api.IssuedMcpCredentialDto;
 import com.cimi.teams.session.api.McpCredentialPrincipalDto;
@@ -145,8 +146,15 @@ public class MailboxApplicationService implements MailboxFacade {
   private static final int DEFAULT_DELTA_MESSAGE_LIMIT = 100;
   private static final String DEFAULT_MCP_URL = "http://localhost:8080/mcp";
   private static final List<String> DEFAULT_MCP_TOOLS =
-      List.of("read_messages", "post_message", "create_subtask", "claim_task", "publish_artifact");
+      List.of(
+          "read_messages",
+          "post_message",
+          "create_subtask",
+          "claim_task",
+          "publish_artifact",
+          "check_resource_access");
 
+  private final VerificationDispatch verificationDispatch;
   private final MailboxItemMapper mailboxItemMapper;
   private final MailboxLeaseMapper mailboxLeaseMapper;
   private final ActivationMapper activationMapper;
@@ -178,6 +186,7 @@ public class MailboxApplicationService implements MailboxFacade {
   /** Spring 自动装配构造器。 */
   @Autowired
   public MailboxApplicationService(
+      VerificationDispatch verificationDispatch,
       MailboxItemMapper mailboxItemMapper,
       MailboxLeaseMapper mailboxLeaseMapper,
       ActivationMapper activationMapper,
@@ -199,6 +208,7 @@ public class MailboxApplicationService implements MailboxFacade {
       @Value("${teams.mailbox.max-team-concurrency:5}") int defaultMaxTeamConcurrency,
       @Value("${teams.mcp.server-url:http://localhost:8080/mcp}") String mcpServerUrl) {
     this(
+        verificationDispatch,
         mailboxItemMapper,
         mailboxLeaseMapper,
         activationMapper,
@@ -224,6 +234,7 @@ public class MailboxApplicationService implements MailboxFacade {
 
   /** 完整构造器（便于单元测试注入可控 {@link Clock}）。 */
   public MailboxApplicationService(
+      VerificationDispatch verificationDispatch,
       MailboxItemMapper mailboxItemMapper,
       MailboxLeaseMapper mailboxLeaseMapper,
       ActivationMapper activationMapper,
@@ -245,6 +256,7 @@ public class MailboxApplicationService implements MailboxFacade {
       Duration leaseTtl,
       int defaultMaxTeamConcurrency,
       String mcpServerUrl) {
+    this.verificationDispatch = verificationDispatch;
     this.mailboxItemMapper = Objects.requireNonNull(mailboxItemMapper, "mailboxItemMapper");
     this.mailboxLeaseMapper = Objects.requireNonNull(mailboxLeaseMapper, "mailboxLeaseMapper");
     this.activationMapper = Objects.requireNonNull(activationMapper, "activationMapper");
@@ -275,6 +287,17 @@ public class MailboxApplicationService implements MailboxFacade {
   // 领域事件监听
   // ============================================================================
 
+  @org.springframework.transaction.event.TransactionalEventListener
+  public void cancelIsolatedActivation(com.cimi.teams.session.api.MemberSessionIsolated event) {
+    var active = activationMapper.selectInFlightByMemberSessionId(event.memberSessionId());
+    if (active != null) publishCancelControl(active, "GRANT_REVOKED");
+  }
+
+  @EventListener
+  public void onRoundtableTurnClosed(RoundtableTurnClosed event) {
+    mailboxItemMapper.cancelRoundtableTurn(event.sessionId(), now());
+  }
+
   /**
    * 监听路由决策事件，为目标 Agent 成员写入待办（含防抖窗口）并经 Outbox 发布 {@code mailbox.ready}。
    *
@@ -286,6 +309,23 @@ public class MailboxApplicationService implements MailboxFacade {
     if (event == null || event.blockedByGuard() || event.targetMemberIds().isEmpty()) {
       return;
     }
+    if ("EXPLICIT_MENTION".equals(event.ruleCode())) {
+      var ref = imFacade.verificationReference(event.conversationId(), event.messageId());
+      if (ref.isPresent()) {
+        var requests =
+            verificationDispatch.prepare(
+                event.teamId(),
+                ref.get(),
+                event.conversationId(),
+                event.targetMemberIds(),
+                event.messageId(),
+                event.chainDepth());
+        if (!requests.isEmpty()) {
+          enqueueItems(requests);
+          return;
+        }
+      }
+    }
     String teamSessionId = event.teamSessionId();
     if (teamSessionId == null || teamSessionId.isBlank()) {
       String kind = event.taskId() != null && !event.taskId().isBlank() ? "TASK" : "DISCUSSION";
@@ -296,9 +336,11 @@ public class MailboxApplicationService implements MailboxFacade {
     }
     LocalDateTime availableAt = now().plusNanos(debounceMs * 1_000_000L);
     String triggerType =
-        event.ruleCode() != null && event.ruleCode().contains("LEADER")
-            ? "LEADER_DEFAULT"
-            : "MESSAGE_MENTION";
+        "ROUNDTABLE_TURN".equals(event.ruleCode())
+            ? "ROUNDTABLE_TURN"
+            : event.ruleCode() != null && event.ruleCode().contains("LEADER")
+                ? "LEADER_DEFAULT"
+                : "MESSAGE_MENTION";
 
     List<EnqueueMailboxItemCommand> commands = new ArrayList<>();
     for (String memberId : event.targetMemberIds()) {
@@ -315,7 +357,7 @@ public class MailboxApplicationService implements MailboxFacade {
               event.taskId(),
               5,
               "MSG:" + event.messageId() + ":" + memberId,
-              true,
+              !"ROUNDTABLE_TURN".equals(triggerType),
               event.decisionId(),
               event.chainDepth(),
               availableAt));
@@ -601,7 +643,7 @@ public class MailboxApplicationService implements MailboxFacade {
 
     // R16 / R22: 团队并发校验，排除处于审批等待中的 Activation
     if (!isBlank(teamId)) {
-      int maxConcurrency = resolveMaxTeamConcurrency(teamId);
+      int maxConcurrency = resolveMaxTeamConcurrency(teamId, scope.orElse(null));
       List<ActivationEntity> inFlight = activationMapper.selectInFlightByTeamId(teamId);
       long activeCount =
           inFlight.stream()
@@ -1191,7 +1233,12 @@ public class MailboxApplicationService implements MailboxFacade {
     TeamSummaryDto teamSummary =
         !isBlank(teamId) ? orgFacade.findTeamById(teamId).orElse(null) : null;
     CollabDefinitionDto collabDef =
-        !isBlank(teamId) ? definitionFacade.getEffectiveDefinitionForTeam(teamId) : null;
+        !isBlank(teamId)
+            ? sessionFacade
+                .findTeamSessionById(memberSession.teamSessionId())
+                .map(s -> definitionFacade.versionForTeam(teamId, s.collabDefinitionVersionId()))
+                .orElseGet(() -> definitionFacade.getEffectiveDefinitionForTeam(teamId))
+            : null;
     List<TeamMemberDto> activeMembers =
         !isBlank(teamId) ? orgFacade.listActiveMembers(teamId) : List.of();
     TeamMemberDto currentMember =
@@ -1236,6 +1283,7 @@ public class MailboxApplicationService implements MailboxFacade {
                 ? "LEADER_MANAGED"
                 : "MENTION_ONLY")
             : "LEADER_MANAGED";
+    if (collabDef != null && "ROUNDTABLE".equals(collabDef.mode())) responseMode = "ROUNDTABLE";
     long nextSeq = deltaPage.nextSeq() != null ? deltaPage.nextSeq() : memberSession.consumedSeq();
 
     return new ActivationContextDto(
@@ -1699,8 +1747,13 @@ public class MailboxApplicationService implements MailboxFacade {
         .orElse(activation.getTaskId());
   }
 
-  private int resolveMaxTeamConcurrency(String teamId) {
-    GuardPolicyDto policy = definitionFacade.getEffectiveGuardPolicy(teamId);
+  private int resolveMaxTeamConcurrency(String teamId, TeamSessionDto session) {
+    GuardPolicyDto policy =
+        session == null
+            ? definitionFacade.getEffectiveGuardPolicy(teamId)
+            : definitionFacade
+                .versionForTeam(teamId, session.collabDefinitionVersionId())
+                .guardPolicy();
     if (policy != null && policy.maxConcurrentTurnsPerTeam() > 0) {
       return policy.maxConcurrentTurnsPerTeam();
     }

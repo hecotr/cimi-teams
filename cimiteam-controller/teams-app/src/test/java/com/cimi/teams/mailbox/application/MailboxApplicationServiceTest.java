@@ -116,6 +116,7 @@ class MailboxApplicationServiceTest {
 
     service =
         new MailboxApplicationService(
+            mock(VerificationDispatch.class),
             mailboxItemMapper,
             mailboxLeaseMapper,
             activationMapper,

@@ -12,6 +12,19 @@ public class TaskEntity extends BaseEntity {
 
   private static final long serialVersionUID = 1L;
 
+  @TableField(
+      value = "workflow_version_id",
+      updateStrategy = com.baomidou.mybatisplus.annotation.FieldStrategy.NEVER)
+  private String workflowVersionId;
+
+  public String getWorkflowVersionId() {
+    return workflowVersionId;
+  }
+
+  public void setWorkflowVersionId(String id) {
+    workflowVersionId = id;
+  }
+
   /** 所属团队 ID。 */
   @TableField("team_id")
   private String teamId;

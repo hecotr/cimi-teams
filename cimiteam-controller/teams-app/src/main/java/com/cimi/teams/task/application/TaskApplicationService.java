@@ -1,6 +1,7 @@
 package com.cimi.teams.task.application;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.cimi.teams.definition.api.AutonomyPolicy;
 import com.cimi.teams.im.api.ConversationDto;
 import com.cimi.teams.im.api.CreateTaskThreadCommand;
 import com.cimi.teams.im.api.ImFacade;
@@ -106,6 +107,7 @@ public class TaskApplicationService implements TaskFacade {
   private static final int SOURCE_MESSAGE_SCAN_LIMIT = 200;
   private static final int HTTP_OK = 200;
 
+  private final TaskAutonomy autonomy;
   private final TaskMapper taskMapper;
   private final TaskDependencyMapper dependencyMapper;
   private final TaskActivityMapper activityMapper;
@@ -133,6 +135,7 @@ public class TaskApplicationService implements TaskFacade {
    */
   @Autowired
   public TaskApplicationService(
+      TaskAutonomy autonomy,
       TaskMapper taskMapper,
       TaskDependencyMapper dependencyMapper,
       TaskActivityMapper activityMapper,
@@ -143,6 +146,7 @@ public class TaskApplicationService implements TaskFacade {
       ApplicationEventPublisher eventPublisher,
       ObjectProvider<ObjectMapper> objectMapperProvider) {
     this(
+        autonomy,
         taskMapper,
         dependencyMapper,
         activityMapper,
@@ -170,6 +174,7 @@ public class TaskApplicationService implements TaskFacade {
    * @param clock 时钟实例
    */
   public TaskApplicationService(
+      TaskAutonomy autonomy,
       TaskMapper taskMapper,
       TaskDependencyMapper dependencyMapper,
       TaskActivityMapper activityMapper,
@@ -180,6 +185,7 @@ public class TaskApplicationService implements TaskFacade {
       ApplicationEventPublisher eventPublisher,
       ObjectMapper objectMapper,
       Clock clock) {
+    this.autonomy = autonomy;
     this.taskMapper = Objects.requireNonNull(taskMapper, "taskMapper must not be null");
     this.dependencyMapper =
         Objects.requireNonNull(dependencyMapper, "dependencyMapper must not be null");
@@ -214,9 +220,16 @@ public class TaskApplicationService implements TaskFacade {
 
     String title = TaskDomainRules.requireValidTitle(command.title());
     TaskPriority priority = TaskPriority.fromName(command.priority());
-    AcceptanceMode acceptanceMode = AcceptanceMode.fromName(command.acceptanceMode());
     String operatorId = requireNonBlank(command.operatorId(), "操作人 ID 不能为空");
 
+    var creation =
+        autonomy.creation(
+            parent.getTeamId(),
+            parent,
+            operatorId,
+            command.assigneeMemberId(),
+            command.dependsOn());
+    AcceptanceMode acceptanceMode = creation.acceptanceMode(command.acceptanceMode());
     String creatorMemberId = resolveCreatorMemberId(parent.getTeamId(), operatorId);
     TeamMemberDto assigneeMember =
         validateOptionalMember(parent.getTeamId(), command.assigneeMemberId(), "执行者");
@@ -254,7 +267,7 @@ public class TaskApplicationService implements TaskFacade {
     entity.setDepth((parent.getDepth() == null ? 0 : parent.getDepth()) + 1);
     entity.setTitle(title);
     entity.setDescription(command.description());
-    entity.setCompletionCriteria(command.completionCriteria());
+    entity.setCompletionCriteria(creation.completionCriteria(command.completionCriteria()));
     entity.setStatus(hasIncompleteUpstream ? TaskStatus.BLOCKED.name() : TaskStatus.READY.name());
     entity.setBlockedReason(hasIncompleteUpstream ? "等待前置依赖任务完成" : null);
     entity.setPaused(false);
@@ -276,6 +289,7 @@ public class TaskApplicationService implements TaskFacade {
     entity.setUpdateBy(operatorId);
     entity.setUpdateTime(now);
 
+    entity.setWorkflowVersionId(creation.version());
     taskMapper.insert(entity);
 
     for (String upstreamId : dependsOn) {
@@ -629,6 +643,7 @@ public class TaskApplicationService implements TaskFacade {
     requireNotArchived(entity);
     TaskDomainRules.verifyVersion(expectedVersion, entity.getVersion());
 
+    autonomy.require(entity, operatorId, AutonomyPolicy.ASSIGN);
     String targetMemberId = requireNonBlank(assigneeMemberId, "执行者成员 ID 不能为空");
     TeamMemberDto member =
         orgFacade
@@ -676,6 +691,7 @@ public class TaskApplicationService implements TaskFacade {
             .orElseThrow(() -> new BizException(CommonErrorCode.COMMON_4030, "非团队成员不能认领任务"));
 
     TaskStatus current = TaskStatus.fromName(entity.getStatus());
+    autonomy.require(entity, member, AutonomyPolicy.CLAIM);
     if (!current.isClaimable() && entity.getAssigneeMemberId() == null) {
       throw new BizException(
           TeamsErrorCode.TASK_4220,
@@ -863,6 +879,7 @@ public class TaskApplicationService implements TaskFacade {
     TaskEntity downstream = requireTask(downstreamTaskId);
     TaskEntity upstream = requireTask(upstreamTaskId);
     requireNotArchived(downstream);
+    autonomy.require(downstream, operatorId, AutonomyPolicy.DEPENDENCY);
     requireNotArchived(upstream);
 
     if (!Objects.equals(downstream.getRootId(), upstream.getRootId())) {
@@ -937,6 +954,7 @@ public class TaskApplicationService implements TaskFacade {
   public void removeDependency(String downstreamTaskId, String dependencyId, String operatorId) {
     TaskEntity downstream = requireTask(downstreamTaskId);
     requireNotArchived(downstream);
+    autonomy.require(downstream, operatorId, AutonomyPolicy.DEPENDENCY);
     TaskDependencyEntity dep = dependencyMapper.selectById(dependencyId);
     if (dep == null || !Objects.equals(dep.getDownstreamTaskId(), downstreamTaskId)) {
       throw new BizException(CommonErrorCode.COMMON_4040, "任务依赖不存在");
@@ -1488,11 +1506,13 @@ public class TaskApplicationService implements TaskFacade {
     String operatorId = requireNonBlank(command.operatorId(), "操作人 ID 不能为空");
     String title = TaskDomainRules.requireValidTitle(command.title());
     TaskPriority priority = TaskPriority.fromName(command.priority());
-    AcceptanceMode acceptanceMode = AcceptanceMode.fromName(command.acceptanceMode());
 
     // 校验团队存在且处于 ACTIVE 状态
     orgFacade.requireActiveTeam(teamId);
 
+    var creation =
+        autonomy.creation(teamId, null, operatorId, command.assigneeMemberId(), List.of());
+    AcceptanceMode acceptanceMode = creation.acceptanceMode(command.acceptanceMode());
     String creatorMemberId = resolveCreatorMemberId(teamId, operatorId);
     String businessOwnerMemberId =
         (command.businessOwnerMemberId() == null || command.businessOwnerMemberId().isBlank())
@@ -1530,7 +1550,7 @@ public class TaskApplicationService implements TaskFacade {
     entity.setDepth(0);
     entity.setTitle(title);
     entity.setDescription(command.description());
-    entity.setCompletionCriteria(command.completionCriteria());
+    entity.setCompletionCriteria(creation.completionCriteria(command.completionCriteria()));
     entity.setStatus(initialStatus.name());
     entity.setPaused(false);
     entity.setPriority(priority.name());
@@ -1555,6 +1575,7 @@ public class TaskApplicationService implements TaskFacade {
     entity.setUpdateBy(operatorId);
     entity.setUpdateTime(now);
 
+    entity.setWorkflowVersionId(creation.version());
     taskMapper.insert(entity);
 
     recordActivity(

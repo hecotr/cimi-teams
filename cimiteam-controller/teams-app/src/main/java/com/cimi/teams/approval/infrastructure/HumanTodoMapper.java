@@ -13,6 +13,26 @@ import org.apache.ibatis.annotations.Update;
  */
 @Mapper
 public interface HumanTodoMapper extends BaseMapper<HumanTodoEntity> {
+  @Update(
+      """
+    update ap_human_todo set assignee_user_id=#{target},read_at=null,version=version+1,
+      escalate_to_user_id=case when escalate_to_user_id=#{actor} then null else escalate_to_user_id end,
+      update_by=#{actor},update_time=now()
+    where id=#{id} and assignee_user_id=#{actor} and version=#{version} and status='OPEN' and is_delete=0
+    """)
+  int transfer(
+      @Param("id") String id,
+      @Param("actor") String actor,
+      @Param("target") String target,
+      @Param("version") int version);
+
+  @Update(
+      """
+    update ap_human_todo set read_at=coalesce(read_at,#{now}),update_by=#{actor},update_time=#{now}
+    where id=#{id} and assignee_user_id=#{actor} and is_delete=0
+    """)
+  int markRead(
+      @Param("id") String id, @Param("actor") String actor, @Param("now") LocalDateTime now);
 
   /**
    * 多入口唯一决定 CAS 更新（不强制外部传入版本号时使用）。
@@ -31,7 +51,8 @@ public interface HumanTodoMapper extends BaseMapper<HumanTodoEntity> {
           + "decision = #{decision}, decision_comment = #{decisionComment}, "
           + "decided_via = #{decidedVia}, version = version + 1, "
           + "update_by = #{decidedBy}, update_time = #{decidedAt} "
-          + "WHERE id = #{id} AND status = 'OPEN' AND is_delete = 0")
+          + "WHERE id = #{id} AND status = 'OPEN' AND is_delete = 0 "
+          + "AND (assignee_user_id=#{decidedBy} OR escalate_to_user_id=#{decidedBy})")
   int casDecide(
       @Param("id") String id,
       @Param("decidedBy") String decidedBy,

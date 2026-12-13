@@ -64,6 +64,7 @@ class GuardApplicationServiceTest {
 
     service =
         new GuardApplicationService(
+            mock(com.cimi.teams.session.api.SessionFacade.class),
             definitionFacade,
             taskFacade,
             approvalFacade,

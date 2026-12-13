@@ -90,8 +90,15 @@ class TaskApplicationServiceTest {
   @BeforeEach
   void setUp() {
     objectMapper = new ObjectMapper();
+    var autonomy = org.mockito.Mockito.mock(TaskAutonomy.class);
+    org.mockito.Mockito.lenient()
+        .when(autonomy.creation(any(), any(), any(), any(), any()))
+        .thenReturn(
+            new TaskAutonomy.Creation(
+                "v1", new com.cimi.teams.definition.api.TaskDefaults(null, "SELF")));
     service =
         new TaskApplicationService(
+            autonomy,
             taskMapper,
             dependencyMapper,
             activityMapper,

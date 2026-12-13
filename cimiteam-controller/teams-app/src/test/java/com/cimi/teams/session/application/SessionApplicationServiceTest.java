@@ -68,6 +68,7 @@ class SessionApplicationServiceTest {
     fixedClock = Clock.fixed(FIXED_INSTANT, SHANGHAI);
     service =
         new SessionApplicationService(
+            mock(com.cimi.teams.task.api.TaskWorkflow.class),
             teamSessionMapper,
             memberSessionMapper,
             orgFacade,

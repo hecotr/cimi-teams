@@ -915,4 +915,16 @@ public class ImConversationService {
   private static LocalDateTime nowShanghai() {
     return LocalDateTime.now(SHANGHAI_ZONE);
   }
+
+  public java.util.Optional<com.cimi.teams.im.api.ImFacade.ConversationRef> visibleConversation(
+      String id, String user) {
+    if (!memberMapper.exists(
+        new LambdaQueryWrapper<ConversationMemberEntity>()
+            .eq(ConversationMemberEntity::getConversationId, id)
+            .eq(ConversationMemberEntity::getUserId, user)
+            .eq(ConversationMemberEntity::getStatus, ConversationMemberStatus.ACTIVE.name())))
+      return java.util.Optional.empty();
+    return java.util.Optional.ofNullable(conversationMapper.selectById(id))
+        .map(c -> new com.cimi.teams.im.api.ImFacade.ConversationRef(c.getTeamId(), c.getName()));
+  }
 }

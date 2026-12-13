@@ -7,6 +7,7 @@ package com.cimi.teams.definition.api;
  * 参数，以及在新团队创建时绑定默认协作定义版本快照。
  */
 public interface DefinitionFacade {
+  CollabDefinitionDto versionForTeam(String teamId, String versionId);
 
   /**
    * 查询指定团队当前生效的协作定义；当团队未自定义或未显式绑定时自动回退至全局内置默认定义。

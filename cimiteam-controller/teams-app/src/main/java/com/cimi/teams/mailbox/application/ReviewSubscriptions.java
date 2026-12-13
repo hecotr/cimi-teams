@@ -1,5 +1,6 @@
 package com.cimi.teams.mailbox.application;
 
+import com.cimi.teams.approval.api.VerificationRequested;
 import com.cimi.teams.mailbox.api.EnqueueMailboxItemCommand;
 import com.cimi.teams.mailbox.api.MailboxFacade;
 import com.cimi.teams.org.api.OrgFacade;
@@ -21,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ReviewSubscriptions {
+  private final VerificationDispatch dispatch;
   private final TaskWorkflow workflow;
   private final JdbcTemplate db;
   private final OrgFacade org;
@@ -29,12 +31,14 @@ public class ReviewSubscriptions {
   private final MailboxFacade mailbox;
 
   public ReviewSubscriptions(
+      VerificationDispatch dispatch,
       TaskWorkflow workflow,
       JdbcTemplate db,
       OrgFacade org,
       TaskFacade tasks,
       SessionFacade sessions,
       MailboxFacade mailbox) {
+    this.dispatch = dispatch;
     this.workflow = workflow;
     this.db = db;
     this.org = org;
@@ -91,15 +95,7 @@ is_delete=0,enabled=true,update_by=excluded.update_by,update_time=now()
   @Transactional(rollbackFor = Exception.class)
   public void onReview(TaskStatusChangedEvent event) {
     if (!"IN_REVIEW".equals(event.toStatus())) return;
-    var members = new java.util.LinkedHashSet<>(workflow.reviewers(event.taskId()));
-    members.addAll(
-        db.queryForList(
-"""
-select member_id from mb_review_subscription where task_id=? and is_delete=0 and enabled and expires_at>clock_timestamp()
-order by member_id for update
-""",
-            String.class,
-            event.taskId()));
+    var members = reviewers(event.taskId());
     if (members.isEmpty()) return;
     var task = tasks.findTaskById(event.taskId()).orElseThrow();
     if (!"IN_REVIEW".equals(task.status()) || !task.teamId().equals(event.teamId())) return;
@@ -187,5 +183,30 @@ order by member_id for update
                 null,
                 0,
                 null)));
+  }
+
+  private List<String> reviewers(String taskId) {
+    var members = new java.util.LinkedHashSet<>(workflow.reviewers(taskId));
+    members.addAll(
+        db.queryForList(
+"""
+select member_id from mb_review_subscription where task_id=? and is_delete=0 and enabled and expires_at>clock_timestamp()
+order by member_id for update
+""",
+            String.class,
+            taskId));
+    return List.copyOf(members);
+  }
+
+  @EventListener
+  @Transactional(rollbackFor = Exception.class)
+  public void onVerification(VerificationRequested event) {
+    var task = tasks.findTaskById(event.taskId()).orElse(null);
+    if (task == null || !task.teamId().equals(event.teamId())) return;
+    var members = reviewers(task.id()).stream().filter(m -> activeAgent(task.teamId(), m)).toList();
+    if (!members.isEmpty())
+      mailbox.enqueueItems(
+          dispatch.prepare(
+              task.teamId(), event.verificationId(), task.conversationId(), members, null, 0));
   }
 }

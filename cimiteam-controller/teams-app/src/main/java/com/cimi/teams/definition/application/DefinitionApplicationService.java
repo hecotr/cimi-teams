@@ -27,6 +27,17 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 public class DefinitionApplicationService implements DefinitionFacade {
 
+  @Override
+  public CollabDefinitionDto versionForTeam(String teamId, String versionId) {
+    if (BuiltinDefaultDefinition.DEFAULT_VERSION_ID.equals(versionId))
+      return getBuiltinDefaultDefinition();
+    var version = versionMapper.selectById(versionId);
+    var definition =
+        version == null ? null : definitionMapper.activeForTeam(version.getDefinitionId(), teamId);
+    if (definition == null) throw new BizException(CommonErrorCode.COMMON_4090, "会话绑定的协作版本不可用");
+    return toDto(definition, version);
+  }
+
   private static final Logger log = LoggerFactory.getLogger(DefinitionApplicationService.class);
 
   private static final String FIELD_MAX_CHAIN_DEPTH = "maxChainDepth";

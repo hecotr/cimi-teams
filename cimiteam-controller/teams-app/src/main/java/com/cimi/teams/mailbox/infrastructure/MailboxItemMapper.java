@@ -150,4 +150,8 @@ public interface MailboxItemMapper extends BaseMapper<MailboxItemEntity> {
   @Update(
       "update mb_mailbox_item set last_wake_time=#{now} where member_session_id=#{session} and is_delete=0 and status='READY' and available_at<=#{now}")
   int markWake(@Param("session") String session, @Param("now") LocalDateTime now);
+
+  @Update(
+      "update mb_mailbox_item set status='CANCELLED',result_note='ROUND_CLOSED',update_time=#{now},version=version+1 where team_session_id=#{session} and trigger_type='ROUNDTABLE_TURN' and status='READY' and is_delete=0")
+  int cancelRoundtableTurn(@Param("session") String session, @Param("now") LocalDateTime now);
 }

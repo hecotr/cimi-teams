@@ -1064,6 +1064,19 @@ public class ImMessageService {
     }
   }
 
+  public Optional<String> verificationReference(String conversationId, String messageId) {
+    var message = messageMapper.selectById(messageId);
+    if (message == null
+        || !conversationId.equals(message.getConversationId())
+        || !Boolean.TRUE.equals(message.getAgentReadable())
+        || !"NORMAL".equals(message.getStatus())
+        || !"HUMAN".equals(message.getSenderType())) return Optional.empty();
+    var ref = deserializeMap(message.getContextRefs()).get("verificationId");
+    return ref instanceof String id && !id.isBlank() && id.length() <= 64
+        ? Optional.of(id)
+        : Optional.empty();
+  }
+
   private Map<String, Object> deserializeMap(String raw) {
     if (raw == null || raw.isBlank()) {
       return Map.of();

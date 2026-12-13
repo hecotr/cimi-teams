@@ -47,6 +47,14 @@ public class DelegationController {
             users.requireCurrentUser().userId()));
   }
 
+  public record Renewal(Integer version, Instant expiresAt) {}
+
+  @PostMapping("/{id}/renew")
+  public ApiResponse<Boolean> renew(@PathVariable("id") String id, @RequestBody Renewal input) {
+    service.renew(id, input.version(), input.expiresAt(), users.requireCurrentUser().userId());
+    return ApiResponse.ok(true);
+  }
+
   @DeleteMapping("/{id}")
   public ApiResponse<Boolean> revoke(@PathVariable("id") String id) {
     service.revoke(id, users.requireCurrentUser().userId());

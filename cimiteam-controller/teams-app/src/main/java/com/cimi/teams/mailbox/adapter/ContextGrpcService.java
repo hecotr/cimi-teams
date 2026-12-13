@@ -1,5 +1,6 @@
 package com.cimi.teams.mailbox.adapter;
 
+import com.cimi.teams.approval.api.ApprovalFacade;
 import com.cimi.teams.bootstrap.ConditionalOnTeamsRole;
 import com.cimi.teams.bootstrap.TeamsRole;
 import com.cimi.teams.contracts.worker.v1.ActivationContext;
@@ -26,6 +27,7 @@ import org.springframework.stereotype.Service;
 @ConditionalOnTeamsRole(TeamsRole.CORE)
 public class ContextGrpcService extends ContextServiceGrpc.ContextServiceImplBase {
 
+  private final ApprovalFacade approvals;
   private final MailboxFacade mailboxFacade;
   private final com.cimi.teams.task.api.HandoffReader handoffs;
 
@@ -35,7 +37,10 @@ public class ContextGrpcService extends ContextServiceGrpc.ContextServiceImplBas
    * @param mailboxFacade Mailbox 门面服务
    */
   public ContextGrpcService(
-      MailboxFacade mailboxFacade, com.cimi.teams.task.api.HandoffReader handoffs) {
+      MailboxFacade mailboxFacade,
+      ApprovalFacade approvals,
+      com.cimi.teams.task.api.HandoffReader handoffs) {
+    this.approvals = approvals;
     this.handoffs = handoffs;
     this.mailboxFacade = mailboxFacade;
   }
@@ -136,14 +141,24 @@ public class ContextGrpcService extends ContextServiceGrpc.ContextServiceImplBas
 
           if (ctx.triggers() != null) {
             for (MailboxItemDto item : ctx.triggers()) {
-              builder.addTriggers(
+              var trigger =
                   TriggerItem.newBuilder()
                       .setItemId(GrpcSupport.safe(item.id()))
                       .setTriggerType(GrpcSupport.safe(item.triggerType()))
                       .setRefType(GrpcSupport.safe(item.triggerRefType()))
                       .setRefId(GrpcSupport.safe(item.triggerRefId()))
-                      .setTaskId(GrpcSupport.safe(item.taskId()))
-                      .build());
+                      .setTaskId(GrpcSupport.safe(item.taskId()));
+              if ("VERIFICATION".equals(item.triggerRefType())) {
+                approvals
+                    .findPendingVerification(ctx.teamId(), item.triggerRefId())
+                    .filter(r -> r.taskId().equals(item.taskId()))
+                    .ifPresent(
+                        r ->
+                            trigger
+                                .addAllVerificationArtifactVersionIds(r.artifactVersionIds())
+                                .setVerificationRound(r.round()));
+              }
+              builder.addTriggers(trigger);
             }
           }
 

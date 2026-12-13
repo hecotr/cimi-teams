@@ -250,3 +250,15 @@ Content-Type: application/json
 团队所有者或当前人类执行者 POST `/api/v1/tasks/{taskId}/handoffs`。请求字段为 version、targetMemberId、summary、progress、artifactVersions。接管时指定人类接收人，回交时指定 Agent。仅接受同一根任务下的产物版本。GET 同路径按任务版本返回交接记录。
 
 改派后取消原成员在本任务上未领取的消息，对仍在执行的 Activation 发出取消控制。重新分配给 Agent 时沿用 TASK_ASSIGNED 唤醒。ContextService 的 TaskContextSnapshot 增加字段 11 至 13，分别传递 handoff_summary、handoff_progress、handoff_artifact_version_ids。只有当前接收者可获得最近一次交接摘要。外部 Worker 需更新契约并消费新字段。
+
+## 阶段退出 Hook 的失败处理
+
+推进阶段和完成末阶段时，服务端使用当前批准状态和未完成子任务数求值。配置项 `teams.stage-hook.timeout-ms` 必须为正整数，默认 1000 毫秒，限制单次 CEL 求值的等待时间。最多同时求值 8 次，不排队。超时请求尝试中断计算，不能保证表达式立即停止。拒绝、超时、执行异常分别记录 BLOCKED、TIMEOUT、ERROR，保留耗时和操作者。失败不推进阶段，可以重试原操作。
+
+团队所有者可调用 `POST /api/v1/tasks/{taskId}/stage/skip-hook?revision=0`，JSON 请求体示例为 `{"reason":"已人工复核测试报告"}`。revision 必须取自当前进度，原因不能为空且最多 256 字符。仅当前任务、流程版本、阶段和修订有失败记录时可跳过。
+
+成功后返回新修订，写入 SKIPPED 和 stage.skip_hook 审计。调用方需用新修订再次推进，或重新尝试完成任务。跳过只豁免该修订的退出表达式，审批和子任务条件仍生效。批准、前进或回退改变修订后，旧授权失效。
+
+## V28 任务自治检查
+
+创建、拆分、分配、认领及依赖增删统一按[协作定义的自治策略](definition.md#v28-草稿预览和任务策略)校验。无权限返回 COMMON_4030。通过消息建任务、MCP 拆分认领和交接改派也会经过任务应用服务。创建时写入 workflow_version_id，普通更新不改变该字段。

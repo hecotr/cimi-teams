@@ -1370,6 +1370,21 @@ public class OrgApplicationService implements OrgFacade {
     return Optional.ofNullable(entity).map(this::toMemberDto);
   }
 
+  @Override
+  public List<String> activeTeamIds(String userId) {
+    return memberMapper
+        .selectList(
+            new LambdaQueryWrapper<TeamMemberEntity>()
+                .eq(TeamMemberEntity::getMemberType, TeamMemberType.HUMAN.name())
+                .eq(TeamMemberEntity::getUserId, userId)
+                .eq(TeamMemberEntity::getStatus, "ACTIVE"))
+        .stream()
+        .map(TeamMemberEntity::getTeamId)
+        .distinct()
+        .sorted()
+        .toList();
+  }
+
   // ==================== 内部辅助方法 ====================
 
   private void requireOperator(String operatorUserId) {

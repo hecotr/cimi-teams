@@ -34,6 +34,8 @@ public interface ImFacade {
    */
   MessageDto sendMessage(SendMessageCommand command);
 
+  Optional<String> verificationReference(String conversationId, String messageId);
+
   /**
    * 发送系统消息或结构化业务卡片消息（支持同事务写入 {@code CARD} 任务关联，R12）。
    *
@@ -95,4 +97,8 @@ public interface ImFacade {
    * @param reason 踢出原因（如 {@code REVOKED} / {@code LOGOUT} / {@code TOKEN_EXPIRED}）
    */
   void kickUserConnections(String userId, String reason);
+
+  record ConversationRef(String teamId, String name) {}
+
+  Optional<ConversationRef> visibleConversation(String id, String user);
 }

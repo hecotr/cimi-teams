@@ -26,6 +26,7 @@ import com.cimi.teams.router.domain.RoutingContext;
 import com.cimi.teams.router.domain.RoutingMention;
 import com.cimi.teams.router.infrastructure.RouteDecisionEntity;
 import com.cimi.teams.router.infrastructure.RouteDecisionMapper;
+import com.cimi.teams.session.api.SessionFacade;
 import java.time.LocalDateTime;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -59,6 +60,8 @@ public class RouterApplicationService implements RouterFacade {
   private static final String MEMBER_STATUS_ACTIVE = "ACTIVE";
   private static final TypeReference<List<String>> STRING_LIST_TYPE = new TypeReference<>() {};
 
+  private final SessionFacade sessions;
+  private final RoundtableTurns turns;
   private final DefinitionFacade definitionFacade;
   private final OrgFacade orgFacade;
   private final GuardFacade guardFacade;
@@ -78,6 +81,8 @@ public class RouterApplicationService implements RouterFacade {
    */
   @Autowired
   public RouterApplicationService(
+      SessionFacade sessions,
+      RoundtableTurns turns,
       DefinitionFacade definitionFacade,
       OrgFacade orgFacade,
       GuardFacade guardFacade,
@@ -85,6 +90,8 @@ public class RouterApplicationService implements RouterFacade {
       ApplicationEventPublisher eventPublisher,
       ObjectProvider<ObjectMapper> objectMapperProvider) {
     this(
+        sessions,
+        turns,
         definitionFacade,
         orgFacade,
         guardFacade,
@@ -104,12 +111,16 @@ public class RouterApplicationService implements RouterFacade {
    * @param objectMapper Jackson 3 ObjectMapper
    */
   public RouterApplicationService(
+      SessionFacade sessions,
+      RoundtableTurns turns,
       DefinitionFacade definitionFacade,
       OrgFacade orgFacade,
       GuardFacade guardFacade,
       RouteDecisionMapper routeDecisionMapper,
       ApplicationEventPublisher eventPublisher,
       ObjectMapper objectMapper) {
+    this.sessions = sessions;
+    this.turns = turns;
     this.definitionFacade =
         Objects.requireNonNull(definitionFacade, "definitionFacade must not be null");
     this.orgFacade = Objects.requireNonNull(orgFacade, "orgFacade must not be null");
@@ -126,6 +137,7 @@ public class RouterApplicationService implements RouterFacade {
    * @param event 消息创建事件
    */
   @EventListener
+  @Transactional(rollbackFor = Exception.class)
   public void onMessageCreated(MessageCreatedEvent event) {
     if (event == null) {
       return;
@@ -168,8 +180,11 @@ public class RouterApplicationService implements RouterFacade {
       return toDto(existing);
     }
 
+    var session =
+        sessions.forMessage(command.teamId(), command.conversationId(), command.teamSessionId());
     CollabDefinitionDto definition =
-        definitionFacade.getEffectiveDefinitionForTeam(command.teamId());
+        definitionFacade.versionForTeam(command.teamId(), session.collabDefinitionVersionId());
+    String taskId = command.taskId() == null ? session.rootTaskId() : command.taskId();
     RoutingPolicyDto routingPolicy =
         definition != null && definition.routingPolicy() != null
             ? definition.routingPolicy()
@@ -212,11 +227,10 @@ public class RouterApplicationService implements RouterFacade {
             routingPolicy.fastAskDegradedToNormal());
 
     RouteDecision decision = DeterministicRoutingEngine.decide(routingContext);
+    if (definition != null && "ROUNDTABLE".equals(definition.mode()))
+      decision = turns.route(session, routingContext, decision);
 
-    String effectiveTeamSessionId =
-        (command.teamSessionId() == null || command.teamSessionId().isBlank())
-            ? command.conversationId()
-            : command.teamSessionId();
+    String effectiveTeamSessionId = session.id();
 
     boolean blockedByGuard = false;
     RoutePath finalPath = decision.path();
@@ -231,13 +245,14 @@ public class RouterApplicationService implements RouterFacade {
                   command.teamId(),
                   effectiveTeamSessionId,
                   command.conversationId(),
-                  command.taskId(),
+                  taskId,
                   command.messageId(),
                   command.senderMemberId(),
                   decision.targetMemberIds(),
                   command.chainDepth(),
                   command.activeConcurrentTurns()));
       if (!guardResult.allowed()) {
+        if (decision.ruleCode() == RouteRuleCode.ROUNDTABLE_TURN) turns.blocked(session.id());
         blockedByGuard = true;
         finalPath = RoutePath.NONE;
         finalRuleCode = RouteRuleCode.GUARD_BLOCKED;
@@ -272,8 +287,8 @@ public class RouterApplicationService implements RouterFacade {
             command.conversationId(),
             command.messageId(),
             command.teamId(),
-            command.teamSessionId(),
-            command.taskId(),
+            effectiveTeamSessionId,
+            taskId,
             finalTargets,
             command.chainDepth(),
             finalRuleCode.name(),

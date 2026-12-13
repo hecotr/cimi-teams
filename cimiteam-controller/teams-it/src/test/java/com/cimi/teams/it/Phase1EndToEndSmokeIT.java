@@ -67,6 +67,7 @@ import com.cimi.teams.project.application.ProjectApplicationService;
 import com.cimi.teams.query.api.PersonalWorkbenchDto;
 import com.cimi.teams.query.api.TeamWorkbenchDto;
 import com.cimi.teams.query.api.WorkbenchQueryFacade;
+import com.cimi.teams.query.application.RecentVisits;
 import com.cimi.teams.router.api.RouteDecisionDto;
 import com.cimi.teams.router.api.RouteMessageCommand;
 import com.cimi.teams.router.api.RouterFacade;
@@ -103,6 +104,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.test.annotation.DirtiesContext;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -117,6 +119,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * 全部核心业务链路。
  */
 @Testcontainers
+// 在容器停止前关闭 Spring，Modulith 销毁时仍需查询 PostgreSQL。
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(classes = TeamsApplication.class, webEnvironment = WebEnvironment.RANDOM_PORT)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -1104,7 +1108,22 @@ class Phase1EndToEndSmokeIT {
     assertThat(stages.read(fresh, aliceUserId).stage().name()).isEqualTo("开发");
     assertThatThrownBy(() -> stages.move(old, Action.ADVANCE, 0, aliceUserId))
         .isInstanceOf(BizException.class);
+
+    assertThatThrownBy(() -> stages.board(teamId, "outside")).isInstanceOf(BizException.class);
+    assertThat(stages.board(teamId, bobUserId))
+        .filteredOn(r -> r.taskId().equals(old))
+        .singleElement()
+        .satisfies(
+            r -> {
+              assertThat(r.approvalSatisfied()).isFalse();
+              assertThat(r.name()).isEqualTo("设计");
+              assertThat(r.versionId()).isEqualTo(v1.versionId());
+            });
     stages.move(old, Action.APPROVE, 0, aliceUserId);
+    assertThat(stages.board(teamId, bobUserId))
+        .filteredOn(r -> r.taskId().equals(old))
+        .singleElement()
+        .satisfies(r -> assertThat(r.approvalSatisfied()).isTrue());
     assertThatThrownBy(() -> stages.move(old, Action.ADVANCE, 0, aliceUserId))
         .isInstanceOf(BizException.class);
     assertThat(stages.move(old, Action.ADVANCE, 1, aliceUserId).stage().name()).isEqualTo("开发");
@@ -1264,10 +1283,41 @@ class Phase1EndToEndSmokeIT {
         .isEqualTo(1);
   }
 
+  @Test
+  @Order(10)
+  void onlyOwnerMaySkipFailedHookForOneRevision() {
+    String skip = createStagedTask("跳过失败门禁");
+    assertThatThrownBy(() -> stages.skipHook(skip, 0, "例外", aliceUserId))
+        .isInstanceOf(BizException.class);
+    assertThatThrownBy(() -> stages.move(skip, Action.ADVANCE, 0, aliceUserId))
+        .isInstanceOf(BizException.class);
+    assertThatThrownBy(() -> stages.skipHook(skip, 0, "例外", bobUserId))
+        .isInstanceOf(BizException.class);
+    assertThatThrownBy(() -> stages.skipHook(skip, 0, " ", aliceUserId))
+        .isInstanceOf(BizException.class);
+    assertThat(stages.skipHook(skip, 0, "人工复核", aliceUserId).progress().revision()).isEqualTo(1);
+    assertThatThrownBy(() -> stages.skipHook(skip, 0, "重复", aliceUserId))
+        .isInstanceOf(BizException.class);
+    assertThat(
+            database.queryForObject(
+                "select reason from tk_stage_hook_log where task_id=? and result='SKIPPED'",
+                String.class,
+                skip))
+        .isEqualTo("人工复核");
+    assertThat(stages.board(teamId, bobUserId))
+        .filteredOn(r -> r.taskId().equals(skip))
+        .singleElement()
+        .satisfies(r -> assertThat(r.exitHookResult()).isEqualTo("SKIPPED"));
+    stages.move(skip, Action.ADVANCE, 1, aliceUserId);
+    stages.move(skip, Action.ROLLBACK, 2, aliceUserId);
+    assertThatThrownBy(() -> stages.move(skip, Action.ADVANCE, 3, aliceUserId))
+        .isInstanceOf(BizException.class);
+  }
+
   @Autowired com.cimi.teams.budget.application.TokenBudgets limits;
 
   @Test
-  @Order(10)
+  @Order(11)
   void taskBudgetBlocksBeforeLeaseAndRecoversAfterIncrease() {
     String id = createStagedTask("预算任务");
     var task = taskFacade.findTaskById(id).orElseThrow();
@@ -1330,7 +1380,7 @@ class Phase1EndToEndSmokeIT {
   @Autowired com.cimi.teams.context.application.SharedContext shared;
 
   @Test
-  @Order(11)
+  @Order(12)
   void sharedMemoryUsesVersionsAndScopedReferences() {
     var entry =
         new com.cimi.teams.context.application.SharedContext.Entry("订单约定", "以确认时间为准", null, null);
@@ -1382,7 +1432,7 @@ class Phase1EndToEndSmokeIT {
   @Autowired com.cimi.teams.grant.application.Delegations delegations;
 
   @Test
-  @Order(12)
+  @Order(13)
   void revokeDelegationIsolatesOnlyAffectedMember() {
     String taskId = createStagedTask("委托");
     var task = taskFacade.findTaskById(taskId).orElseThrow();
@@ -1436,16 +1486,48 @@ class Phase1EndToEndSmokeIT {
         .isEqualTo("CANCELLED");
     String timed =
         delegations.delegate(taskId, leaderAgentMemberId, "orders", "read", expires, bobUserId);
+    assertThatThrownBy(() -> delegations.renew(timed, 0, expires.plusSeconds(900), aliceUserId))
+        .isInstanceOf(BizException.class);
+    assertThatThrownBy(() -> delegations.renew(timed, 0, expires.minusSeconds(1), bobUserId))
+        .isInstanceOf(BizException.class);
+    delegations.renew(timed, 0, expires.plusSeconds(900), bobUserId);
+    assertThat(delegations.list(bobUserId))
+        .filteredOn(d -> d.id().equals(timed))
+        .extracting(d -> d.version())
+        .containsExactly(1);
+    assertThatThrownBy(() -> delegations.renew(timed, 0, expires.plusSeconds(1800), bobUserId))
+        .isInstanceOf(BizException.class);
+    delegations.scan();
+    delegations.scan();
+    assertThat(
+            database.queryForObject(
+                "select count(*) from nt_notification where type='DELEGATION_EXPIRING' and ref_id=? and user_id=?",
+                Integer.class,
+                timed,
+                bobUserId))
+        .isOne();
     database.update(
         "update gr_delegation set expires_at=now()-interval '1 second' where id=?", timed);
     assertThat(delegations.active(timed, taskId, leaderAgentMemberId, "orders", "read", bobUserId))
         .isFalse();
+    assertThatThrownBy(() -> delegations.renew(timed, 1, expires.plusSeconds(3600), bobUserId))
+        .isInstanceOf(BizException.class);
+    delegations.scan();
+    delegations.scan();
+    assertThat(sessionFacade.findMemberSessionById(other.id()).orElseThrow().status())
+        .isEqualTo("CLOSED");
+    assertThat(
+            database.queryForObject(
+                "select count(*) from nt_notification where type='DELEGATION_EXPIRED' and ref_id=?",
+                Integer.class,
+                timed))
+        .isOne();
   }
 
   @Autowired com.cimi.teams.integration.application.PackService pack;
 
   @Test
-  @Order(13)
+  @Order(14)
   void packDelegationAndRejectionReplay() {
     var request =
         new com.cimi.teams.integration.application.PackService.Request(
@@ -1531,7 +1613,7 @@ class Phase1EndToEndSmokeIT {
   @Autowired com.cimi.teams.task.application.Handoffs handoffs;
 
   @Test
-  @Order(14)
+  @Order(15)
   void takeoverStopsAgentAndReturnPreservesNotes() {
     String root = createStagedTask("交接根任务");
     var task =
@@ -1586,7 +1668,42 @@ class Phase1EndToEndSmokeIT {
         .isEqualTo(1);
   }
 
+  private MessageDto mentionVerification(String thread, String request, Map<String, Object> refs) {
+    return imFacade.sendMessage(
+        new SendMessageCommand(
+            thread,
+            request,
+            aliceMemberId,
+            "HUMAN",
+            "TEXT",
+            "NORMAL",
+            Map.of("text", "请验证"),
+            "请验证",
+            List.of(new MentionInput("MEMBER", devAgentMemberId)),
+            null,
+            refs,
+            "USER",
+            null,
+            0,
+            null,
+            null,
+            null,
+            false));
+  }
+
+  private int verificationCount(String id) {
+    return database.queryForObject(
+        "select count(*) from mb_mailbox_item where trigger_ref_type='VERIFICATION' and trigger_ref_id=? and team_member_id=?",
+        Integer.class,
+        id,
+        devAgentMemberId);
+  }
+
   private SubmitAcceptanceCommand verification(String version) {
+    return verification(version, 1);
+  }
+
+  private SubmitAcceptanceCommand verification(String version, int round) {
     return new SubmitAcceptanceCommand(
         teamId,
         teamSessionId,
@@ -1594,7 +1711,7 @@ class Phase1EndToEndSmokeIT {
         "验证报告",
         "MANUAL",
         "VERIFICATION",
-        1,
+        round,
         List.of(version),
         devAgentMemberId,
         "测试验证",
@@ -1605,17 +1722,59 @@ class Phase1EndToEndSmokeIT {
   }
 
   @Test
-  @Order(15)
+  @Order(16)
   void delayedReportOnlyAffectsItsOwnInputVersion() {
+    taskFacade.resumeTask(mainTaskId, null, aliceUserId);
+    reviews.subscribe(
+        mainTaskId, devAgentMemberId, java.time.Instant.now().plusSeconds(600), aliceUserId);
     var old = approvalFacade.submitAcceptance(verification(reportV1));
     var fresh = approvalFacade.submitAcceptance(verification(reportV2));
     assertThat(approvalFacade.findTodoById(old.todoId()).orElseThrow().status()).isEqualTo("OPEN");
+    String thread = taskFacade.findTaskById(mainTaskId).orElseThrow().conversationId();
+    assertThat(verificationCount(old.id())).isOne();
+    assertThat(verificationCount(fresh.id())).isOne();
+    var msg = mentionVerification(thread, "verify-ref", Map.of("verificationId", fresh.id()));
+    assertThat(verificationCount(fresh.id())).isOne();
+    assertThat(
+            database.queryForList(
+                "select source_type from mb_verification_source where verification_id=? and member_id=?",
+                String.class,
+                fresh.id(),
+                devAgentMemberId))
+        .containsExactlyInAnyOrder("SUBSCRIPTION", "MENTION");
+    assertThat(
+            database.queryForObject(
+                "select count(*) from mb_mailbox_item where trigger_ref_id=?",
+                Integer.class,
+                msg.id()))
+        .isZero();
+    var ordinary = mentionVerification(thread, "ordinary-ref", Map.of());
+    assertThat(
+            database.queryForObject(
+                "select count(*) from mb_mailbox_item where trigger_ref_id=?",
+                Integer.class,
+                ordinary.id()))
+        .isOne();
     assertThat(approvalFacade.submitAcceptance(verification(reportV2)).id()).isEqualTo(fresh.id());
     approvalFacade.decideTodo(
         new DecideTodoCommand(
             old.todoId(), aliceUserId, "APPROVE", "旧版验证通过", null, "WORKBENCH", null, false, null));
     assertThat(approvalFacade.findTodoById(fresh.todoId()).orElseThrow().status())
         .isEqualTo("OPEN");
+    assertThat(
+            database.queryForObject(
+                "select status from mb_mailbox_item where trigger_ref_id=? and team_member_id=?",
+                String.class,
+                old.id(),
+                devAgentMemberId))
+        .isEqualTo("CANCELLED");
+    assertThat(
+            database.queryForObject(
+                "select status from mb_mailbox_item where trigger_ref_id=? and team_member_id=?",
+                String.class,
+                fresh.id(),
+                devAgentMemberId))
+        .isEqualTo("READY");
     assertThat(workspaceFacade.getArtifactVersion(reportV1).orElseThrow().status())
         .isEqualTo("REJECTED");
     assertThat(approvalFacade.listAcceptanceRecords(mainTaskId))
@@ -1624,7 +1783,59 @@ class Phase1EndToEndSmokeIT {
   }
 
   @Test
-  @Order(16)
+  @Order(21)
+  void concurrentVerificationReplayAndMentionShareOneDispatch() throws Exception {
+    reviews.cancel(mainTaskId, devAgentMemberId, aliceUserId);
+    var next = approvalFacade.submitAcceptance(verification(reportV2, 2));
+    var unrelated =
+        mentionVerification(teamChannelId, "verify-unrelated", Map.of("verificationId", next.id()));
+    assertThat(
+            database.queryForObject(
+                "select count(*) from mb_mailbox_item where trigger_ref_type='MESSAGE' and trigger_ref_id=?",
+                Integer.class,
+                unrelated.id()))
+        .isOne();
+    assertThat(verificationCount(next.id())).isZero();
+    reviews.subscribe(
+        mainTaskId, devAgentMemberId, java.time.Instant.now().plusSeconds(600), aliceUserId);
+    var event =
+        new com.cimi.teams.approval.api.VerificationRequested(next.id(), mainTaskId, teamId);
+    String thread = taskFacade.findTaskById(mainTaskId).orElseThrow().conversationId();
+    var barrier = new java.util.concurrent.CyclicBarrier(2);
+    var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+    try {
+      var replay =
+          pool.submit(
+              () -> {
+                barrier.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                reviews.onVerification(event);
+                return true;
+              });
+      var mention =
+          pool.submit(
+              () -> {
+                barrier.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                return mentionVerification(
+                    thread, "verify-concurrent", Map.of("verificationId", next.id()));
+              });
+      replay.get(15, java.util.concurrent.TimeUnit.SECONDS);
+      mention.get(15, java.util.concurrent.TimeUnit.SECONDS);
+    } finally {
+      pool.shutdownNow();
+    }
+    reviews.onVerification(event);
+    assertThat(verificationCount(next.id())).isOne();
+    assertThat(
+            database.queryForList(
+                "select source_type from mb_verification_source where verification_id=? and member_id=?",
+                String.class,
+                next.id(),
+                devAgentMemberId))
+        .containsExactlyInAnyOrder("SUBSCRIPTION", "MENTION");
+  }
+
+  @Test
+  @Order(17)
   void publishedModesAndStaticReviewFollowTaskSnapshot() {
     var direct =
         publisher.publish(
@@ -1668,7 +1879,7 @@ class Phase1EndToEndSmokeIT {
   }
 
   @Test
-  @Order(17)
+  @Order(18)
   void pausedSubscriptionAndManualWake() {
     var task =
         taskFacade.createTask(
@@ -1709,7 +1920,7 @@ class Phase1EndToEndSmokeIT {
   @Autowired com.cimi.teams.im.application.MessageActions actions;
 
   @Test
-  @Order(18)
+  @Order(19)
   void editsPreserveSequenceAndPersonalMarksStayPrivate() {
     var msg =
         imFacade.sendMessage(
@@ -1759,7 +1970,7 @@ class Phase1EndToEndSmokeIT {
   }
 
   @Test
-  @Order(19)
+  @Order(20)
   void conversationPolicyGuardsSends() {
     assertThatThrownBy(() -> actions.policy(teamChannelId, "SINCE_JOIN", true, false, bobUserId))
         .isInstanceOf(BizException.class);
@@ -1787,5 +1998,551 @@ class Phase1EndToEndSmokeIT {
     assertThatThrownBy(() -> imFacade.sendMessage(send)).isInstanceOf(BizException.class);
     actions.policy(teamChannelId, "ALL", false, true, aliceUserId);
     assertThat(imFacade.sendMessage(send).id()).isNotBlank();
+  }
+
+  @Autowired com.cimi.teams.definition.application.WorkflowDrafts drafts;
+
+  @Test
+  @Order(22)
+  void draftPublicationPinsAutonomyAndProtectsHistory() {
+    String name = "测试流程" + teamId;
+    var before = createStagedTask("策略发布前");
+    var prior = publisher.history(teamId, aliceUserId).get(0);
+    var copy = drafts.copy(teamId, prior.versionId(), aliceUserId);
+    assertThat(copy.input().expectedVersion()).isEqualTo(5);
+    assertThatThrownBy(() -> drafts.read(teamId, bobUserId)).isInstanceOf(BizException.class);
+    var invalid =
+        new Publish(
+            name, 5, null, List.of(), "DIRECT", List.of(), Map.of("claimTask", List.of("INVALID")));
+    assertThatThrownBy(() -> publisher.preview(teamId, invalid, aliceUserId))
+        .isInstanceOf(BizException.class);
+    var broken = drafts.save(teamId, copy.revision(), invalid, aliceUserId);
+    assertThatThrownBy(() -> drafts.publish(teamId, broken.revision(), aliceUserId))
+        .isInstanceOf(BizException.class);
+    assertThat(drafts.read(teamId, aliceUserId).revision()).isEqualTo(broken.revision());
+    var input =
+        new Publish(
+            name,
+            5,
+            "受限",
+            List.of(),
+            "DIRECT",
+            List.of(),
+            Map.of(
+                "createTask",
+                List.of("OWNER"),
+                "createSubtask",
+                List.of("OWNER"),
+                "assignTask",
+                List.of("OWNER"),
+                "editDependency",
+                List.of("OWNER"),
+                "claimTask",
+                List.of("LEADER")),
+            new com.cimi.teams.definition.api.TaskDefaults("须有验收报告", "MANUAL"));
+    var draft = drafts.save(teamId, broken.revision(), input, aliceUserId);
+    assertThatThrownBy(() -> drafts.delete(teamId, copy.revision(), aliceUserId))
+        .isInstanceOf(BizException.class);
+    assertThat(publisher.preview(teamId, input, aliceUserId).autonomy().get("claimTask"))
+        .containsExactly("LEADER");
+    assertThat(publisher.history(teamId, aliceUserId).get(0).versionNo()).isEqualTo(5);
+    assertThat(drafts.publish(teamId, draft.revision(), aliceUserId).versionNo()).isEqualTo(6);
+    assertThatThrownBy(() -> drafts.read(teamId, aliceUserId)).isInstanceOf(BizException.class);
+    assertThatThrownBy(
+            () ->
+                taskFacade.createTask(
+                    new CreateTaskCommand(
+                        teamId, null, "越权", null, null, null, null, null, "SELF", "HIGH", null,
+                        false, bobUserId)))
+        .isInstanceOf(BizException.class);
+    var after = createStagedTask("策略发布后");
+    var child =
+        new CreateSubtaskCommand(
+            "拆分", null, null, null, null, "SELF", "HIGH", null, List.of(), bobUserId);
+    var oldChild = taskFacade.createSubtask(before, child);
+    assertThat(oldChild.id()).isNotBlank();
+    assertThat(oldChild.completionCriteria()).isNull();
+    assertThatThrownBy(
+            () -> taskFacade.assignTask(oldChild.id(), devAgentMemberId, null, bobUserId))
+        .isInstanceOf(BizException.class);
+    assertThatThrownBy(
+            () ->
+                taskFacade.createSubtask(
+                    before,
+                    new CreateSubtaskCommand(
+                        "带分配",
+                        null,
+                        null,
+                        devAgentMemberId,
+                        null,
+                        "SELF",
+                        "HIGH",
+                        null,
+                        List.of(),
+                        bobUserId)))
+        .isInstanceOf(BizException.class);
+    assertThatThrownBy(
+            () ->
+                taskFacade.createSubtask(
+                    before,
+                    new CreateSubtaskCommand(
+                        "带依赖",
+                        null,
+                        null,
+                        null,
+                        null,
+                        "SELF",
+                        "HIGH",
+                        null,
+                        List.of(oldChild.id()),
+                        bobUserId)))
+        .isInstanceOf(BizException.class);
+    var other = taskFacade.createSubtask(before, child);
+    assertThatThrownBy(() -> taskFacade.addDependency(other.id(), oldChild.id(), bobUserId))
+        .isInstanceOf(BizException.class);
+    var edge = taskFacade.addDependency(other.id(), oldChild.id(), aliceUserId);
+    assertThatThrownBy(() -> taskApplication.removeDependency(other.id(), edge.id(), bobUserId))
+        .isInstanceOf(BizException.class);
+    taskApplication.removeDependency(other.id(), edge.id(), aliceUserId);
+    assertThatThrownBy(() -> taskFacade.createSubtask(after, child))
+        .isInstanceOf(BizException.class);
+    var ready =
+        taskFacade.createTask(
+            new CreateTaskCommand(
+                teamId,
+                null,
+                "待认领",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                "HIGH",
+                null,
+                false,
+                aliceUserId));
+    assertThat(ready.acceptanceMode()).isEqualTo("MANUAL");
+    assertThat(ready.completionCriteria()).isEqualTo("须有验收报告");
+    var explicit =
+        taskFacade.createSubtask(
+            ready.id(),
+            new CreateSubtaskCommand(
+                "覆盖默认", null, "显式条件", null, null, "SELF", "HIGH", null, List.of(), aliceUserId));
+    assertThat(explicit.acceptanceMode()).isEqualTo("SELF");
+    assertThat(explicit.completionCriteria()).isEqualTo("显式条件");
+    assertThatThrownBy(() -> taskFacade.claimTask(ready.id(), devAgentMemberId, null))
+        .isInstanceOf(BizException.class);
+    assertThat(taskFacade.claimTask(ready.id(), leaderAgentMemberId, null).assigneeMemberId())
+        .isEqualTo(leaderAgentMemberId);
+    var discarded = drafts.copy(teamId, prior.versionId(), aliceUserId);
+    drafts.delete(teamId, discarded.revision(), aliceUserId);
+    assertThat(publisher.history(teamId, aliceUserId)).hasSize(6);
+  }
+
+  private RouteDecisionDto routeTurn(
+      String conversation, String message, String member, String type) {
+    var saved =
+        imFacade.sendMessage(
+            new SendMessageCommand(
+                conversation,
+                message,
+                member,
+                type,
+                "TEXT",
+                "NORMAL",
+                Map.of("text", message),
+                message,
+                List.of(),
+                null,
+                null,
+                "HUMAN".equals(type) ? "USER" : "ACTIVATION",
+                null,
+                "HUMAN".equals(type) ? 0 : 1,
+                null,
+                null,
+                null,
+                false));
+    return routerFacade.listRouteDecisions(conversation, 50).stream()
+        .filter(r -> r.messageId().equals(saved.id()))
+        .findFirst()
+        .orElseThrow();
+  }
+
+  @Test
+  @Order(23)
+  void lateTaskSessionAndRoutingUsePinnedVersion() {
+    String task = createStagedTask("延迟创建会话");
+    String conversation = taskFacade.findTaskById(task).orElseThrow().conversationId();
+    var prior = publisher.history(teamId, aliceUserId).get(0);
+    publisher.publish(
+        teamId,
+        new Publish("测试流程" + teamId, 6, "新版会话", List.of(), "LEADER_CENTRALIZED", List.of()),
+        aliceUserId);
+    var session = sessionFacade.ensureTeamSession(teamId, "TASK", conversation, task);
+    assertThat(session.collabDefinitionVersionId()).isEqualTo(prior.versionId());
+    var old = routeTurn(conversation, "snapshot-old", aliceMemberId, "HUMAN");
+    assertThat(old.ruleVersion()).isEqualTo("v6");
+    assertThat(old.teamSessionId()).isEqualTo(session.id());
+    assertThat(old.targetMemberIds()).isEmpty();
+    String fresh = createStagedTask("新版会话");
+    var latest =
+        routeTurn(
+            taskFacade.findTaskById(fresh).orElseThrow().conversationId(),
+            "snapshot-new",
+            aliceMemberId,
+            "HUMAN");
+    assertThatThrownBy(() -> sessionFacade.forMessage(teamId, conversation, latest.teamSessionId()))
+        .isInstanceOf(BizException.class);
+    assertThat(latest.ruleVersion()).isEqualTo("v7");
+    assertThat(latest.targetMemberIds()).containsExactly(leaderAgentMemberId);
+  }
+
+  @Autowired com.cimi.teams.router.application.RoundtableTurns turns;
+
+  private Publish roundtable(List<String> members, int rounds) {
+    return new Publish(
+        "测试流程" + teamId,
+        7,
+        "讨论验收方案",
+        List.of(),
+        "ROUNDTABLE",
+        List.of(),
+        null,
+        null,
+        new com.cimi.teams.definition.api.Roundtable(members, rounds));
+  }
+
+  @Test
+  @Order(24)
+  void roundtableAdvancesOnlyOnExpectedSpeakerAndStops() {
+    var members = List.of(devAgentMemberId, leaderAgentMemberId);
+    assertThatThrownBy(() -> publisher.publish(teamId, roundtable(members, 0), aliceUserId))
+        .isInstanceOf(BizException.class);
+    assertThatThrownBy(
+            () ->
+                publisher.publish(
+                    teamId,
+                    roundtable(List.of(devAgentMemberId, devAgentMemberId), 2),
+                    aliceUserId))
+        .isInstanceOf(BizException.class);
+    assertThatThrownBy(
+            () ->
+                publisher.publish(
+                    teamId, roundtable(List.of(bobMemberId, devAgentMemberId), 2), aliceUserId))
+        .isInstanceOf(BizException.class);
+    var published = publisher.publish(teamId, roundtable(members, 2), aliceUserId);
+    assertThat(publisher.history(teamId, aliceUserId).get(0).roundtable().participants())
+        .isEqualTo(members);
+    String thread =
+        taskFacade.findTaskById(createStagedTask("两轮讨论")).orElseThrow().conversationId();
+    var first = routeTurn(thread, "rt-open", aliceMemberId, "HUMAN");
+    assertThat(first.targetMemberIds()).containsExactly(devAgentMemberId);
+    assertThat(routeTurn(thread, "rt-open", aliceMemberId, "HUMAN").id()).isEqualTo(first.id());
+    assertThat(routeTurn(thread, "rt-wrong", leaderAgentMemberId, "AGENT").targetMemberIds())
+        .isEmpty();
+    assertThat(routeTurn(thread, "rt-extra", aliceMemberId, "HUMAN").targetMemberIds()).isEmpty();
+    assertThat(routeTurn(thread, "rt-1", devAgentMemberId, "AGENT").targetMemberIds())
+        .containsExactly(leaderAgentMemberId);
+    assertThat(routeTurn(thread, "rt-2", leaderAgentMemberId, "AGENT").targetMemberIds())
+        .containsExactly(devAgentMemberId);
+    assertThat(routeTurn(thread, "rt-3", devAgentMemberId, "AGENT").targetMemberIds())
+        .containsExactly(leaderAgentMemberId);
+    assertThat(routeTurn(thread, "rt-4", leaderAgentMemberId, "AGENT").targetMemberIds()).isEmpty();
+    var finished = turns.read(first.teamSessionId(), aliceUserId);
+    assertThat(finished.status()).isEqualTo("COMPLETED");
+    assertThat(finished.completedTurns()).isEqualTo(4);
+    var copy = drafts.copy(teamId, published.versionId(), aliceUserId);
+    assertThat(copy.input().roundtable().rounds()).isEqualTo(2);
+    drafts.delete(teamId, copy.revision(), aliceUserId);
+    String other = taskFacade.findTaskById(createStagedTask("停止讨论")).orElseThrow().conversationId();
+    var start = routeTurn(other, "rt-other", aliceMemberId, "HUMAN");
+    assertThatThrownBy(() -> turns.stop(start.teamSessionId(), bobUserId))
+        .isInstanceOf(BizException.class);
+    assertThat(turns.stop(start.teamSessionId(), aliceUserId).status()).isEqualTo("STOPPED");
+    assertThat(routeTurn(other, "rt-late", devAgentMemberId, "AGENT").targetMemberIds()).isEmpty();
+    assertThat(
+            database.queryForObject(
+                "select status from mb_mailbox_item where team_session_id=? and trigger_type='ROUNDTABLE_TURN'",
+                String.class,
+                start.teamSessionId()))
+        .isEqualTo("CANCELLED");
+
+    String guarded =
+        taskFacade.findTaskById(createStagedTask("守卫拦截")).orElseThrow().conversationId();
+    var initial = routeTurn(guarded, "rt-guard-start", aliceMemberId, "HUMAN");
+    var denied =
+        routerFacade.routeMessage(
+            new RouteMessageCommand(
+                guarded,
+                teamId,
+                null,
+                null,
+                "rt-guard-block",
+                devAgentMemberId,
+                "AGENT",
+                "NORMAL",
+                "ACTIVATION",
+                true,
+                List.of(),
+                99,
+                0));
+    assertThat(denied.blockedByGuard()).isTrue();
+    assertThat(turns.read(initial.teamSessionId(), aliceUserId).status())
+        .isEqualTo("GUARD_BLOCKED");
+    String workerThread =
+        taskFacade.findTaskById(createStagedTask("执行上下文")).orElseThrow().conversationId();
+    var open = routeTurn(workerThread, "rt-worker", aliceMemberId, "HUMAN");
+    publisher.publish(
+        teamId,
+        new Publish("测试流程" + teamId, 8, "更新说明", List.of(), "DIRECT", List.of()),
+        aliceUserId);
+    String memberSession =
+        sessionFacade.ensureMemberSession(open.teamSessionId(), devAgentMemberId).id();
+    database.update(
+        "update mb_mailbox_item set available_at=now()-interval '1 second' where member_session_id=?",
+        memberSession);
+    var batch = mailboxFacade.claimBatch(memberSession, "round-worker", 1);
+    assertThat(batch.activationId()).isNotBlank();
+    var context =
+        mailboxFacade.getActivationContext(batch.activationId(), batch.fencingToken(), true);
+    assertThat(context.instructionsMarkdown()).isEqualTo("讨论验收方案");
+    assertThat(context.responseMode()).isEqualTo("ROUNDTABLE");
+    assertThat(
+            routeTurn(workerThread, "rt-worker-reply", devAgentMemberId, "AGENT").targetMemberIds())
+        .containsExactly(leaderAgentMemberId);
+  }
+
+  @Test
+  @Order(25)
+  void concurrentFirstMessagesResolveToOnePinnedSession() throws Exception {
+    var conversation =
+        taskFacade.findTaskById(createStagedTask("并发开启")).orElseThrow().conversationId();
+    var gate = new java.util.concurrent.CyclicBarrier(2);
+    var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+    try {
+      java.util.concurrent.Callable<String> open =
+          () -> {
+            gate.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            return sessionFacade.forMessage(teamId, conversation, null).id();
+          };
+      var first = pool.submit(open);
+      var second = pool.submit(open);
+      assertThat(first.get(10, java.util.concurrent.TimeUnit.SECONDS))
+          .isEqualTo(second.get(10, java.util.concurrent.TimeUnit.SECONDS));
+    } finally {
+      pool.shutdownNow();
+    }
+    assertThat(
+            database.queryForObject(
+                "select count(*) from sess_team_session where team_id=? and conversation_id=? and is_delete=0",
+                Integer.class,
+                teamId,
+                conversation))
+        .isOne();
+  }
+
+  @Autowired com.cimi.teams.grant.application.ResourceGrants resources;
+  @Autowired com.cimi.teams.mailbox.adapter.TeamsMcpToolService tools;
+
+  @Test
+  @Order(26)
+  void taskGrantsNarrowAndRevokeActualActivation() {
+    String root = createStagedTask("资源范围");
+    var child =
+        taskFacade.createSubtask(
+            root,
+            new CreateSubtaskCommand(
+                "受限子任务", null, null, null, null, "SELF", "HIGH", null, List.of(), aliceUserId));
+    var read =
+        new com.cimi.teams.grant.application.ResourceGrants.Input(
+            "REPOSITORY", "repo-a", "read", true);
+    assertThatThrownBy(() -> resources.grant(teamId, read, bobUserId))
+        .isInstanceOf(BizException.class);
+    String grant = resources.grant(teamId, read, aliceUserId);
+    String write =
+        resources.grant(
+            teamId,
+            new com.cimi.teams.grant.application.ResourceGrants.Input(
+                "REPOSITORY", "repo-a", "write", false),
+            aliceUserId);
+    String pending =
+        resources.grant(
+            teamId,
+            new com.cimi.teams.grant.application.ResourceGrants.Input(
+                "CONNECTOR", "sample", "query", true),
+            aliceUserId);
+    resources.narrow(teamId, root, List.of(grant, pending), 0, aliceUserId);
+    assertThatThrownBy(() -> resources.narrow(teamId, child.id(), List.of(write), 0, aliceUserId))
+        .isInstanceOf(BizException.class);
+    assertThatThrownBy(() -> resources.narrow(teamId, root, List.of(), 0, aliceUserId))
+        .isInstanceOf(BizException.class);
+    assertThat(resources.list(teamId, child.id(), devAgentMemberId, aliceUserId)).isEmpty();
+    assertThat(resources.list(teamId, child.id(), null, aliceUserId))
+        .extracting(g -> g.id())
+        .containsExactlyInAnyOrder(grant, pending);
+    reviews.wake(child.id(), devAgentMemberId, "resource-read", aliceUserId);
+    var session = sessionFacade.forMessage(teamId, child.conversationId(), null);
+    var target = sessionFacade.ensureMemberSession(session.id(), devAgentMemberId);
+    var batch = mailboxFacade.claimBatch(target.id(), "resource-worker", 1);
+    assertThat(batch.activationId()).isNotBlank();
+    String token =
+        sessionFacade
+            .issueMcpCredential(target.id(), "resource-worker", Duration.ofMinutes(5))
+            .rawToken();
+    assertThat(tools.resourceAccess(token, "REPOSITORY", "repo-a", "write", true).status())
+        .isEqualTo("DENIED");
+    var request = tools.resourceAccess(token, "REPOSITORY", "repo-a", "read", true);
+    assertThat(request.status()).isEqualTo("PENDING");
+    assertThat(tools.resourceAccess(token, "REPOSITORY", "repo-a", "read", true).todoId())
+        .isEqualTo(request.todoId());
+    assertThatThrownBy(
+            () ->
+                approvalFacade.decideTodo(
+                    new DecideTodoCommand(
+                        request.todoId(),
+                        bobUserId,
+                        "APPROVE",
+                        "无权",
+                        null,
+                        "WORKBENCH",
+                        null,
+                        false,
+                        null)))
+        .isInstanceOf(BizException.class);
+    approvalFacade.decideTodo(
+        new DecideTodoCommand(
+            request.todoId(),
+            aliceUserId,
+            "APPROVE",
+            "允许读取",
+            null,
+            "WORKBENCH",
+            null,
+            false,
+            null));
+    assertThat(tools.resourceAccess(token, "REPOSITORY", "repo-a", "read", false).status())
+        .isEqualTo("ALLOWED");
+    assertThat(
+            database.queryForObject(
+                "select count(*) from gr_resource_use where activation_id=? and grant_id=?",
+                Integer.class,
+                batch.activationId(),
+                grant))
+        .isOne();
+    assertThat(resources.list(teamId, child.id(), devAgentMemberId, aliceUserId))
+        .extracting(g -> g.id())
+        .containsExactly(grant);
+    assertThat(resources.members(teamId, grant, child.id(), aliceUserId))
+        .containsExactly(devAgentMemberId);
+    var open = tools.resourceAccess(token, "CONNECTOR", "sample", "query", true);
+    assertThat(open.status()).isEqualTo("PENDING");
+    resources.narrow(teamId, root, List.of(grant), 1, aliceUserId);
+    assertThat(approvalFacade.findTodoById(open.todoId()).orElseThrow().status())
+        .isEqualTo("VOIDED");
+    assertThat(tools.resourceAccess(token, "CONNECTOR", "sample", "query", true).status())
+        .isEqualTo("DENIED");
+    resources.revoke(teamId, grant, aliceUserId);
+    assertThatThrownBy(() -> tools.resourceAccess(token, "REPOSITORY", "repo-a", "read", false))
+        .isInstanceOf(BizException.class);
+    assertThat(sessionFacade.findMemberSessionById(target.id()).orElseThrow().status())
+        .isEqualTo("CLOSED");
+  }
+
+  @Autowired com.cimi.teams.approval.application.TodoTransfers transfers;
+
+  @Test
+  @Order(27)
+  void personalTasksAndTransfer() {
+    var personal = workbenchQueryFacade.getPersonalWorkbench(aliceUserId, List.of(), List.of());
+    assertThat(personal.createdTasks()).extracting(t -> t.taskId()).contains(mainTaskId);
+    assertThat(
+            workbenchQueryFacade
+                .getPersonalWorkbench(bobUserId, List.of(), List.of())
+                .createdTasks())
+        .extracting(t -> t.taskId())
+        .doesNotContain(mainTaskId);
+    var todo =
+        approvalFacade.createTodo(
+            new com.cimi.teams.approval.api.CreateHumanTodoCommand(
+                "GENERAL_APPROVAL",
+                "转交测试",
+                "{}",
+                teamId,
+                null,
+                mainTaskId,
+                "TASK",
+                mainTaskId,
+                null,
+                aliceMemberId,
+                null,
+                bobUserId,
+                null,
+                null,
+                null,
+                aliceUserId));
+    approvalFacade.markTodoRead(bobUserId, todo.id());
+    assertThatThrownBy(
+            () -> transfers.transfer(todo.id(), bobUserId, aliceUserId, todo.version() + 1, "测试"))
+        .isInstanceOf(BizException.class);
+    assertThatThrownBy(
+            () -> transfers.transfer(todo.id(), bobUserId, "outside", todo.version(), "测试"))
+        .isInstanceOf(BizException.class);
+    transfers.transfer(todo.id(), bobUserId, aliceUserId, todo.version(), "交给负责人");
+    var moved = approvalFacade.findTodoById(todo.id()).orElseThrow();
+    assertThat(moved.readAt()).isNull();
+    assertThat(moved.assigneeUserId()).isEqualTo(aliceUserId);
+    assertThatThrownBy(
+            () ->
+                approvalFacade.decideTodo(
+                    new DecideTodoCommand(
+                        todo.id(),
+                        bobUserId,
+                        "APPROVE",
+                        "旧处理人",
+                        null,
+                        "WORKBENCH",
+                        null,
+                        false,
+                        null)))
+        .isInstanceOf(BizException.class);
+    approvalFacade.decideTodo(
+        new DecideTodoCommand(
+            todo.id(),
+            aliceUserId,
+            "APPROVE",
+            "同意",
+            null,
+            "WORKBENCH",
+            moved.version(),
+            false,
+            null));
+    assertThatThrownBy(
+            () -> transfers.transfer(todo.id(), aliceUserId, bobUserId, moved.version() + 1, "已结束"))
+        .isInstanceOf(BizException.class);
+  }
+
+  @Autowired RecentVisits visits;
+
+  @Test
+  @Order(28)
+  void recentVisitsArePrivateAndDeduplicated() {
+    String artifact =
+        database.queryForObject(
+            "select id from ws_artifact where team_id=? and visibility='TEAM' and is_delete=0 limit 1",
+            String.class,
+            teamId);
+    visits.record(aliceUserId, RecentVisits.Kind.TASK, mainTaskId);
+    visits.record(aliceUserId, RecentVisits.Kind.CONVERSATION, teamChannelId);
+    visits.record(aliceUserId, RecentVisits.Kind.ARTIFACT, artifact);
+    visits.record(aliceUserId, RecentVisits.Kind.TASK, mainTaskId);
+    assertThat(visits.list(aliceUserId))
+        .extracting(RecentVisits.Visit::id)
+        .containsExactly(mainTaskId, artifact, teamChannelId);
+    assertThat(visits.list(bobUserId)).isEmpty();
+    assertThatThrownBy(() -> visits.record("outside", RecentVisits.Kind.ARTIFACT, artifact))
+        .isInstanceOf(BizException.class);
+    assertThatThrownBy(() -> visits.record(aliceUserId, RecentVisits.Kind.CONVERSATION, "missing"))
+        .isInstanceOf(BizException.class);
   }
 }
