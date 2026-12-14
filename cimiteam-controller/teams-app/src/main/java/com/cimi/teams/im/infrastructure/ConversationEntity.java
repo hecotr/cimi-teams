@@ -24,6 +24,15 @@ public class ConversationEntity extends BaseEntity {
   private LocalDateTime lastMessageAt;
   private String lastMessagePreview;
   private LocalDateTime archivedAt;
+  private Boolean archivedWithTeam;
+
+  public Boolean getArchivedWithTeam() {
+    return archivedWithTeam;
+  }
+
+  public void setArchivedWithTeam(Boolean value) {
+    archivedWithTeam = value;
+  }
 
   @Version private Integer version;
 

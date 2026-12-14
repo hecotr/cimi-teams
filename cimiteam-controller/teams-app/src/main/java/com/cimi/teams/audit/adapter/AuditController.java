@@ -69,7 +69,11 @@ public class AuditController {
           @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
           LocalDateTime toTime,
       @RequestParam(name = "limit", required = false) Integer limit) {
-    currentUserResolver.requireCurrentUser();
+    var user = currentUserResolver.requireCurrentUser();
+    if (!user.hasRole(com.cimi.teams.platform.security.principal.TeamsPrincipal.ROLE_SUPER_ADMIN)
+        && !user.hasRole("AUDITOR"))
+      throw new com.cimi.teams.platform.core.error.BizException(
+          com.cimi.teams.platform.core.error.CommonErrorCode.COMMON_4030);
     AuditQuery query =
         new AuditQuery(
             actorId, resourceType, resourceId, action, teamId, result, fromTime, toTime, limit);

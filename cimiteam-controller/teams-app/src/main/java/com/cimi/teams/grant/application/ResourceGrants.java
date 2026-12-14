@@ -223,6 +223,10 @@ public class ResourceGrants implements ResourceAccess {
   @Transactional(rollbackFor = Exception.class)
   public void revoke(String team, String id, String actor) {
     owner(team, actor);
+    removeResource(team, id, actor);
+  }
+
+  void removeResource(String team, String id, String actor) {
     lock(team);
     if (db.update(
             "update gr_team_resource set is_delete=1,update_by=?,update_time=now() where team_id=? and id=? and is_delete=0",

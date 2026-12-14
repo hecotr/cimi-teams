@@ -54,7 +54,7 @@ public class AdminController {
   @GetMapping("/configs")
   public ApiResponse<List<SysConfigDto>> listConfigs(
       @RequestParam(name = "prefix", required = false) String prefix) {
-    currentUserResolver.requireCurrentUser();
+    requireSuperAdmin();
     return ApiResponse.ok(adminConfigFacade.listConfigs(prefix));
   }
 
@@ -66,7 +66,7 @@ public class AdminController {
    */
   @PutMapping("/configs")
   public ApiResponse<SysConfigDto> upsertConfig(@RequestBody UpsertSysConfigRequest request) {
-    TeamsPrincipal principal = currentUserResolver.requireCurrentUser();
+    TeamsPrincipal principal = requireSuperAdmin();
     if (request == null) {
       throw new BizException(CommonErrorCode.COMMON_4000, "请求体不能为空");
     }
@@ -89,11 +89,18 @@ public class AdminController {
    */
   @GetMapping("/configs/{key}")
   public ApiResponse<SysConfigDto> getConfig(@PathVariable("key") String key) {
-    currentUserResolver.requireCurrentUser();
+    requireSuperAdmin();
     SysConfigDto config =
         adminConfigFacade
             .findConfigByKey(key)
             .orElseThrow(() -> new BizException(CommonErrorCode.COMMON_4040, "系统配置不存在: " + key));
     return ApiResponse.ok(config);
+  }
+
+  private TeamsPrincipal requireSuperAdmin() {
+    var user = currentUserResolver.requireCurrentUser();
+    if (!user.hasRole(TeamsPrincipal.ROLE_SUPER_ADMIN))
+      throw new BizException(CommonErrorCode.COMMON_4030);
+    return user;
   }
 }

@@ -23,6 +23,17 @@ public class ProjectMemberEntity extends BaseEntity {
   @TableField("role")
   private String role;
 
+  @TableField("pack_managed")
+  private Boolean packManaged;
+
+  public Boolean getPackManaged() {
+    return packManaged;
+  }
+
+  public void setPackManaged(Boolean managed) {
+    this.packManaged = managed;
+  }
+
   /** 加入时间（北京时间）。 */
   @TableField("joined_at")
   private LocalDateTime joinedAt;

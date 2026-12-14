@@ -31,6 +31,7 @@ import com.cimi.teams.task.api.TaskArchivedEvent;
 import com.cimi.teams.task.api.TaskAssignedEvent;
 import com.cimi.teams.task.api.TaskCancelledEvent;
 import com.cimi.teams.task.api.TaskCreatedEvent;
+import com.cimi.teams.task.api.TaskDeliverySubmitted;
 import com.cimi.teams.task.api.TaskDependencyDto;
 import com.cimi.teams.task.api.TaskDto;
 import com.cimi.teams.task.api.TaskFacade;
@@ -1192,6 +1193,12 @@ public class TaskApplicationService implements TaskFacade {
             command.operatorId()));
 
     if (result.toState() == TaskStatus.COMPLETED) {
+      if (entity.getId().equals(entity.getRootId())) {
+        eventPublisher.publishEvent(
+            new TaskDeliverySubmitted(
+                entity.getId(),
+                artifactIds.stream().filter(java.util.Objects::nonNull).distinct().toList()));
+      }
       unlockDownstreamTasks(entity.getId(), entity.getRootId(), command.operatorId());
     }
 

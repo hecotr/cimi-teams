@@ -1,8 +1,11 @@
 package com.cimi.teams.mailbox.infrastructure;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.cimi.teams.mailbox.api.ActivationTimelineEntryDto;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
@@ -11,6 +14,45 @@ import org.apache.ibatis.annotations.Update;
 /** Activation 投影表（{@code mb_activation}）持久化 Mapper（含 R7 非终态 CAS SQL）。 */
 @Mapper
 public interface ActivationMapper extends BaseMapper<ActivationEntity> {
+
+  @Select(
+      """
+    select a.* from mb_activation a join mb_lease l on l.activation_id=a.id
+    where a.id=#{id} and a.is_delete=0 and l.is_delete=0 and l.fencing_token=#{token}
+    and l.holder_worker_id is not null and l.expires_at>#{now} for update of a
+    """)
+  ActivationEntity lockForReport(
+      @Param("id") String id, @Param("token") long token, @Param("now") LocalDateTime now);
+
+  @Insert(
+      """
+    insert into mb_activation_tool_call(activation_id,attempt,seq,tool_call_id,title,kind,status,create_time,update_time)
+    values(#{id},#{attempt},#{seq},#{call},#{title},#{kind},#{status},#{now},#{now})
+    on conflict(activation_id,attempt,seq) do nothing
+    """)
+  int appendTool(
+      @Param("id") String id,
+      @Param("attempt") int attempt,
+      @Param("seq") long seq,
+      @Param("call") String call,
+      @Param("title") String title,
+      @Param("kind") String kind,
+      @Param("status") String status,
+      @Param("now") LocalDateTime now);
+
+  @Select(
+      """
+    select status,occurred_at as "at" from mb_activation_status_log
+    where activation_id=#{id} and is_delete=0 order by ordinal
+    """)
+  List<ActivationTimelineEntryDto> timeline(@Param("id") String id);
+
+  @Select(
+      """
+    select seq,attempt,tool_call_id as "toolCallId",title,kind,status,create_time as "at"
+    from mb_activation_tool_call where activation_id=#{id} and is_delete=0 order by attempt,seq
+    """)
+  List<Map<String, Object>> toolEvents(@Param("id") String id);
 
   /**
    * R7 CompleteTurn 非终态 CAS 更新：仅当 Activation 处于 {@code CLAIMED}/{@code SUBMITTED}/{@code
@@ -84,17 +126,17 @@ public interface ActivationMapper extends BaseMapper<ActivationEntity> {
       @Param("now") LocalDateTime now);
 
   /**
-   * 查询指定团队当前所有在途 Activation（供 R16 / R22 并发统计）。
-   *
-   * @param teamId 团队 ID
-   * @return 在途 Activation 列表
+   * Count actual running turns across nodes. A pending permission frees one slot until all requests
+   * resolve.
    */
   @Select(
-      "SELECT * FROM mb_activation"
-          + " WHERE team_id = #{teamId}"
-          + "   AND status IN ('CLAIMED', 'SUBMITTED', 'RUNNING', 'UNKNOWN')"
-          + "   AND is_delete = 0")
-  List<ActivationEntity> selectInFlightByTeamId(@Param("teamId") String teamId);
+      """
+ select count(*) from mb_activation a
+ where a.team_id=#{teamId} and a.status in ('CLAIMED','SUBMITTED','RUNNING','UNKNOWN') and a.is_delete=0
+ and not exists (select 1 from ap_human_todo t where t.activation_id=a.id and t.team_id=a.team_id
+ and t.kind='PERMISSION_APPROVAL' and t.status='OPEN' and t.is_delete=0)
+ """)
+  long countExecuting(@Param("teamId") String teamId);
 
   /**
    * 查询指定协作会话下当前所有在途 Activation（供 R27 级联取消）。
@@ -186,4 +228,12 @@ public interface ActivationMapper extends BaseMapper<ActivationEntity> {
           + "</script>")
   List<ActivationEntity> selectByTeamId(
       @Param("teamId") String teamId, @Param("status") String status, @Param("limit") int limit);
+
+  @Select(
+      """
+ select a.* from mb_activation a join mb_lease l on l.activation_id=a.id and l.member_session_id=a.member_session_id
+ where a.status in ('CLAIMED','SUBMITTED','RUNNING','UNKNOWN') and a.is_delete=0 and l.is_delete=0
+ and l.expires_at < #{now} order by l.expires_at,a.id limit 100 for update of a,l skip locked
+ """)
+  List<ActivationEntity> lockExpired(@Param("now") LocalDateTime now);
 }

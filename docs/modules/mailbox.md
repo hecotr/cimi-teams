@@ -163,3 +163,15 @@ com.cimi.teams.mailbox
 2. 在同一任务会话中由真人显式 @ Agent，消息附带 `"contextRefs":{"verificationId":"验收记录 ID"}`。服务端从已保存消息读取引用，校验团队、会话、待决状态、可调度任务、活跃 Agent 和产物所属根任务。普通 @、无效引用和跨会话引用沿用普通消息路由，不会关联验证。
 3. 同一记录和同一目标 Agent 只生成一个 VERIFICATION_REQUESTED 待办，引用类型为 VERIFICATION。V27 表 mb_verification_source 按记录和成员保留 SUBSCRIPTION（记录 ID）与 MENTION（消息 ID）来源。重放相同来源不新增记录。不同版本、轮次和接收人分别派发。
 4. 人工决定只取消该验证尚处于 READY 的待办。已领取的执行不会被强制中断。Worker 获取上下文时，待决验证的 TriggerItem 含字段 7 verification_artifact_version_ids 和字段 8 verification_round。外部 Worker 需重新生成客户端并读取这些字段。
+
+## 二期 R23 执行轨迹（V35）
+
+`GET /api/v1/activations/{id}` 仅向活跃团队成员返回执行详情。
+
+- `permissionDecisions` 按请求时间返回本次执行的工具权限决定摘要，排除参数摘要和会话规则提示。
+
+- `timeline` 按写入顺序读取 `mb_activation_status_log`。数据库触发器捕获领取、Worker 状态上报和终态写入，包括取消和对账。旧数据按原有领取、开始、结束时间补齐，无法还原历史中间状态。
+- `toolCalls` 按 attempt、seq 返回 `mb_activation_tool_call` 中的工具事件。每条包括工具调用 ID、标题、种类、状态及接收时间 at。同一调用可有多个状态，重复的执行 ID、轮次和事件序号只保留首次上报。没有持久化工具事件时回退至流式快照。
+- 状态和工具事件要求有效租约。工具事件拒绝错误草稿、错误轮次和终态后的写入。两张明细表不保存工具参数、返回正文、文本增量或思考内容。
+
+参见[二期接口、升级与验收记录](phase2-acceptance.md)。

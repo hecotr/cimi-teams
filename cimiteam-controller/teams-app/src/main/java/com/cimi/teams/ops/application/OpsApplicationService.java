@@ -1,6 +1,8 @@
 package com.cimi.teams.ops.application;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.cimi.teams.audit.api.AuditFacade;
+import com.cimi.teams.audit.api.RecordAuditCommand;
 import com.cimi.teams.ops.api.DeadLetterDto;
 import com.cimi.teams.ops.api.OpsFacade;
 import com.cimi.teams.ops.api.OpsHealthSummaryDto;
@@ -16,6 +18,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Objects;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,13 +33,18 @@ public class OpsApplicationService implements OpsFacade {
   private static final ZoneId BEIJING_ZONE = ZoneId.of("Asia/Shanghai");
 
   private final DeadLetterMapper deadLetterMapper;
+  private final KafkaTemplate<String, String> kafka;
+  private final AuditFacade audit;
 
   /**
    * 构造运维应用服务。
    *
    * @param deadLetterMapper 死信表 Mapper
    */
-  public OpsApplicationService(DeadLetterMapper deadLetterMapper) {
+  public OpsApplicationService(
+      DeadLetterMapper deadLetterMapper, KafkaTemplate<String, String> kafka, AuditFacade audit) {
+    this.kafka = kafka;
+    this.audit = audit;
     this.deadLetterMapper = Objects.requireNonNull(deadLetterMapper);
   }
 
@@ -60,7 +68,8 @@ public class OpsApplicationService implements OpsFacade {
         new LambdaQueryWrapper<DeadLetterEntity>()
             .eq(DeadLetterEntity::getTopic, topic)
             .eq(DeadLetterEntity::getPartitionNo, command.partitionNo())
-            .eq(DeadLetterEntity::getOffsetNo, command.offsetNo());
+            .eq(DeadLetterEntity::getOffsetNo, command.offsetNo())
+            .last("for update");
     DeadLetterEntity existing = deadLetterMapper.selectOne(dedupQuery);
     if (existing != null) {
       int currentAttempts = existing.getAttempts() != null ? existing.getAttempts() : 0;
@@ -111,7 +120,7 @@ public class OpsApplicationService implements OpsFacade {
   }
 
   @Override
-  @Transactional(rollbackFor = Exception.class)
+  @Transactional(noRollbackFor = BizException.class)
   public DeadLetterDto markDeadLetterResolved(
       String deadLetterId, String resolutionStatus, String operatorId) {
     if (deadLetterId == null || deadLetterId.isBlank()) {
@@ -120,7 +129,7 @@ public class OpsApplicationService implements OpsFacade {
     DeadLetterStatus targetStatus = DeadLetterStatus.parseResolution(resolutionStatus);
     String operator = DeadLetterPolicy.normalizeOperator(operatorId);
 
-    DeadLetterEntity entity = deadLetterMapper.selectById(deadLetterId.trim());
+    DeadLetterEntity entity = deadLetterMapper.lock(deadLetterId.trim());
     if (entity == null) {
       throw new BizException(CommonErrorCode.COMMON_4040, "死信记录不存在: " + deadLetterId);
     }
@@ -133,6 +142,26 @@ public class OpsApplicationService implements OpsFacade {
       throw new BizException(CommonErrorCode.COMMON_4091, "死信记录已处于终态: " + currentStatus.name());
     }
 
+    if (targetStatus == DeadLetterStatus.REPLAYED) {
+      if (entity.getPayload() == null || entity.getPayload().isBlank()) {
+        recordAction(entity, operator, targetStatus, "FAILED");
+        throw new BizException(CommonErrorCode.COMMON_4091, "死信缺少可重放的载荷");
+      }
+      try {
+        kafka
+            .send(
+                entity.getTopic(),
+                entity.getPartitionNo(),
+                entity.getMessageKey(),
+                entity.getPayload())
+            .get(10, java.util.concurrent.TimeUnit.SECONDS);
+      } catch (Exception failure) {
+        if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
+        recordAction(entity, operator, targetStatus, "FAILED");
+        throw new BizException(CommonErrorCode.COMMON_5030, "Kafka 未确认重放，重试前请核对原事件");
+      }
+    }
+    recordAction(entity, operator, targetStatus, "SUCCESS");
     LocalDateTime now = LocalDateTime.now(BEIJING_ZONE);
     entity.setStatus(targetStatus.name());
     entity.setHandledBy(operator);
@@ -141,6 +170,29 @@ public class OpsApplicationService implements OpsFacade {
     entity.setUpdateTime(now);
     deadLetterMapper.updateById(entity);
     return toDto(entity);
+  }
+
+  private void recordAction(
+      DeadLetterEntity entity, String actor, DeadLetterStatus action, String result) {
+    audit.record(
+        new RecordAuditCommand(
+            actor,
+            "USER",
+            null,
+            "deadLetter." + action.name(),
+            "DEAD_LETTER",
+            entity.getId(),
+            null,
+            "topic="
+                + entity.getTopic()
+                + ", partition="
+                + entity.getPartitionNo()
+                + ", offset="
+                + entity.getOffsetNo(),
+            null,
+            "WEB",
+            null,
+            result));
   }
 
   @Override

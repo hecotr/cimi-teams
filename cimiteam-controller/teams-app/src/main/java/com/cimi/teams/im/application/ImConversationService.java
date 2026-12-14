@@ -392,6 +392,7 @@ public class ImConversationService {
   public ConversationDto archiveConversation(String conversationId, String operatorUserId) {
     ConversationEntity conv = requireConversation(conversationId);
     requireTeamAdmin(conv.getTeamId(), operatorUserId);
+    conv.setArchivedWithTeam(false);
     return doArchiveConversation(conv);
   }
 
@@ -407,6 +408,7 @@ public class ImConversationService {
     ConversationEntity conv = requireConversation(conversationId);
     requireTeamAdmin(conv.getTeamId(), operatorUserId);
     conv.setStatus(ConversationStatus.ACTIVE.name());
+    conv.setArchivedWithTeam(false);
     conv.setArchivedAt(null);
     conversationMapper.updateById(conv);
     broadcastConvUpdated(conversationId, List.of("status"));
@@ -627,6 +629,7 @@ public class ImConversationService {
                 .eq(ConversationEntity::getTeamId, teamId)
                 .eq(ConversationEntity::getStatus, ConversationStatus.ACTIVE.name()));
     for (ConversationEntity conv : activeConvs) {
+      conv.setArchivedWithTeam(true);
       doArchiveConversation(conv);
     }
   }
@@ -926,5 +929,33 @@ public class ImConversationService {
       return java.util.Optional.empty();
     return java.util.Optional.ofNullable(conversationMapper.selectById(id))
         .map(c -> new com.cimi.teams.im.api.ImFacade.ConversationRef(c.getTeamId(), c.getName()));
+  }
+
+  public long delivered(String conversation, String user) {
+    var member = requireActiveMemberByUser(conversation, user);
+    return readCursorMapper.delivered(conversation, member.getTeamMemberId());
+  }
+
+  public void acknowledgeDelivery(String conversation, String user, long seq) {
+    var member = requireActiveMemberByUser(conversation, user);
+    var latest = requireConversation(conversation).getLastSeq();
+    if (seq < 1 || latest == null || seq > latest)
+      throw new BizException(CommonErrorCode.COMMON_4000, "送达序号越界");
+    readCursorMapper.deliver(
+        IdGenerator.nextId(), conversation, member.getTeamMemberId(), seq, user);
+  }
+
+  @org.springframework.context.event.EventListener
+  public void onRestored(com.cimi.teams.org.api.TeamRestored restored) {
+    conversationMapper.update(
+        null,
+        new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<ConversationEntity>()
+            .eq("team_id", restored.teamId())
+            .eq("archived_with_team", true)
+            .eq("status", "ARCHIVED")
+            .set("status", "ACTIVE")
+            .set("archived_at", null)
+            .set("archived_with_team", false)
+            .setSql("version=version+1"));
   }
 }

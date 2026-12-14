@@ -60,6 +60,7 @@ class AgentApplicationServiceTest {
             sessionRuleMapper,
             decisionMapper,
             objectMapper);
+    service.setApplicationEventPublisher(event -> {});
   }
 
   @Test
@@ -225,11 +226,12 @@ class AgentApplicationServiceTest {
     when(sessionRuleMapper.insert(any(SessionPermissionRuleEntity.class))).thenReturn(1);
 
     PermissionDecisionDto updated =
-        service.recordHumanDecision("dec-1", "ALLOW_ALWAYS", true, null);
+        service.recordHumanDecision("dec-1", "ALLOW_ALWAYS", true, null, "user-1");
 
     assertThat(updated.status()).isEqualTo("DECIDED");
     assertThat(updated.decision()).isEqualTo("ALLOW_ALWAYS");
     assertThat(updated.source()).isEqualTo("HUMAN");
+    assertThat(updated.decidedBy()).isEqualTo("user-1");
 
     ArgumentCaptor<SessionPermissionRuleEntity> ruleCaptor =
         ArgumentCaptor.forClass(SessionPermissionRuleEntity.class);
@@ -248,7 +250,8 @@ class AgentApplicationServiceTest {
     voided.setSource("VOIDED");
     when(decisionMapper.selectById("dec-voided")).thenReturn(voided);
 
-    assertThatThrownBy(() -> service.recordHumanDecision("dec-voided", "ALLOW_ONCE", false, null))
+    assertThatThrownBy(
+            () -> service.recordHumanDecision("dec-voided", "ALLOW_ONCE", false, null, "user-1"))
         .isInstanceOf(BizException.class)
         .extracting(ex -> ((BizException) ex).getErrorCode())
         .isEqualTo(TeamsErrorCode.TODO_4221);
@@ -259,7 +262,8 @@ class AgentApplicationServiceTest {
     decided.setDecision("ALLOW_ONCE");
     when(decisionMapper.selectById("dec-done")).thenReturn(decided);
 
-    assertThatThrownBy(() -> service.recordHumanDecision("dec-done", "REJECT_ONCE", false, null))
+    assertThatThrownBy(
+            () -> service.recordHumanDecision("dec-done", "REJECT_ONCE", false, null, "user-1"))
         .isInstanceOf(BizException.class)
         .extracting(ex -> ((BizException) ex).getErrorCode())
         .isEqualTo(TeamsErrorCode.TODO_4091);

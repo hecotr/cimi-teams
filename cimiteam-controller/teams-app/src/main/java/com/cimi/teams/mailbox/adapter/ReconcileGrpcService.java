@@ -7,6 +7,7 @@ import com.cimi.teams.contracts.worker.v1.ReportAliveRequest;
 import com.cimi.teams.contracts.worker.v1.ReportAliveResponse;
 import com.cimi.teams.mailbox.api.MailboxFacade;
 import com.cimi.teams.mailbox.api.ReportAliveResultDto;
+import com.cimi.teams.mailbox.application.WorkerProcesses;
 import io.grpc.stub.StreamObserver;
 import org.springframework.stereotype.Service;
 
@@ -15,6 +16,7 @@ import org.springframework.stereotype.Service;
 @ConditionalOnTeamsRole(TeamsRole.CORE)
 public class ReconcileGrpcService extends ReconcileServiceGrpc.ReconcileServiceImplBase {
 
+  private final WorkerProcesses processes;
   private final MailboxFacade mailboxFacade;
 
   /**
@@ -22,7 +24,8 @@ public class ReconcileGrpcService extends ReconcileServiceGrpc.ReconcileServiceI
    *
    * @param mailboxFacade Mailbox 门面服务
    */
-  public ReconcileGrpcService(MailboxFacade mailboxFacade) {
+  public ReconcileGrpcService(WorkerProcesses processes, MailboxFacade mailboxFacade) {
+    this.processes = processes;
     this.mailboxFacade = mailboxFacade;
   }
 
@@ -37,6 +40,18 @@ public class ReconcileGrpcService extends ReconcileServiceGrpc.ReconcileServiceI
                   request.getWorkerId(), request.getRunningActivationIdsList());
           return ReportAliveResponse.newBuilder()
               .addAllActivationIdsToAbort(result.activationIdsToAbort())
+              .addAllProcessInstancesToStop(
+                  processes.report(
+                      request.getWorkerId(),
+                      request.getProcessesList().stream()
+                          .map(
+                              p ->
+                                  new WorkerProcesses.Report(
+                                      p.getInstanceId(),
+                                      p.getActivationId(),
+                                      p.getIdleSeconds(),
+                                      p.getStopped()))
+                          .toList()))
               .build();
         });
   }

@@ -262,3 +262,5 @@ Content-Type: application/json
 ## V28 任务自治检查
 
 创建、拆分、分配、认领及依赖增删统一按[协作定义的自治策略](definition.md#v28-草稿预览和任务策略)校验。无权限返回 COMMON_4030。通过消息建任务、MCP 拆分认领和交接改派也会经过任务应用服务。创建时写入 workflow_version_id，普通更新不改变该字段。
+
+参见[二期接口、升级与验收记录](phase2-acceptance.md)。

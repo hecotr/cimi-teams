@@ -5,6 +5,9 @@ import com.cimi.teams.bootstrap.TeamsRole;
 import com.cimi.teams.mailbox.api.ActivationDetailDto;
 import com.cimi.teams.mailbox.api.ActivationDto;
 import com.cimi.teams.mailbox.api.MailboxFacade;
+import com.cimi.teams.org.api.OrgFacade;
+import com.cimi.teams.platform.core.error.BizException;
+import com.cimi.teams.platform.core.error.CommonErrorCode;
 import com.cimi.teams.platform.core.response.ApiResponse;
 import com.cimi.teams.platform.security.context.CurrentUserResolver;
 import com.cimi.teams.platform.security.principal.TeamsPrincipal;
@@ -27,6 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 @ConditionalOnTeamsRole(TeamsRole.API)
 public class ActivationController {
 
+  private final OrgFacade org;
   private final MailboxFacade mailboxFacade;
   private final CurrentUserResolver currentUserResolver;
 
@@ -37,7 +41,8 @@ public class ActivationController {
    * @param currentUserResolver 当前用户解析器
    */
   public ActivationController(
-      MailboxFacade mailboxFacade, CurrentUserResolver currentUserResolver) {
+      MailboxFacade mailboxFacade, CurrentUserResolver currentUserResolver, OrgFacade org) {
+    this.org = org;
     this.mailboxFacade = mailboxFacade;
     this.currentUserResolver = currentUserResolver;
   }
@@ -51,7 +56,11 @@ public class ActivationController {
   @GetMapping("/activations/{id}")
   public ApiResponse<ActivationDetailDto> getActivationDetail(
       @PathVariable("id") String activationId) {
-    return ApiResponse.ok(mailboxFacade.getActivationDetail(activationId));
+    var principal = currentUserResolver.requireCurrentUser();
+    var detail = mailboxFacade.getActivationDetail(activationId);
+    if (!org.isTeamMember(detail.activation().teamId(), principal.userId()))
+      throw new BizException(CommonErrorCode.COMMON_4030, "无权查看执行详情");
+    return ApiResponse.ok(detail);
   }
 
   /**

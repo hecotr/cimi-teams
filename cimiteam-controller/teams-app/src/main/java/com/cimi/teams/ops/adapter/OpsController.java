@@ -55,7 +55,7 @@ public class OpsController {
       @RequestParam(name = "status", required = false) String status,
       @RequestParam(name = "topic", required = false) String topic,
       @RequestParam(name = "limit", required = false) Integer limit) {
-    currentUserResolver.requireCurrentUser();
+    requireOperator();
     return ApiResponse.ok(opsFacade.listDeadLetters(status, topic, limit));
   }
 
@@ -70,7 +70,7 @@ public class OpsController {
   public ApiResponse<DeadLetterDto> resolveDeadLetter(
       @PathVariable("id") String id,
       @RequestBody(required = false) ResolveDeadLetterRequest request) {
-    TeamsPrincipal principal = currentUserResolver.requireCurrentUser();
+    TeamsPrincipal principal = requireOperator();
     String resolutionStatus = request != null ? request.resolutionStatus() : null;
     return ApiResponse.ok(
         opsFacade.markDeadLetterResolved(id, resolutionStatus, principal.userId()));
@@ -85,5 +85,13 @@ public class OpsController {
   public ApiResponse<OpsHealthSummaryDto> getHealthSummary() {
     currentUserResolver.requireCurrentUser();
     return ApiResponse.ok(opsFacade.getHealthSummary());
+  }
+
+  private TeamsPrincipal requireOperator() {
+    var principal = currentUserResolver.requireCurrentUser();
+    if (!principal.hasRole(TeamsPrincipal.ROLE_SUPER_ADMIN))
+      throw new com.cimi.teams.platform.core.error.BizException(
+          com.cimi.teams.platform.core.error.CommonErrorCode.COMMON_4030);
+    return principal;
   }
 }

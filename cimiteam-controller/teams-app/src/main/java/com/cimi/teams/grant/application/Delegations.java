@@ -231,15 +231,21 @@ select team_id from gr_delegation where id=? and task_id=? and member_id=? and c
 
   @Transactional(rollbackFor = Exception.class)
   public void revoke(String id, String actor) {
+    removeDelegation(id, actor, null);
+  }
+
+  void removeDelegation(String id, String actor, String adminTeam) {
     var rows =
         db.query(
 """
-select team_id,root_task_id,member_id from gr_delegation where id=? and create_by=? and is_delete=0 for update
+select team_id,root_task_id,member_id from gr_delegation where id=? and ((?::text is null and create_by=?) or team_id=?) and is_delete=0 for update
 """,
             (rs, n) ->
                 new DelegationRevoked(rs.getString(1), rs.getString(2), rs.getString(3), actor),
             id,
-            actor);
+            adminTeam,
+            actor,
+            adminTeam);
     if (rows.isEmpty()) throw denied();
     if (db.update(
             "update gr_delegation set revoked_at=now(),update_time=now(),version=version+1,update_by=? where id=? and revoked_at is null and expired_at is null",

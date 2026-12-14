@@ -211,4 +211,21 @@ and (c.history_visibility='ALL' or m.seq>=cm.joined_seq) and m.is_delete=0 and k
             conversation)
         != 1) throw denied();
   }
+
+  public record Decision(String conversationId, String messageId, long seq) {}
+
+  public List<Decision> decisions(String team, String actor) {
+    if (!org.isTeamMember(team, actor)) throw denied();
+    return db.query(
+        """
+ select c.id,m.id,m.seq from im_message_mark k join im_message m on m.id=k.message_id
+ join im_conversation c on c.id=m.conversation_id join im_conversation_member cm on cm.conversation_id=c.id
+ where c.team_id=? and cm.user_id=? and cm.status='ACTIVE' and cm.is_delete=0 and c.is_delete=0 and m.status='NORMAL'
+ and (c.history_visibility='ALL' or m.seq>=cm.joined_seq) and m.is_delete=0 and k.is_delete=0 and k.kind='DECISION'
+ order by k.update_time desc,k.id limit 200
+ """,
+        (r, n) -> new Decision(r.getString(1), r.getString(2), r.getLong(3)),
+        team,
+        actor);
+  }
 }

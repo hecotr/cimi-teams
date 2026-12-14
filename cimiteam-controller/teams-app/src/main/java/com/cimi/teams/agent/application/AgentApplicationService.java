@@ -61,7 +61,21 @@ import tools.jackson.databind.ObjectMapper;
  * 终态未决审批作废（{@code VOIDED}，R21）。
  */
 @Service
-public class AgentApplicationService implements AgentFacade {
+public class AgentApplicationService
+    implements AgentFacade, org.springframework.context.ApplicationEventPublisherAware {
+  private org.springframework.context.ApplicationEventPublisher publisher;
+
+  @Override
+  public void setApplicationEventPublisher(
+      org.springframework.context.ApplicationEventPublisher publisher) {
+    this.publisher = publisher;
+  }
+
+  private void changed(AgentDefinitionEntity def) {
+    publisher.publishEvent(
+        new com.cimi.teams.agent.api.AgentProfileChanged(
+            def.getId(), def.getStatus(), def.getCurrentVersionNo()));
+  }
 
   private static final ZoneId BEIJING_ZONE = ZoneId.of("Asia/Shanghai");
   private static final String DEFAULT_TOOL_POLICY_JSON = "{\"default\":\"ask\",\"rules\":[]}";
@@ -184,6 +198,10 @@ public class AgentApplicationService implements AgentFacade {
                 .eq(PermissionDecisionEntity::getActivationId, command.activationId())
                 .eq(PermissionDecisionEntity::getToolCallId, command.toolCallId()));
     if (existing != null) {
+      if (!Objects.equals(existing.getMemberSessionId(), command.memberSessionId())
+          || !Objects.equals(existing.getToolKind(), command.toolKind().trim())
+          || !Objects.equals(existing.getArgsDigest(), command.argsDigest()))
+        throw new BizException(CommonErrorCode.COMMON_4090, "工具调用标识与已有请求不一致");
       return toDecisionDto(existing);
     }
 
@@ -247,13 +265,25 @@ public class AgentApplicationService implements AgentFacade {
     }
 
     decisionMapper.insert(entity);
+    if (entity.getDecision() != null)
+      publisher.publishEvent(
+          new com.cimi.teams.agent.api.PermissionDecided(
+              entity.getId(),
+              entity.getActivationId(),
+              entity.getDecision(),
+              entity.getSource(),
+              entity.getDecidedBy()));
     return toDecisionDto(entity);
   }
 
   @Override
   @Transactional(rollbackFor = Exception.class)
   public PermissionDecisionDto recordHumanDecision(
-      String decisionId, String decision, boolean rememberInSession, String patternHint) {
+      String decisionId,
+      String decision,
+      boolean rememberInSession,
+      String patternHint,
+      String actorId) {
     if (decisionId == null || decisionId.isBlank()) {
       throw new BizException(CommonErrorCode.COMMON_4000, "权限决策 ID 不能为空");
     }
@@ -273,7 +303,8 @@ public class AgentApplicationService implements AgentFacade {
     PermissionDecisionValue parsedDecision = PermissionDecisionValue.parse(decision);
     String normalizedHint = AgentDomainRules.normalizePatternHint(patternHint);
     LocalDateTime now = LocalDateTime.now(BEIJING_ZONE);
-    String actorId = resolveCurrentActorId();
+    if (actorId == null || actorId.isBlank())
+      throw new BizException(CommonErrorCode.COMMON_4000, "人工决定人不能为空");
 
     entity.setDecision(parsedDecision.name());
     entity.setSource(PermissionDecisionSource.HUMAN.name());
@@ -296,6 +327,14 @@ public class AgentApplicationService implements AgentFacade {
       sessionRuleMapper.insert(ruleEntity);
     }
 
+    if (entity.getDecision() != null)
+      publisher.publishEvent(
+          new com.cimi.teams.agent.api.PermissionDecided(
+              entity.getId(),
+              entity.getActivationId(),
+              entity.getDecision(),
+              entity.getSource(),
+              entity.getDecidedBy()));
     return toDecisionDto(entity);
   }
 
@@ -326,6 +365,18 @@ public class AgentApplicationService implements AgentFacade {
             new LambdaQueryWrapper<PermissionDecisionEntity>()
                 .eq(PermissionDecisionEntity::getTodoId, todoId));
     return Optional.ofNullable(entity).map(this::toDecisionDto);
+  }
+
+  @Override
+  public List<PermissionDecisionDto> decisionsForActivation(String activationId) {
+    return decisionMapper
+        .selectList(
+            new LambdaQueryWrapper<PermissionDecisionEntity>()
+                .eq(PermissionDecisionEntity::getActivationId, activationId)
+                .orderByAsc(PermissionDecisionEntity::getRequestedAt))
+        .stream()
+        .map(this::toDecisionDto)
+        .toList();
   }
 
   // ==================== 执行提供方管理 (AG-062) ====================
@@ -531,6 +582,7 @@ public class AgentApplicationService implements AgentFacade {
     }
     AgentDefinitionVersionEntity currentVersion =
         findVersionEntity(def.getId(), def.getCurrentVersionNo());
+    changed(def);
     return toProfileDto(def, currentVersion);
   }
 
@@ -590,6 +642,7 @@ public class AgentApplicationService implements AgentFacade {
     if (updated == 0) {
       throw new BizException(CommonErrorCode.COMMON_4090, "版本冲突，请刷新后重试");
     }
+    changed(def);
     return toProfileDto(def, newVer);
   }
 
@@ -704,10 +757,12 @@ public class AgentApplicationService implements AgentFacade {
       throw new BizException(CommonErrorCode.COMMON_4000, "目标状态不能为空");
     }
     AgentDefinitionEntity def = requireDefinition(id);
+    if (targetStatus.name().equals(def.getStatus())) return getProfile(id, true);
     def.setStatus(targetStatus.name());
-    definitionMapper.updateById(def);
+    if (definitionMapper.updateById(def) != 1) throw new BizException(CommonErrorCode.COMMON_4090);
     AgentDefinitionVersionEntity current =
         findVersionEntity(def.getId(), def.getCurrentVersionNo());
+    changed(def);
     return toProfileDto(def, current);
   }
 
@@ -824,6 +879,9 @@ public class AgentApplicationService implements AgentFacade {
     if (command == null) {
       throw new BizException(CommonErrorCode.COMMON_4000, "权限评估请求不能为空");
     }
+    if (command.argsDigest() != null
+        && command.argsDigest().length() > AgentDomainRules.ARGS_DIGEST_MAX_LENGTH)
+      throw new BizException(CommonErrorCode.COMMON_4000, "工具参数摘要过长");
     if (command.agentDefinitionId() == null || command.agentDefinitionId().isBlank()) {
       throw new BizException(CommonErrorCode.COMMON_4000, "agentDefinitionId 不能为空");
     }

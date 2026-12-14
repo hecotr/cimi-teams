@@ -63,7 +63,17 @@ public class ReviewSubscriptions {
         .isPresent();
   }
 
+  // Serialize first registration with publication even before a subscription row exists.
+  private void lockSubscription(String task) {
+    db.queryForObject(
+        "select 1 from pg_advisory_xact_lock(hashtextextended(?,0))",
+        Integer.class,
+        "review-sub:" + task);
+  }
+
+  @Transactional
   public void subscribe(String id, String member, Instant expires, String actor) {
+    lockSubscription(id);
     var task = ownedTask(id, actor);
     if (expires == null || !expires.isAfter(Instant.now()) || !activeAgent(task.teamId(), member))
       throw new BizException(CommonErrorCode.COMMON_4000, "请选择有效的 Agent 和未来的到期时间");
@@ -80,6 +90,25 @@ is_delete=0,enabled=true,update_by=excluded.update_by,update_time=now()
         Timestamp.from(expires),
         actor,
         actor);
+    catchUp(task, member);
+  }
+
+  private void catchUp(TaskDto task, String member) {
+    if (task.archived() || task.paused() || !activeAgent(task.teamId(), member)) return;
+    if ("IN_REVIEW".equals(task.status())) enqueueReview(task, List.of(member), null);
+    if (task.conversationId() == null) return;
+    var pending =
+        db.queryForList(
+            "select id from ap_acceptance_record where team_id=? and task_id=? and purpose='VERIFICATION' and status='PENDING' and is_delete=0 order by id",
+            String.class,
+            task.teamId(),
+            task.id());
+    for (String verification : pending) {
+      var items =
+          dispatch.prepare(
+              task.teamId(), verification, task.conversationId(), List.of(member), null, 0);
+      if (!items.isEmpty()) mailbox.enqueueItems(items);
+    }
   }
 
   public void cancel(String id, String member, String actor) {
@@ -95,10 +124,15 @@ is_delete=0,enabled=true,update_by=excluded.update_by,update_time=now()
   @Transactional(rollbackFor = Exception.class)
   public void onReview(TaskStatusChangedEvent event) {
     if (!"IN_REVIEW".equals(event.toStatus())) return;
+    lockSubscription(event.taskId());
     var members = reviewers(event.taskId());
     if (members.isEmpty()) return;
     var task = tasks.findTaskById(event.taskId()).orElseThrow();
     if (!"IN_REVIEW".equals(task.status()) || !task.teamId().equals(event.teamId())) return;
+    enqueueReview(task, members, event.eventId());
+  }
+
+  private void enqueueReview(TaskDto task, List<String> members, String causation) {
     for (String member : members) {
       if (!activeAgent(task.teamId(), member)) continue;
       var session =
@@ -119,7 +153,7 @@ is_delete=0,enabled=true,update_by=excluded.update_by,update_time=now()
                   3,
                   key,
                   false,
-                  event.eventId(),
+                  causation,
                   0,
                   null)));
     }
@@ -136,8 +170,10 @@ is_delete=0,enabled=true,update_by=excluded.update_by,update_time=now()
         id);
   }
 
+  @Transactional
   public void setEnabled(String id, String member, boolean enabled, String actor) {
-    ownedTask(id, actor);
+    lockSubscription(id);
+    var task = ownedTask(id, actor);
     if (db.update(
             "update mb_review_subscription set enabled=?,update_by=?,update_time=now() where task_id=? and member_id=? and is_delete=0 and expires_at>clock_timestamp()",
             enabled,
@@ -145,6 +181,7 @@ is_delete=0,enabled=true,update_by=excluded.update_by,update_time=now()
             id,
             member)
         != 1) throw new BizException(CommonErrorCode.COMMON_4040, "订阅已过期或不存在");
+    if (enabled) catchUp(task, member);
   }
 
   @Transactional(rollbackFor = Exception.class)
@@ -201,6 +238,7 @@ order by member_id for update
   @EventListener
   @Transactional(rollbackFor = Exception.class)
   public void onVerification(VerificationRequested event) {
+    lockSubscription(event.taskId());
     var task = tasks.findTaskById(event.taskId()).orElse(null);
     if (task == null || !task.teamId().equals(event.teamId())) return;
     var members = reviewers(task.id()).stream().filter(m -> activeAgent(task.teamId(), m)).toList();
@@ -208,5 +246,67 @@ order by member_id for update
       mailbox.enqueueItems(
           dispatch.prepare(
               task.teamId(), event.verificationId(), task.conversationId(), members, null, 0));
+  }
+
+  @org.springframework.transaction.annotation.Transactional
+  public TaskDto trial(String team, String member, String instruction, String key, String actor) {
+    if (!actor.equals(org.requireActiveTeam(team).ownerUserId()))
+      throw new BizException(CommonErrorCode.COMMON_4030);
+    if (!activeAgent(team, member)
+        || instruction == null
+        || instruction.isBlank()
+        || instruction.length() > 2000
+        || key == null
+        || key.isBlank()
+        || key.length() > 96) throw new BizException(CommonErrorCode.COMMON_4000);
+    var owner =
+        org.findHumanMember(team, actor)
+            .filter(m -> "ACTIVE".equals(m.status()))
+            .orElseThrow(() -> new BizException(CommonErrorCode.COMMON_4030));
+    db.queryForObject(
+        "select 1 from pg_advisory_xact_lock(hashtextextended(?,0))",
+        Integer.class,
+        "trial:" + team + ":" + member + ":" + actor + ":" + key);
+    var existing =
+        db.queryForList(
+            "select task_id from mb_agent_trial where team_id=? and member_id=? and create_by=? and request_key=?",
+            String.class,
+            team,
+            member,
+            actor,
+            key);
+    if (!existing.isEmpty()) {
+      var prior = ownedTask(existing.get(0), actor);
+      if (!instruction.equals(prior.description()))
+        throw new BizException(CommonErrorCode.COMMON_4090);
+      return prior;
+    }
+    var task =
+        tasks.createTask(
+            new com.cimi.teams.task.api.CreateTaskCommand(
+                team,
+                null,
+                "Agent 试运行",
+                instruction,
+                "团队负责人复核试运行结果",
+                null,
+                null,
+                owner.id(),
+                "MANUAL",
+                "LOW",
+                null,
+                false,
+                actor));
+    db.update(
+        "insert into mb_agent_trial(id,team_id,member_id,request_key,task_id,create_by,update_by) values(?,?,?,?,?,?,?)",
+        com.cimi.teams.platform.core.id.IdGenerator.nextId(),
+        team,
+        member,
+        key,
+        task.id(),
+        actor,
+        actor);
+    wake(task.id(), member, key, actor);
+    return task;
   }
 }

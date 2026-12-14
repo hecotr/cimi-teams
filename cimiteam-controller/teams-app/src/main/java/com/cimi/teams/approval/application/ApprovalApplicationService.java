@@ -197,6 +197,20 @@ public class ApprovalApplicationService implements ApprovalFacade {
   @Override
   @Transactional(rollbackFor = Exception.class)
   public HumanTodoDto createTodo(CreateHumanTodoCommand command) {
+    return createWithId(IdGenerator.nextId(), command);
+  }
+
+  @Override
+  @Transactional(rollbackFor = Exception.class)
+  public HumanTodoDto createPermissionTodo(String reservedId, CreateHumanTodoCommand command) {
+    if (command == null
+        || !"PERMISSION_APPROVAL".equals(command.kind())
+        || !"PERMISSION_DECISION".equals(command.targetType()))
+      throw new BizException(CommonErrorCode.COMMON_4000);
+    return createWithId(TodoDomainRules.validateRequiredId(reservedId, "权限待办 ID"), command);
+  }
+
+  private HumanTodoDto createWithId(String id, CreateHumanTodoCommand command) {
     if (command == null) {
       throw new BizException(CommonErrorCode.COMMON_4000, "创建待办命令不能为空");
     }
@@ -219,7 +233,7 @@ public class ApprovalApplicationService implements ApprovalFacade {
     String operatorId = resolveOperatorId(command.operatorId(), command.requestedByMemberId());
 
     HumanTodoEntity entity = new HumanTodoEntity();
-    entity.setId(IdGenerator.nextId());
+    entity.setId(id);
     entity.setKind(kind.name());
     entity.setTitle(title);
     entity.setContent(contentJson);
@@ -346,7 +360,7 @@ public class ApprovalApplicationService implements ApprovalFacade {
 
     if (todoType == HumanTodoType.PERMISSION_APPROVAL && todo.getTargetId() != null) {
       agentFacade.recordHumanDecision(
-          todo.getTargetId(), decisionValue.name(), rememberInSession, patternHint);
+          todo.getTargetId(), decisionValue.name(), rememberInSession, patternHint, decidedBy);
     } else if (todoType == HumanTodoType.TASK_ACCEPTANCE && todo.getTargetId() != null) {
       applyAcceptanceDecision(
           todo.getTargetId(),

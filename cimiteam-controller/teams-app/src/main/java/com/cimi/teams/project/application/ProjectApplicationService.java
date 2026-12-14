@@ -460,6 +460,7 @@ public class ProjectApplicationService implements ProjectFacade {
       ProjectDomainRules.requireRemainingOwnerOnRoleChange(currentRole, newRole, ownerCount);
     }
 
+    if (currentRole != newRole) target.setPackManaged(false);
     target.setRole(newRole.name());
     memberMapper.updateById(target);
     return toMemberDto(target);

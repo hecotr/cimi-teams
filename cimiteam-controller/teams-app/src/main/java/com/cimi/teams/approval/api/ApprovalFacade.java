@@ -21,6 +21,9 @@ public interface ApprovalFacade {
    */
   HumanTodoDto createTodo(CreateHumanTodoCommand command);
 
+  /** Create the approval with the ID reserved by the permission evaluator. */
+  HumanTodoDto createPermissionTodo(String reservedId, CreateHumanTodoCommand command);
+
   /**
    * 对真人待办做出多入口唯一决定（CAS 防并发冲突，TD-003 / TD-021 / TD-033 / AG-065）。
    *

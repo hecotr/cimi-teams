@@ -16,6 +16,8 @@ import com.cimi.teams.approval.api.HumanTodoDto;
 import com.cimi.teams.approval.api.SubmitAcceptanceCommand;
 import com.cimi.teams.budget.api.BudgetFacade;
 import com.cimi.teams.budget.api.UsageSummaryDto;
+import com.cimi.teams.contracts.worker.v1.ActivationContext;
+import com.cimi.teams.contracts.worker.v1.GetActivationContextRequest;
 import com.cimi.teams.definition.api.CollabDefinitionDto;
 import com.cimi.teams.definition.api.DefinitionFacade;
 import com.cimi.teams.definition.api.Stage;
@@ -39,6 +41,7 @@ import com.cimi.teams.im.api.MessagePageDto;
 import com.cimi.teams.im.api.SendMessageCommand;
 import com.cimi.teams.im.api.UnreadSummaryDto;
 import com.cimi.teams.im.application.ImConversationService;
+import com.cimi.teams.mailbox.adapter.ContextGrpcService;
 import com.cimi.teams.mailbox.api.ClaimBatchResultDto;
 import com.cimi.teams.mailbox.api.CompleteTurnCommand;
 import com.cimi.teams.mailbox.api.CompleteTurnResultDto;
@@ -52,6 +55,7 @@ import com.cimi.teams.mailbox.api.PermissionRequestResultDto;
 import com.cimi.teams.mailbox.api.ReportAliveResultDto;
 import com.cimi.teams.ops.api.OpsFacade;
 import com.cimi.teams.ops.api.OpsHealthSummaryDto;
+import com.cimi.teams.ops.domain.PilotMetrics;
 import com.cimi.teams.org.api.OrgFacade;
 import com.cimi.teams.org.api.TeamMemberDto;
 import com.cimi.teams.org.api.TeamSummaryDto;
@@ -61,7 +65,6 @@ import com.cimi.teams.org.application.OrgApplicationService;
 import com.cimi.teams.platform.core.error.BizException;
 import com.cimi.teams.project.api.ProjectFacade;
 import com.cimi.teams.project.api.ProjectSummaryDto;
-import com.cimi.teams.project.application.AddProjectMemberItem;
 import com.cimi.teams.project.application.CreateProjectCommand;
 import com.cimi.teams.project.application.ProjectApplicationService;
 import com.cimi.teams.query.api.PersonalWorkbenchDto;
@@ -90,6 +93,7 @@ import com.cimi.teams.workspace.api.PublishArtifactResultDto;
 import com.cimi.teams.workspace.api.RegisterFileCommand;
 import com.cimi.teams.workspace.api.WorkspaceFacade;
 import com.cimi.teams.workspace.api.WorkspaceFileDto;
+import io.grpc.stub.StreamObserver;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -142,6 +146,7 @@ class Phase1EndToEndSmokeIT {
   @Autowired IamApplicationService iamService;
   @Autowired ProjectFacade projectFacade;
   @Autowired ProjectApplicationService projectService;
+  @Autowired com.cimi.teams.project.application.PackMemberships memberships;
   @Autowired AgentFacade agentFacade;
   @Autowired AgentApplicationService agentService;
   @Autowired OrgFacade orgFacade;
@@ -158,6 +163,8 @@ class Phase1EndToEndSmokeIT {
   @Autowired WorkspaceFacade workspaceFacade;
   @Autowired GuardFacade guardFacade;
   @Autowired WorkbenchQueryFacade workbenchQueryFacade;
+  @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
+  @Autowired com.cimi.teams.mailbox.infrastructure.ActivationMapper activationCounts;
   @Autowired AdminConfigFacade adminConfigFacade;
   @Autowired OpsFacade opsFacade;
 
@@ -227,8 +234,40 @@ class Phase1EndToEndSmokeIT {
     assertThat(project.id()).isNotBlank();
     this.projectId = project.id();
 
-    projectService.addMembers(
-        projectId, aliceUserId, false, List.of(new AddProjectMemberItem(bobUserId, "MEMBER")));
+    var roster =
+        new com.cimi.teams.project.application.PackMemberships.Snapshot(
+            "PACK01", 1, List.of(bobUserId));
+    assertThatThrownBy(() -> memberships.sync(projectId, roster, bobUserId))
+        .isInstanceOf(BizException.class);
+    assertThat(memberships.sync(projectId, roster, aliceUserId).added()).isOne();
+    assertThat(memberships.sync(projectId, roster, aliceUserId).replayed()).isTrue();
+    assertThat(
+            memberships
+                .sync(
+                    projectId,
+                    new com.cimi.teams.project.application.PackMemberships.Snapshot(
+                        "PACK01", 2, List.of()),
+                    aliceUserId)
+                .removed())
+        .isOne();
+    assertThatThrownBy(() -> memberships.sync(projectId, roster, aliceUserId))
+        .isInstanceOf(BizException.class);
+    memberships.sync(
+        projectId,
+        new com.cimi.teams.project.application.PackMemberships.Snapshot(
+            "PACK01", 3, List.of(bobUserId)),
+        aliceUserId);
+    projectService.updateMemberRole(projectId, bobUserId, "ADMIN", aliceUserId, false);
+    projectService.updateMemberRole(projectId, bobUserId, "MEMBER", aliceUserId, false);
+    assertThat(
+            memberships
+                .sync(
+                    projectId,
+                    new com.cimi.teams.project.application.PackMemberships.Snapshot(
+                        "PACK01", 4, List.of()),
+                    aliceUserId)
+                .removed())
+        .isZero();
     assertThat(projectFacade.requireActiveProject(projectId).code()).isEqualTo("SMOKE01");
     assertThat(projectFacade.isProjectMember(projectId, aliceUserId)).isTrue();
     assertThat(projectFacade.isProjectMember(projectId, bobUserId)).isTrue();
@@ -374,6 +413,13 @@ class Phase1EndToEndSmokeIT {
                 null,
                 null,
                 false));
+    imConversationService.acknowledgeDelivery(teamChannelId, bobUserId, sent.seq());
+    assertThat(imConversationService.delivered(teamChannelId, bobUserId)).isEqualTo(sent.seq());
+    assertThat(imConversationService.delivered(teamChannelId, aliceUserId)).isZero();
+    assertThatThrownBy(
+            () ->
+                imConversationService.acknowledgeDelivery(teamChannelId, bobUserId, sent.seq() + 1))
+        .isInstanceOf(BizException.class);
     MessageDto duplicate =
         imFacade.sendMessage(
             new SendMessageCommand(
@@ -427,6 +473,7 @@ class Phase1EndToEndSmokeIT {
     // 3. 撤回消息，验证同事务生成 SYSTEM/ASIDE 墓碑消息并推进 seq（R4）
     MessageDto recalled = imFacade.recallMessage(sent.id(), aliceUserId, false);
     assertThat(recalled.status()).isEqualTo("RECALLED");
+    assertAudit("message.recall", sent.id(), aliceUserId);
 
     MessagePageDto pageAfterRecall = imFacade.readMessagesAfterSeq(teamChannelId, 0L, 50, false);
     assertThat(pageAfterRecall.lastSeq()).isGreaterThan(sent.seq());
@@ -724,38 +771,68 @@ class Phase1EndToEndSmokeIT {
         .isEqualTo("MCP_4031");
 
     // 4. 工具权限评估（bash -> ASK）触发 PERMISSION_APPROVAL 待办 -> 真人批准 -> 重复决定抛 TODO_4091
-    PermissionRequestResultDto permResult =
-        mailboxFacade.requestPermission(
-            new PermissionRequestCommand(
-                activationId,
-                fencingToken,
-                "tool-call-bash-001",
-                "bash",
-                "运行 mvn test",
-                "sha256:mvn-test",
-                List.of("ALLOW_ONCE", "ALLOW_ALWAYS", "REJECT_ONCE", "REJECT_ALWAYS"),
-                "bash:mvn*"));
+    var permissionCommand =
+        new PermissionRequestCommand(
+            activationId,
+            fencingToken,
+            "tool-call-bash-001",
+            "bash",
+            "运行 mvn test",
+            "sha256:mvn-test",
+            List.of("ALLOW_ONCE", "ALLOW_ALWAYS", "REJECT_ONCE", "REJECT_ALWAYS"),
+            "bash:mvn*");
+    PermissionRequestResultDto permResult = mailboxFacade.requestPermission(permissionCommand);
+    assertThat(mailboxFacade.requestPermission(permissionCommand).todoId())
+        .isEqualTo(permResult.todoId());
+    assertThat(agentFacade.getDecisionByTodoId(permResult.todoId())).isPresent();
     assertThat(permResult.status()).isEqualTo("PENDING");
     assertThat(permResult.todoId()).isNotBlank();
 
-    HumanTodoDto decidedPermTodo =
-        approvalFacade.decideTodo(
-            new DecideTodoCommand(
-                permResult.todoId(),
-                aliceUserId,
-                "ALLOW_ONCE",
-                "允许执行单测命令",
-                null,
-                "WORKBENCH",
-                null,
-                false,
-                null));
+    var approvePermission =
+        new DecideTodoCommand(
+            permResult.todoId(),
+            aliceUserId,
+            "ALLOW_ONCE",
+            "允许执行单测命令",
+            null,
+            "WORKBENCH",
+            null,
+            false,
+            null);
+    long whileWaiting = activationCounts.countExecuting(teamId);
+    new org.springframework.transaction.support.TransactionTemplate(transactionManager)
+        .executeWithoutResult(
+            tx -> {
+              approvalFacade.decideTodo(approvePermission);
+              tx.setRollbackOnly();
+            });
+    assertThat(
+            mailboxFacade
+                .getPermissionDecision(activationId, fencingToken, permResult.todoId())
+                .status())
+        .isEqualTo("PENDING");
+    assertThat(activationCounts.countExecuting(teamId)).isEqualTo(whileWaiting);
+    HumanTodoDto decidedPermTodo = approvalFacade.decideTodo(approvePermission);
+    assertThat(activationCounts.countExecuting(teamId)).isEqualTo(whileWaiting + 1);
     assertThat(decidedPermTodo.status()).isEqualTo("DECIDED");
 
     PermissionDecisionQueryResultDto queriedPerm =
         mailboxFacade.getPermissionDecision(activationId, fencingToken, permResult.todoId());
     assertThat(queriedPerm.status()).isEqualTo("DECIDED");
     assertThat(queriedPerm.decision()).isEqualTo("ALLOW_ONCE");
+    assertThatThrownBy(
+            () ->
+                mailboxFacade.requestPermission(
+                    new PermissionRequestCommand(
+                        activationId,
+                        fencingToken,
+                        "tool-call-bash-001",
+                        "bash",
+                        "变更参数",
+                        "sha256:changed",
+                        List.of("ALLOW_ONCE"),
+                        "bash:mvn*")))
+        .isInstanceOf(BizException.class);
 
     // 同一待办再次决定（群聊卡片与工作台双入口重复点击）必须抛 TODO_4091
     assertThatThrownBy(
@@ -775,6 +852,83 @@ class Phase1EndToEndSmokeIT {
         .extracting(e -> ((BizException) e).getCode())
         .isEqualTo("TODO_4091");
 
+    assertAudit("todo.decide", permResult.todoId(), aliceUserId);
+    assertAudit(
+        "permission.decide",
+        database.queryForObject(
+            "select id from agt_permission_decision where todo_id=?",
+            String.class,
+            permResult.todoId()),
+        aliceUserId);
+    var expiry =
+        database.queryForObject(
+            "select expires_at from mb_lease where activation_id=?",
+            LocalDateTime.class,
+            activationId);
+    database.update(
+        "update mb_lease set expires_at=? where activation_id=?",
+        LocalDateTime.of(2000, 1, 1, 0, 0),
+        activationId);
+    try {
+      assertThatThrownBy(
+              () ->
+                  mailboxFacade.reportActivationState(
+                      activationId, fencingToken, 1, "SUBMITTED", null, null))
+          .isInstanceOf(BizException.class);
+      assertThatThrownBy(
+              () ->
+                  mailboxFacade.recordStreamProgress(
+                      activationId,
+                      fencingToken,
+                      2,
+                      claimed.draftId(),
+                      claimed.attempt(),
+                      "STREAM_TOOL",
+                      null,
+                      "expired",
+                      "过期",
+                      "bash",
+                      "RUNNING",
+                      null))
+          .isInstanceOf(BizException.class);
+    } finally {
+      database.update(
+          "update mb_lease set expires_at=? where activation_id=?", expiry, activationId);
+    }
+    assertThatThrownBy(
+            () ->
+                mailboxFacade.recordStreamProgress(
+                    activationId,
+                    fencingToken,
+                    2,
+                    claimed.draftId(),
+                    claimed.attempt() + 1,
+                    "STREAM_TOOL",
+                    null,
+                    "wrong-attempt",
+                    "错误轮次",
+                    "bash",
+                    "RUNNING",
+                    null))
+        .isInstanceOf(BizException.class);
+    mailboxFacade.reportActivationState(activationId, fencingToken, 1, "SUBMITTED", null, null);
+    mailboxFacade.reportActivationState(activationId, fencingToken, 2, "RUNNING", null, null);
+    mailboxFacade.reportActivationState(activationId, fencingToken, 1, "SUBMITTED", null, null);
+    for (long seq : List.of(1L, 3L, 3L)) {
+      mailboxFacade.recordStreamProgress(
+          activationId,
+          fencingToken,
+          seq,
+          claimed.draftId(),
+          claimed.attempt(),
+          "STREAM_TOOL",
+          null,
+          "tool-call-bash-001",
+          "运行单测",
+          "bash",
+          seq == 1 ? "RUNNING" : "COMPLETED",
+          null);
+    }
     // 5. CompleteTurn CAS 幂等落盘、推进 consumed_seq、BudgetFacade 记入 active_exec_ms
     CompleteTurnCommand completeCmd =
         new CompleteTurnCommand(
@@ -806,6 +960,41 @@ class Phase1EndToEndSmokeIT {
     CompleteTurnResultDto dupCompleteResult = mailboxFacade.completeTurn(completeCmd);
     assertThat(dupCompleteResult.deduplicated()).isTrue();
     assertThat(dupCompleteResult.finalMessageId()).isEqualTo(completeResult.finalMessageId());
+
+    var detail = mailboxFacade.getActivationDetail(activationId);
+    assertThat(detail.permissionDecisions())
+        .singleElement()
+        .satisfies(
+            summary -> {
+              assertThat(summary)
+                  .containsEntry("decision", "ALLOW_ONCE")
+                  .containsEntry("decidedBy", aliceUserId)
+                  .doesNotContainKeys("argsDigest", "patternHint");
+            });
+    assertThat(detail.timeline())
+        .extracting(t -> t.status())
+        .containsExactly("CLAIMED", "SUBMITTED", "RUNNING", "SUCCEEDED");
+    assertThat(detail.toolCalls()).extracting(t -> t.get("seq")).containsExactly(1L, 3L);
+    assertThat(detail.toolCalls())
+        .extracting(t -> t.get("status"))
+        .containsExactly("RUNNING", "COMPLETED");
+    assertThatThrownBy(
+            () ->
+                mailboxFacade.recordStreamProgress(
+                    activationId,
+                    fencingToken,
+                    4,
+                    claimed.draftId(),
+                    claimed.attempt(),
+                    "STREAM_TOOL",
+                    null,
+                    "late",
+                    "迟到",
+                    "bash",
+                    "RUNNING",
+                    null))
+        .isInstanceOf(BizException.class);
+    assertThat(mailboxFacade.getActivationDetail(activationId).toolCalls()).hasSize(2);
 
     // Worker 确认批次并释放租约（R18: fencing_token + 1 并清空持有者）
     mailboxFacade.ackBatch(
@@ -844,6 +1033,19 @@ class Phase1EndToEndSmokeIT {
                 mainTaskId,
                 aliceUserId));
     assertThat(fileV1.id()).isNotBlank();
+    assertThat(
+            database.queryForObject(
+                "select count(*) from ev_event_store where team_id=? and type='file.changed' and aggregate_id=?",
+                Integer.class,
+                teamId,
+                fileV1.id()))
+        .isEqualTo(1);
+    assertThat(
+            database.queryForObject(
+                "select count(*) from ev_event_store where team_id=? and type='task.activity'",
+                Integer.class,
+                teamId))
+        .isPositive();
 
     PublishArtifactResultDto pubV1 =
         workspaceFacade.publishArtifactVersion(
@@ -1233,15 +1435,12 @@ class Phase1EndToEndSmokeIT {
     reviews.onReview(event);
     assertThat(reviewCount(task.id())).isEqualTo(1);
     reviews.subscribe(task.id(), leaderAgentMemberId, until, aliceUserId);
-    database.update(
-        "update mb_review_subscription set expires_at=now()-interval '1 second' where task_id=?",
-        task.id());
-    reviews.onReview(event);
-    assertThat(reviewCount(task.id())).isEqualTo(1);
+    assertThat(reviewCount(task.id())).isEqualTo(2);
     reviews.subscribe(task.id(), leaderAgentMemberId, until, aliceUserId);
-    reviews.cancel(task.id(), leaderAgentMemberId, aliceUserId);
     reviews.onReview(event);
-    assertThat(reviewCount(task.id())).isEqualTo(1);
+    assertThat(reviewCount(task.id())).isEqualTo(2);
+    reviews.cancel(task.id(), leaderAgentMemberId, aliceUserId);
+    assertThat(reviews.list(task.id(), aliceUserId)).hasSize(1);
   }
 
   private int reviewCount(String id) {
@@ -1374,9 +1573,56 @@ class Phase1EndToEndSmokeIT {
     limits.set(teamId, id, 20, 1, aliceUserId);
     assertThat(approvalFacade.findTodoById(blocked.todoId()).orElseThrow().decision())
         .isEqualTo("APPROVE");
-    assertThat(mailboxFacade.claimBatch(member.id(), "budget-worker", 1).isEmpty()).isFalse();
+    var running = mailboxFacade.claimBatch(member.id(), "budget-worker", 1);
+    assertThat(running.isEmpty()).isFalse();
+    var foreignTodo =
+        database.queryForObject(
+            "select todo_id from agt_permission_decision where todo_id is not null and activation_id<>? limit 1",
+            String.class,
+            running.activationId());
+    assertThatThrownBy(
+            () ->
+                mailboxFacade.getPermissionDecision(
+                    running.activationId(), running.fencingToken(), foreignTodo))
+        .isInstanceOf(BizException.class)
+        .extracting(e -> ((BizException) e).getCode())
+        .isEqualTo(com.cimi.teams.platform.core.error.CommonErrorCode.COMMON_4040.code());
+    var report =
+        new com.cimi.teams.mailbox.application.WorkerProcesses.Report(
+            "proc-a", running.activationId(), 6L, false);
+    processes.report("other", List.of(report));
+    assertThat(processes.list()).isEmpty();
+    processes.report("budget-worker", List.of(report));
+    assertThat(processes.list())
+        .singleElement()
+        .satisfies(p -> assertThat(p.session()).isEqualTo(member.id()));
+    processes.stop("proc-a", "回收", aliceUserId);
+    assertThat(processes.report("budget-worker", List.of(report))).containsExactly("proc-a");
+    assertThat(
+            processes.report(
+                "budget-worker",
+                List.of(
+                    new com.cimi.teams.mailbox.application.WorkerProcesses.Report(
+                        "proc-a", running.activationId(), 0, true))))
+        .isEmpty();
+    processes.report("budget-worker", List.of(report));
+    assertThat(processes.list()).isEmpty();
+    assertThat(recovery.run(aliceUserId)).isZero();
+    database.update(
+        "update mb_lease set expires_at=now()-interval '1 minute' where activation_id=?",
+        running.activationId());
+    assertThat(recovery.run(aliceUserId)).isEqualTo(1);
+    assertThat(recovery.run(aliceUserId)).isZero();
+    assertThat(
+            database.queryForObject(
+                "select status from mb_activation where id=?",
+                String.class,
+                running.activationId()))
+        .isEqualTo("FAILED");
   }
 
+  @Autowired com.cimi.teams.mailbox.application.WorkerProcesses processes;
+  @Autowired com.cimi.teams.mailbox.application.LeaseRecovery recovery;
   @Autowired com.cimi.teams.context.application.SharedContext shared;
 
   @Test
@@ -1467,6 +1713,7 @@ class Phase1EndToEndSmokeIT {
         .isFalse();
     assertThatThrownBy(() -> delegations.revoke(grant, aliceUserId))
         .isInstanceOf(BizException.class);
+    long start = System.nanoTime();
     delegations.revoke(grant, bobUserId);
     delegations.revoke(grant, bobUserId);
     assertThat(delegations.active(grant, taskId, devAgentMemberId, "orders", "read", bobUserId))
@@ -1476,6 +1723,9 @@ class Phase1EndToEndSmokeIT {
         .isInstanceOf(BizException.class);
     assertThat(sessionFacade.findMemberSessionById(dev.id()).orElseThrow().status())
         .isEqualTo("CLOSED");
+    assertThat(java.time.Duration.ofNanos(System.nanoTime() - start))
+        .isLessThan(java.time.Duration.ofSeconds(5));
+    assertAudit("grant.revoke", grant, bobUserId);
     assertThat(sessionFacade.findMemberSessionById(other.id()).orElseThrow().status())
         .isEqualTo("ACTIVE");
     assertThat(
@@ -1524,6 +1774,178 @@ class Phase1EndToEndSmokeIT {
         .isOne();
   }
 
+  @Autowired ContextGrpcService workerContext;
+
+  private ActivationContext readWorkerContext(ClaimBatchResultDto batch) {
+    var result = new java.util.concurrent.CompletableFuture<ActivationContext>();
+    workerContext.getActivationContext(
+        GetActivationContextRequest.newBuilder()
+            .setActivationId(batch.activationId())
+            .setFencingToken(batch.fencingToken())
+            .setForceBootstrap(true)
+            .build(),
+        new StreamObserver<ActivationContext>() {
+          public void onNext(ActivationContext value) {
+            result.complete(value);
+          }
+
+          public void onError(Throwable error) {
+            result.completeExceptionally(error);
+          }
+
+          public void onCompleted() {
+            if (!result.isDone())
+              result.completeExceptionally(new AssertionError("Missing context"));
+          }
+        });
+    return result.orTimeout(10, java.util.concurrent.TimeUnit.SECONDS).join();
+  }
+
+  private String publishPackFile(com.cimi.teams.task.api.TaskDto task, String name, String title) {
+    String path = name + ".md";
+    workspaceFacade.registerFile(
+        new RegisterFileCommand(
+            task.workspaceId(),
+            path,
+            "pack-" + name,
+            path,
+            42L,
+            "text/markdown",
+            name + "-hash",
+            "TASK",
+            task.id(),
+            aliceUserId));
+    return workspaceFacade
+        .publishArtifactVersion(
+            new PublishArtifactCommand(
+                teamId,
+                task.id(),
+                task.id(),
+                task.workspaceId(),
+                path,
+                null,
+                title,
+                null,
+                null,
+                "TEAM",
+                aliceMemberId,
+                null,
+                "pack-" + name + "-1"))
+        .version()
+        .id();
+  }
+
+  private String packVerification(
+      com.cimi.teams.integration.application.PackService.Link link, List<String> inputs) {
+    var record = startPackVerification(link, inputs, 1);
+    approvalFacade.decideTodo(
+        new DecideTodoCommand(
+            record.todoId(), aliceUserId, "APPROVE", "通过", null, "WORKBENCH", null, false, null));
+    return record.id();
+  }
+
+  private com.cimi.teams.approval.api.AcceptanceRecordDto startPackVerification(
+      com.cimi.teams.integration.application.PackService.Link link,
+      List<String> inputs,
+      int round) {
+    return approvalFacade.submitAcceptance(
+        new SubmitAcceptanceCommand(
+            teamId,
+            link.sessionId(),
+            link.taskId(),
+            "独立验证",
+            "MANUAL",
+            "VERIFICATION",
+            round,
+            inputs,
+            devAgentMemberId,
+            "检查",
+            aliceUserId,
+            aliceUserId,
+            LocalDateTime.now().plusHours(1),
+            aliceUserId));
+  }
+
+  private void verifyTakeover(String linkId) {
+    var received = new java.util.ArrayList<String>();
+    var backup =
+        new com.cimi.teams.integration.application.PackWebhookDispatcher(
+            database,
+            (url, sign, body) -> received.add(body),
+            "PACK01",
+            "https://example.invalid",
+            "secret",
+            2,
+            1000);
+    var first =
+        new com.cimi.teams.integration.application.PackWebhookDispatcher(
+            database,
+            (url, sign, body) -> {
+              java.util.concurrent.CompletableFuture.runAsync(backup::scan)
+                  .orTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+                  .join();
+              assertThat(received).isEmpty();
+              assertThat(
+                      database.update(
+                          "update int_pack_event set next_retry_at=now() where link_id=? and claim_token is not null",
+                          linkId))
+                  .isOne();
+              java.util.concurrent.CompletableFuture.runAsync(backup::scan)
+                  .orTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+                  .join();
+              assertThat(received).hasSizeGreaterThanOrEqualTo(2);
+              assertThat(received.get(0)).isEqualTo(body);
+              throw new IllegalStateException("late failure");
+            },
+            "PACK01",
+            "https://example.invalid",
+            "secret",
+            2,
+            1000);
+    first.scan();
+    assertThat(received).isNotEmpty();
+    assertThat(
+            database.queryForObject(
+                "select count(*) from int_pack_event where link_id=? and not delivered and not dead_lettered",
+                Integer.class,
+                linkId))
+        .isZero();
+  }
+
+  private void verifyWebhook(String linkId) {
+    var calls = new java.util.ArrayList<String>();
+    com.cimi.teams.integration.application.PackWebhookClient client =
+        (url, signature, payload) -> {
+          assertThat(signature)
+              .isEqualTo(
+                  com.cimi.teams.integration.domain.PackWebhookSigner.headerValue(
+                      "secret", payload.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+          assertThat(payload).contains(linkId, "delegate-1", "ACCEPTED");
+          calls.add(payload);
+          if (calls.size() == 1) throw new IllegalStateException("private response");
+        };
+    var dispatcher =
+        new com.cimi.teams.integration.application.PackWebhookDispatcher(
+            database, client, "PACK01", "https://example.invalid", "secret", 2, 60000);
+    dispatcher.scan();
+    dispatcher.scan();
+    assertThat(calls).hasSize(1);
+    assertThat(
+            database.update(
+                "update int_pack_event set next_retry_at=now() where link_id=? and attempts=1 and last_error='IllegalStateException' and not delivered",
+                linkId))
+        .isOne();
+    dispatcher.scan();
+    dispatcher.scan();
+    assertThat(calls).containsExactly(calls.get(0), calls.get(0));
+    assertThat(
+            database.queryForObject(
+                "select delivered and attempts=2 and last_error is null and next_retry_at is null from int_pack_event where link_id=? and seq=1",
+                Boolean.class,
+                linkId))
+        .isTrue();
+  }
+
   @Autowired com.cimi.teams.integration.application.PackService pack;
 
   @Test
@@ -1532,7 +1954,35 @@ class Phase1EndToEndSmokeIT {
     var request =
         new com.cimi.teams.integration.application.PackService.Request(
             "PACK01", "business-1", "delegate-1", teamId, "交付订单报告");
+    assertThat(pack.teams("PACK01", aliceUserId)).isEmpty();
+    assertThatThrownBy(() -> pack.delegate(request, aliceUserId)).isInstanceOf(BizException.class);
+    var versionId =
+        orgService
+            .createVersion(
+                teamId,
+                aliceUserId,
+                false,
+                new com.cimi.teams.org.application.CreateTeamVersionCommand("Pack", null))
+            .id();
+    assertThatThrownBy(() -> pack.enable("PACK01", teamId, versionId, bobUserId))
+        .isInstanceOf(BizException.class);
+    assertThatThrownBy(() -> pack.enable("PACK01", teamId, "foreign", aliceUserId))
+        .isInstanceOf(BizException.class);
+    pack.enable("PACK01", teamId, versionId, aliceUserId);
     var link = pack.delegate(request, aliceUserId);
+    assertThat(link.teamVersionId()).isEqualTo(versionId);
+    pack.disable("PACK01", teamId, aliceUserId);
+    assertThat(pack.delegate(request, aliceUserId)).isEqualTo(link);
+    assertThat(pack.teams("PACK01", aliceUserId)).isEmpty();
+    assertThatThrownBy(
+            () ->
+                pack.delegate(
+                    new com.cimi.teams.integration.application.PackService.Request(
+                        "PACK01", "other", "other", teamId, "新委托"),
+                    aliceUserId))
+        .isInstanceOf(BizException.class);
+    pack.enable("PACK01", teamId, versionId, aliceUserId);
+    verifyWebhook(link.id());
     assertThat(pack.delegate(request, aliceUserId)).isEqualTo(link);
     assertThatThrownBy(
             () ->
@@ -1551,44 +2001,81 @@ class Phase1EndToEndSmokeIT {
             status.taskVersion(),
             aliceUserId);
     assertThat(paused.taskStatus()).isEqualTo("PAUSED");
+    var failing =
+        new com.cimi.teams.integration.application.PackWebhookDispatcher(
+            database,
+            (url, sign, body) -> {
+              throw new IllegalStateException();
+            },
+            "PACK01",
+            "https://example.invalid",
+            "secret",
+            1,
+            1000);
+    failing.scan();
+    failing.scan();
+    assertThat(
+            database.queryForObject(
+                "select dead_lettered and attempts=1 and next_retry_at is null from int_pack_event where link_id=? and kind='PAUSED'",
+                Boolean.class,
+                link.id()))
+        .isTrue();
     pack.control(
         link.id(),
         com.cimi.teams.integration.application.PackService.Control.RESUME,
         null,
         paused.taskVersion(),
         aliceUserId);
+    assertThat(pack.teams("PACK01", aliceUserId)).extracting(t -> t.id()).contains(teamId);
+    assertThat(pack.teams("OTHER", aliceUserId)).isEmpty();
+    assertThat(pack.teams("PACK01", bobUserId)).extracting(t -> t.id()).doesNotContain(teamId);
+    var input =
+        new com.cimi.teams.integration.application.PackService.Message("pack-msg-1", "补充订单");
+    assertThatThrownBy(() -> pack.send(link.id(), input, bobUserId))
+        .isInstanceOf(BizException.class);
+    var sent = pack.send(link.id(), input, aliceUserId);
+    assertThat(sent.senderMemberId()).isEqualTo(aliceMemberId);
+    assertThat(sent.conversationId())
+        .isEqualTo(taskFacade.findTaskById(link.taskId()).orElseThrow().conversationId());
+    assertThat(pack.send(link.id(), input, aliceUserId).id()).isEqualTo(sent.id());
+    var todo =
+        approvalFacade.createTodo(
+            new com.cimi.teams.approval.api.CreateHumanTodoCommand(
+                "CLARIFICATION",
+                "请确认",
+                "{}",
+                teamId,
+                link.sessionId(),
+                link.taskId(),
+                "TASK",
+                link.taskId(),
+                null,
+                aliceMemberId,
+                null,
+                aliceUserId,
+                null,
+                null,
+                null,
+                aliceUserId));
+    verifyTakeover(link.id());
+    var answer =
+        new com.cimi.teams.integration.application.PackService.TodoDecision(
+            "ANSWERED", "已确认", null, todo.version(), false, null);
+    assertThatThrownBy(() -> pack.decideTodo(link.id(), todo.id(), answer, bobUserId))
+        .isInstanceOf(BizException.class);
+    assertThat(pack.decideTodo(link.id(), todo.id(), answer, aliceUserId).decidedVia())
+        .isEqualTo("PACK");
     var task = taskFacade.findTaskById(link.taskId()).orElseThrow();
     assertThat(sessionFacade.findTeamSessionById(link.sessionId()).orElseThrow().rootTaskId())
         .isEqualTo(task.id());
-    workspaceFacade.registerFile(
-        new RegisterFileCommand(
-            task.workspaceId(),
-            "report.md",
-            "pack-file",
-            "report.md",
-            42L,
-            "text/markdown",
-            "pack-hash",
-            "TASK",
-            task.id(),
-            aliceUserId));
-    var published =
-        workspaceFacade.publishArtifactVersion(
-            new PublishArtifactCommand(
-                teamId,
-                task.id(),
-                task.id(),
-                task.workspaceId(),
-                "report.md",
-                null,
-                "订单报告",
-                null,
-                null,
-                "TEAM",
-                aliceMemberId,
-                null,
-                "pack-artifact-1"));
-    String version = published.version().id();
+    String version = publishPackFile(task, "report", "订单报告");
+    String checks = publishPackFile(task, "checks", "独立检查");
+    String draft = publishPackFile(task, "draft", "未交付草稿");
+    workspaceFacade.markArtifactVersionAcceptance(draft, true, aliceUserId);
+    packVerification(link, List.of(draft));
+    String evidence = packVerification(link, List.of(checks));
+    packVerification(link, List.of(version, checks));
+    workspaceFacade.markArtifactVersionAcceptance(checks, true, aliceUserId);
     var reject =
         new com.cimi.teams.integration.application.PackService.Decision(
             "decision-1", version, false, "请补充测试证据");
@@ -1599,8 +2086,83 @@ class Phase1EndToEndSmokeIT {
     stages.move(task.id(), Action.ADVANCE, 1, aliceUserId);
     taskApplication.submitTask(
         task.id(),
-        new com.cimi.teams.task.api.SubmitTaskCommand(List.of(version), "内部交付", null, aliceUserId));
+        new com.cimi.teams.task.api.SubmitTaskCommand(
+            List.of(version, checks), "内部交付", null, aliceUserId));
+    assertThatThrownBy(
+            () ->
+                pack.decide(
+                    link.id(),
+                    new com.cimi.teams.integration.application.PackService.Decision(
+                        "decision-1", version, false, "请补充测试证据", List.of("foreign")),
+                    aliceUserId))
+        .isInstanceOf(BizException.class);
+    assertThatThrownBy(
+            () ->
+                pack.decide(
+                    link.id(),
+                    new com.cimi.teams.integration.application.PackService.Decision(
+                        "decision-1", draft, false, "未提交"),
+                    aliceUserId))
+        .isInstanceOf(BizException.class);
     var result = pack.decide(link.id(), reject, aliceUserId);
+    assertThat(pack.status(link.id(), aliceUserId).artifactVersionIds())
+        .containsExactly(version, checks, draft);
+    assertThat(pack.status(link.id(), aliceUserId).submittedVersionIds())
+        .containsExactlyInAnyOrder(version, checks);
+    var plan = pack.status(result.reworkId(), aliceUserId).reworkPlan();
+    assertThat(plan.sourceLinkId()).isEqualTo(link.id());
+    assertThat(plan.affectedVersionIds()).containsExactly(version);
+    assertThat(plan.reusedVerificationIds()).containsExactly(evidence);
+    var rework = pack.status(result.reworkId(), aliceUserId).link();
+    reviews.wake(rework.taskId(), devAgentMemberId, "rework-check", aliceUserId);
+    var member = sessionFacade.ensureMemberSession(rework.sessionId(), devAgentMemberId);
+    var batch = mailboxFacade.claimBatch(member.id(), "rework-worker", 1);
+    assertThat(batch.activationId()).isNotBlank();
+    var snapshot = readWorkerContext(batch).getTask();
+    assertThat(snapshot.getTaskId()).isEqualTo(rework.taskId());
+    assertThat(snapshot.hasRework()).isTrue();
+    assertThat(snapshot.getRework().getSourceLinkId()).isEqualTo(link.id());
+    assertThat(snapshot.getRework().getAffectedVersionIdsList()).containsExactly(version);
+    assertThat(snapshot.getRework().getReusedVerificationsList())
+        .singleElement()
+        .satisfies(
+            ref -> {
+              assertThat(ref.getVerificationId()).isEqualTo(evidence);
+              assertThat(ref.getInputVersionIdsList()).containsExactly(checks);
+            });
+
+    assertThat(pack.forTask("other-team", rework.taskId())).isEmpty();
+    assertThat(pack.forTask(teamId, link.taskId())).isEmpty();
+    var nextRound = startPackVerification(link, List.of(checks), 2);
+    assertThat(nextRound.id()).isNotEqualTo(evidence);
+    var refreshed = readWorkerContext(batch).getTask().getRework();
+    assertThat(refreshed.getAffectedVersionIdsList()).containsExactly(version);
+    assertThat(refreshed.getReusedVerificationsList()).isEmpty();
+    approvalFacade.decideTodo(
+        new DecideTodoCommand(
+            nextRound.todoId(),
+            aliceUserId,
+            "APPROVE",
+            "新轮次通过",
+            null,
+            "WORKBENCH",
+            null,
+            false,
+            null));
+    assertThat(readWorkerContext(batch).getTask().getRework().getReusedVerificationsList())
+        .isEmpty();
+    assertThat(pack.status(result.reworkId(), aliceUserId).reworkPlan()).isEqualTo(plan);
+    assertThatThrownBy(
+            () ->
+                pack.decide(
+                    link.id(),
+                    new com.cimi.teams.integration.application.PackService.Decision(
+                        "decision-1", version, false, "请补充测试证据", List.of(checks)),
+                    aliceUserId))
+        .isInstanceOf(BizException.class);
+    assertThatThrownBy(() -> pack.decideTodo(result.reworkId(), todo.id(), answer, aliceUserId))
+        .isInstanceOf(BizException.class)
+        .hasMessageContaining("待办");
     assertThat(result.reworkId()).isNotBlank();
     assertThat(pack.decide(link.id(), reject, aliceUserId)).isEqualTo(result);
     assertThat(taskFacade.findTaskById(task.id()).orElseThrow().status()).isEqualTo("COMPLETED");
@@ -1798,6 +2360,7 @@ class Phase1EndToEndSmokeIT {
     assertThat(verificationCount(next.id())).isZero();
     reviews.subscribe(
         mainTaskId, devAgentMemberId, java.time.Instant.now().plusSeconds(600), aliceUserId);
+    assertThat(verificationCount(next.id())).isOne();
     var event =
         new com.cimi.teams.approval.api.VerificationRequested(next.id(), mainTaskId, teamId);
     String thread = taskFacade.findTaskById(mainTaskId).orElseThrow().conversationId();
@@ -1899,12 +2462,21 @@ class Phase1EndToEndSmokeIT {
                 aliceUserId));
     String id = task.id();
     reviews.subscribe(id, devAgentMemberId, java.time.Instant.now().plusSeconds(300), aliceUserId);
+    reviews.subscribe(
+        id, leaderAgentMemberId, java.time.Instant.now().plusSeconds(300), aliceUserId);
+    database.update(
+        "update mb_review_subscription set expires_at=now()-interval '1 second' where task_id=? and member_id=?",
+        id,
+        leaderAgentMemberId);
     reviews.setEnabled(id, devAgentMemberId, false, aliceUserId);
     assertThat(reviews.list(id, aliceUserId).get(0).enabled()).isFalse();
     taskApplication.submitTask(
         id,
         new com.cimi.teams.task.api.SubmitTaskCommand(List.of(reportV2), "验收", null, aliceUserId));
     assertThat(reviewCount(id)).isZero();
+    reviews.setEnabled(id, devAgentMemberId, true, aliceUserId);
+    reviews.setEnabled(id, devAgentMemberId, true, aliceUserId);
+    assertThat(reviewCount(id)).isOne();
     assertThatThrownBy(() -> reviews.wake(id, devAgentMemberId, "req1", bobUserId))
         .isInstanceOf(BizException.class);
     reviews.wake(id, devAgentMemberId, "req1", aliceUserId);
@@ -1959,6 +2531,10 @@ class Phase1EndToEndSmokeIT {
     actions.mark(teamChannelId, msg.id(), "FAVORITE", true, aliceUserId);
     assertThat(actions.marks(teamChannelId, aliceUserId)).hasSize(1);
     assertThat(actions.marks(teamChannelId, bobUserId)).isEmpty();
+    actions.mark(teamChannelId, msg.id(), "DECISION", true, aliceUserId);
+    assertThat(actions.decisions(teamId, bobUserId)).anyMatch(m -> m.messageId().equals(msg.id()));
+    actions.mark(teamChannelId, msg.id(), "DECISION", false, aliceUserId);
+    assertThat(actions.decisions(teamId, bobUserId)).noneMatch(m -> m.messageId().equals(msg.id()));
     actions.preferences(teamChannelId, true, true, aliceUserId);
     assertThat(
             database.queryForObject(
@@ -2306,6 +2882,7 @@ class Phase1EndToEndSmokeIT {
     assertThat(batch.activationId()).isNotBlank();
     var context =
         mailboxFacade.getActivationContext(batch.activationId(), batch.fencingToken(), true);
+    assertThat(readWorkerContext(batch).getTask().hasRework()).isFalse();
     assertThat(context.instructionsMarkdown()).isEqualTo("讨论验收方案");
     assertThat(context.responseMode()).isEqualTo("ROUNDTABLE");
     assertThat(
@@ -2544,5 +3121,369 @@ class Phase1EndToEndSmokeIT {
         .isInstanceOf(BizException.class);
     assertThatThrownBy(() -> visits.record(aliceUserId, RecentVisits.Kind.CONVERSATION, "missing"))
         .isInstanceOf(BizException.class);
+  }
+
+  @Test
+  @Order(29)
+  void kafkaReplayRequiresBrokerAcknowledgement() {
+    String topic = "teams.test.replay";
+    var dead =
+        opsFacade.recordDeadLetter(
+            new com.cimi.teams.ops.api.RecordDeadLetterCommand(
+                "test", topic, 0, 10L, "k", "evt-1", "{\"eventId\":\"evt-1\"}", "test", 1));
+    var result = opsFacade.markDeadLetterResolved(dead.id(), "REPLAYED", aliceUserId);
+    assertThat(result.status()).isEqualTo("REPLAYED");
+    assertThat(opsFacade.markDeadLetterResolved(dead.id(), "REPLAYED", aliceUserId).handledBy())
+        .isEqualTo(aliceUserId);
+    var partition = new org.apache.kafka.common.TopicPartition(topic, 0);
+    try (var consumer =
+        new org.apache.kafka.clients.consumer.KafkaConsumer<String, String>(
+            Map.of("bootstrap.servers", kafka.getBootstrapServers(), "enable.auto.commit", false),
+            new org.apache.kafka.common.serialization.StringDeserializer(),
+            new org.apache.kafka.common.serialization.StringDeserializer())) {
+      consumer.assign(List.of(partition));
+      consumer.seek(partition, 0);
+      assertThat(consumer.poll(Duration.ofSeconds(8)).records(partition))
+          .singleElement()
+          .satisfies(
+              r -> {
+                assertThat(r.key()).isEqualTo("k");
+                assertThat(r.value()).contains("evt-1");
+              });
+      assertThat(consumer.endOffsets(List.of(partition)).get(partition)).isOne();
+    }
+    assertThat(
+            database.queryForObject(
+                "select count(*) from aud_audit_log where resource_id=? and action='deadLetter.REPLAYED'",
+                Integer.class,
+                dead.id()))
+        .isOne();
+  }
+
+  @Autowired com.cimi.teams.ops.application.PilotSamples pilot;
+
+  @Test
+  @Order(30)
+  void pilotSeparatesPlannedRejectionsAndIncludesFailedCost() {
+    var start = java.time.Instant.parse("2026-12-14T00:00:00Z");
+    assertThat(pilot.report().samples()).isEmpty();
+    for (int i = 0; i < 3; i++) {
+      var s =
+          new PilotMetrics.Sample(
+              PilotMetrics.Scenario.DEVELOPMENT,
+              PilotMetrics.Route.TEAMS,
+              "fixture-" + i,
+              1,
+              i == 2,
+              "fixed",
+              "same",
+              start,
+              i == 0 ? start.plusSeconds(600) : null,
+              i == 0 ? PilotMetrics.Outcome.ACCEPTED : PilotMetrics.Outcome.FAILED,
+              i == 0 ? true : false,
+              1,
+              2,
+              3,
+              java.math.BigDecimal.TEN,
+              "CNY");
+      pilot.save(s, aliceUserId);
+      assertThatThrownBy(() -> pilot.save(s, aliceUserId)).isInstanceOf(BizException.class);
+    }
+    var metrics = pilot.report().metrics();
+    assertThat(metrics).hasSize(2);
+    assertThat(metrics.get(0).firstPassRate()).isEqualByComparingTo("0.5");
+    assertThat(metrics.get(0).costPerAccepted()).isEqualByComparingTo("20");
+    assertThat(metrics.get(0).averageDeliverySeconds()).isEqualByComparingTo("600");
+    assertThat(metrics.get(1).costPerAccepted()).isNull();
+    assertThat(metrics.get(1).totalCost()).isEqualByComparingTo("10");
+  }
+
+  @Autowired com.cimi.teams.org.application.TeamGovernance governance;
+
+  @Test
+  @Order(31)
+  void transferOwnerCompareAndRestoreOnlyTeamArchives() {
+    var t =
+        orgService.createTeam(
+            aliceUserId, false, new CreateTeamCommand(projectId, "恢复测试", null, null, null));
+    var id = t.id();
+    orgService.addMembers(
+        id,
+        aliceUserId,
+        false,
+        List.of(new AddTeamMemberItem("HUMAN", bobUserId, null, "Bob", "MEMBER", "协作")));
+    var current = orgService.getTeamDetail(id, aliceUserId, false);
+    assertThatThrownBy(
+            () -> governance.transfer(id, bobUserId, bobUserId, false, current.version()))
+        .isInstanceOf(BizException.class);
+    var changed = governance.transfer(id, bobUserId, aliceUserId, false, current.version());
+    assertThat(changed.ownerUserId()).isEqualTo(bobUserId);
+    assertThat(orgFacade.findHumanMember(id, aliceUserId).orElseThrow().teamRole())
+        .isEqualTo("ADMIN");
+    var archived = orgService.archiveTeam(id, bobUserId, false);
+    assertThatThrownBy(() -> governance.restore(id, aliceUserId, false, archived.version()))
+        .isInstanceOf(BizException.class);
+    assertThat(governance.restore(id, bobUserId, false, archived.version()).status())
+        .isEqualTo(current.status());
+    var versions = orgService.listVersions(teamId, aliceUserId, false);
+    assertThat(
+            governance
+                .compare(
+                    teamId,
+                    versions.get(versions.size() - 1).id(),
+                    versions.get(0).id(),
+                    aliceUserId,
+                    false)
+                .changedMembers())
+        .contains(devAgentMemberId);
+  }
+
+  @Autowired com.cimi.teams.task.application.TaskMaintenance maintenance;
+
+  @Test
+  @Order(32)
+  void moveLabelsAndReopen() {
+    var root = createStagedTask("任务维护");
+    var child =
+        new CreateSubtaskCommand(
+            "移动", "说明", "条件", null, aliceMemberId, "MANUAL", "HIGH", null, List.of(), aliceUserId);
+    var a = taskFacade.createSubtask(root, child);
+    var b = taskFacade.createSubtask(root, child);
+    assertThat(maintenance.labels(a.id(), List.of("A", "A", "B"), a.version(), aliceUserId))
+        .containsExactly("A", "B");
+    assertThatThrownBy(() -> maintenance.move(a.id(), b.id(), a.version(), aliceUserId))
+        .isInstanceOf(BizException.class);
+    var moved =
+        maintenance.move(
+            a.id(), b.id(), taskFacade.findTaskById(a.id()).orElseThrow().version(), aliceUserId);
+    assertThat(moved.depth()).isEqualTo(2);
+    assertThatThrownBy(() -> maintenance.move(b.id(), a.id(), b.version(), aliceUserId))
+        .isInstanceOf(BizException.class);
+    var cancelled = taskApplication.cancelTask(a.id(), "测试", moved.version(), aliceUserId);
+    var next = maintenance.reopen(a.id(), cancelled.version(), aliceUserId);
+    assertThat(next.currentRound()).isEqualTo(a.currentRound() + 1);
+    assertThat(next.status()).isEqualTo("READY");
+    assertThat(maintenance.labels(a.id(), List.of(), next.version(), aliceUserId)).isEmpty();
+  }
+
+  @Autowired com.cimi.teams.admin.application.Interventions interventions;
+  @Autowired com.cimi.teams.admin.application.AdminOperations platformAdmin;
+
+  @Test
+  @Order(33)
+  void platformControlsRequireAdminReasonAndCurrentVersion() {
+    var admin =
+        new com.cimi.teams.platform.security.principal.TeamsPrincipal(
+            aliceUserId, "a", "A", null, java.util.Set.of("SUPER_ADMIN"));
+    var member =
+        new com.cimi.teams.platform.security.principal.TeamsPrincipal(
+            bobUserId, "b", "B", null, java.util.Set.of());
+    var reviewer =
+        new com.cimi.teams.platform.security.principal.TeamsPrincipal(
+            bobUserId, "b", "B", null, java.util.Set.of("SUPER_ADMIN"));
+    String stuck = createStagedTask("故障恢复");
+    taskFacade.transitionStatus(stuck, "BLOCK", "故障", null, aliceUserId);
+    String request = interventions.request(stuck, "故障排除", admin);
+    var approve = com.cimi.teams.admin.application.Interventions.Decision.APPROVE;
+    assertThatThrownBy(() -> interventions.review(request, approve, "确认", admin))
+        .isInstanceOf(BizException.class);
+    assertThatThrownBy(() -> interventions.review(request, approve, "确认", member))
+        .isInstanceOf(BizException.class);
+    assertThat(interventions.pending(reviewer)).anyMatch(p -> p.id().equals(request));
+    interventions.review(request, approve, "确认", reviewer);
+    assertThat(taskFacade.findTaskById(stuck).orElseThrow().status()).isEqualTo("READY");
+    assertThatThrownBy(() -> interventions.review(request, approve, "确认", reviewer))
+        .isInstanceOf(BizException.class);
+    String id = createStagedTask("管理干预");
+    var pause = com.cimi.teams.admin.application.AdminOperations.Action.PAUSE;
+    var version = platformAdmin.task(id, admin).version();
+    assertThatThrownBy(() -> platformAdmin.control(id, pause, "故障", version, member))
+        .isInstanceOf(BizException.class);
+    assertThatThrownBy(() -> platformAdmin.control(id, pause, " ", version, admin))
+        .isInstanceOf(BizException.class);
+    var paused = platformAdmin.control(id, pause, "故障", version, admin);
+    assertThat(paused.paused()).isTrue();
+    assertAudit("admin.PAUSE", id, aliceUserId);
+    assertThat(
+            platformAdmin
+                .control(
+                    id,
+                    com.cimi.teams.admin.application.AdminOperations.Action.CANCEL,
+                    "停止",
+                    paused.version(),
+                    admin)
+                .status())
+        .isEqualTo("CANCELLED");
+    String grant =
+        resources.grant(
+            teamId,
+            new com.cimi.teams.grant.application.ResourceGrants.Input(
+                "REPOSITORY", "admin-test", "read", false),
+            aliceUserId);
+    assertThat(platformAdmin.teams(admin)).anyMatch(t -> t.team().id().equals(teamId));
+    platformAdmin.revoke(
+        com.cimi.teams.grant.api.GrantAdministration.Type.TEAM, grant, teamId, "清理", admin);
+    assertThat(platformAdmin.grants(admin)).noneMatch(g -> g.id().equals(grant));
+    var q =
+        limits.configure(
+            new com.cimi.teams.budget.application.TokenBudgets.Quota(
+                1L, null, limits.quota().version()),
+            aliceUserId);
+    assertThat(limits.blocked(teamId, null)).isTrue();
+    limits.configure(
+        new com.cimi.teams.budget.application.TokenBudgets.Quota(null, null, q.version()),
+        aliceUserId);
+  }
+
+  @Test
+  @Order(34)
+  void disabledProfilePausesMembersWithoutUndoingManualPauses() {
+    agentService.setProfileStatus(
+        devAgentDefId, com.cimi.teams.agent.domain.AgentProfileStatus.DISABLED);
+    assertThatThrownBy(
+            () -> orgService.resumeMember(teamId, devAgentMemberId, aliceUserId, false, "手动恢复"))
+        .isInstanceOf(BizException.class);
+    assertThat(orgFacade.findMemberById(teamId, devAgentMemberId).orElseThrow().status())
+        .isEqualTo("PAUSED");
+    agentService.setProfileStatus(
+        devAgentDefId, com.cimi.teams.agent.domain.AgentProfileStatus.ACTIVE);
+    assertThat(orgFacade.findMemberById(teamId, devAgentMemberId).orElseThrow().status())
+        .isEqualTo("PAUSED");
+  }
+
+  @Autowired com.cimi.teams.mailbox.application.ProgressMonitor progress;
+
+  @Test
+  @Order(35)
+  void trialReplayAndStalledTask() {
+    assertThatThrownBy(() -> reviews.trial(teamId, leaderAgentMemberId, "测试", "trial", bobUserId))
+        .isInstanceOf(BizException.class);
+    var trial = reviews.trial(teamId, leaderAgentMemberId, "测试", "trial", aliceUserId);
+    assertThat(reviews.trial(teamId, leaderAgentMemberId, "测试", "trial", aliceUserId).id())
+        .isEqualTo(trial.id());
+    assertThatThrownBy(() -> reviews.trial(teamId, leaderAgentMemberId, "变更", "trial", aliceUserId))
+        .isInstanceOf(BizException.class);
+    assertThat(
+            database.queryForObject(
+                "select count(*) from mb_mailbox_item where task_id=? and trigger_type='MANUAL_WAKE'",
+                Integer.class,
+                trial.id()))
+        .isEqualTo(1);
+    for (int i = 1; i <= 3; i++) {
+      database.update(
+          """
+ insert into mb_activation(id,request_id,member_session_id,team_member_id,team_session_id,team_id,task_id,provider_code,fencing_token,worker_id,status,ended_at,create_by,update_by)
+ select ?,?,member_session_id,team_member_id,team_session_id,?,?, 'TEST',1,'test-worker','SUCCEEDED',clock_timestamp(),'system','system' from mb_mailbox_item where task_id=? limit 1
+ """,
+          "trial-" + i,
+          "trial-" + i,
+          teamId,
+          trial.id(),
+          trial.id());
+      progress.scan();
+      progress.scan();
+      assertThat(
+              database.queryForObject(
+                  "select count(*) from ap_human_todo where task_id=? and target_type='STALLED_TASK'",
+                  Integer.class,
+                  trial.id()))
+          .isEqualTo(i < 3 ? 0 : 1);
+    }
+  }
+
+  @Autowired com.cimi.teams.audit.api.AuditFacade auditLog;
+
+  private void assertAudit(String action, String resource, String actor) {
+    var records =
+        auditLog.listAuditLogs(
+            new com.cimi.teams.audit.api.AuditQuery(
+                actor, null, resource, action, teamId, null, null, null, 10));
+    assertThat(records)
+        .as(action)
+        .singleElement()
+        .satisfies(r -> assertThat(r.result()).isEqualTo("SUCCESS"));
+  }
+
+  @Test
+  @Order(36)
+  void auditReconciliationDetectsMissingRecords() throws Exception {
+    var sql =
+        new org.springframework.core.io.ClassPathResource("phase2-audit-check.sql")
+            .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+    var rows = database.queryForList(sql);
+    assertThat(rows)
+        .hasSize(8)
+        .allSatisfy(
+            row -> {
+              assertThat((Long) row.get("samples")).as(row.get("action").toString()).isPositive();
+              assertThat((Long) row.get("anomalies")).as(row.get("action").toString()).isZero();
+            });
+    new org.springframework.transaction.support.TransactionTemplate(transactionManager)
+        .executeWithoutResult(
+            tx -> {
+              database.update("update aud_audit_log set is_delete=1 where action='message.recall'");
+              assertThat(database.queryForList(sql))
+                  .anyMatch(
+                      row ->
+                          "message.recall".equals(row.get("action"))
+                              && (Long) row.get("anomalies") > 0);
+              tx.setRollbackOnly();
+            });
+  }
+
+  @Test
+  @Order(37)
+  @org.springframework.transaction.annotation.Transactional
+  void permissionMigrationRepairsOnlyUnambiguousHistory() throws Exception {
+    var migration =
+        new org.springframework.core.io.ClassPathResource(
+                "db/migration/V46__permission_todo_identity.sql")
+            .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+    for (String key : List.of("single", "ambiguous")) {
+      database.update(
+          """
+ insert into agt_permission_decision(id,activation_id,member_session_id,tool_call_id,tool_kind,source,todo_id,requested_at,create_by,update_by)
+ values(?,'legacy-act','legacy-session',?,'read','HUMAN',?,now(),'system','system')
+ """,
+          key,
+          key,
+          "old-" + key);
+      database.update(
+          """
+ insert into ap_human_todo(id,kind,title,team_id,activation_id,target_type,target_id,assignee_user_id,create_by,update_by)
+ values(?,'PERMISSION_APPROVAL','legacy',?,'legacy-act','PERMISSION_DECISION',?,?,'system','system')
+ """,
+          "public-" + key,
+          teamId,
+          key,
+          aliceUserId);
+    }
+    database.update(
+        """
+ insert into ap_human_todo(id,kind,title,team_id,activation_id,target_type,target_id,assignee_user_id,create_by,update_by)
+ values('public-duplicate','PERMISSION_APPROVAL','legacy',?,'legacy-act','PERMISSION_DECISION','ambiguous',?,'system','system')
+ """,
+        teamId,
+        aliceUserId);
+    database.update(
+        """
+ insert into agt_session_permission_rule(id,member_session_id,tool_kind,decision,source_todo_id,create_by,update_by)
+ values('legacy-rule','legacy-session','read','ALLOW_ALWAYS','old-single','system','system')
+ """);
+    database.execute(migration);
+    database.execute(migration);
+    assertThat(
+            database.queryForObject(
+                "select todo_id from agt_permission_decision where id='single'", String.class))
+        .isEqualTo("public-single");
+    assertThat(
+            database.queryForObject(
+                "select source_todo_id from agt_session_permission_rule where id='legacy-rule'",
+                String.class))
+        .isEqualTo("public-single");
+    assertThat(
+            database.queryForObject(
+                "select todo_id from agt_permission_decision where id='ambiguous'", String.class))
+        .isEqualTo("old-ambiguous");
   }
 }

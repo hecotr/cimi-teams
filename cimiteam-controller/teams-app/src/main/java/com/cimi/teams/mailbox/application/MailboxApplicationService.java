@@ -27,7 +27,6 @@ import com.cimi.teams.mailbox.api.AckBatchResultDto;
 import com.cimi.teams.mailbox.api.ActivationContextDto;
 import com.cimi.teams.mailbox.api.ActivationDetailDto;
 import com.cimi.teams.mailbox.api.ActivationDto;
-import com.cimi.teams.mailbox.api.ActivationTimelineEntryDto;
 import com.cimi.teams.mailbox.api.ClaimBatchResultDto;
 import com.cimi.teams.mailbox.api.CompleteTurnCommand;
 import com.cimi.teams.mailbox.api.CompleteTurnResultDto;
@@ -176,9 +175,6 @@ public class MailboxApplicationService implements MailboxFacade {
   private final Duration leaseTtl;
   private final int defaultMaxTeamConcurrency;
   private final String mcpServerUrl;
-
-  /** 处于人工审批等待中的 Activation ID 集合（用于 R22 团队并发统计豁免）。 */
-  private final Set<String> approvalWaitingActivationIds = ConcurrentHashMap.newKeySet();
 
   /** 协作会话到团队 ID 的轻量缓存（用于跨模块无表 JOIN 场景下快速定位 teamId）。 */
   private final Map<String, String> teamSessionToTeamCache = new ConcurrentHashMap<>();
@@ -489,16 +485,16 @@ public class MailboxApplicationService implements MailboxFacade {
   }
 
   /**
-   * 监听真人待办已决出事件：解除 R22 审批等待豁免，并将工具权限审批结果经 {@link WorkerControlBus} 实时推送至 Worker（R17）。
+   * 监听真人待办已决出事件：事务提交后将工具权限审批结果经 {@link WorkerControlBus} 实时推送至 Worker（R17）。
    *
    * @param event 待办决出事件
    */
-  @EventListener
+  @org.springframework.transaction.event.TransactionalEventListener(
+      phase = org.springframework.transaction.event.TransactionPhase.AFTER_COMMIT)
   public void onTodoDecided(TodoDecidedEvent event) {
     if (event == null || event.activationId() == null || event.activationId().isBlank()) {
       return;
     }
-    approvalWaitingActivationIds.remove(event.activationId());
     if ("PERMISSION_APPROVAL".equalsIgnoreCase(event.kind())
         || "TOOL_PERMISSION".equalsIgnoreCase(event.kind())) {
       ActivationEntity activation = activationMapper.selectById(event.activationId());
@@ -644,11 +640,7 @@ public class MailboxApplicationService implements MailboxFacade {
     // R16 / R22: 团队并发校验，排除处于审批等待中的 Activation
     if (!isBlank(teamId)) {
       int maxConcurrency = resolveMaxTeamConcurrency(teamId, scope.orElse(null));
-      List<ActivationEntity> inFlight = activationMapper.selectInFlightByTeamId(teamId);
-      long activeCount =
-          inFlight.stream()
-              .filter(act -> !approvalWaitingActivationIds.contains(act.getId()))
-              .count();
+      long activeCount = activationMapper.countExecuting(teamId);
       if (activeCount >= maxConcurrency) {
         throw new BizException(TeamsErrorCode.MB_4291, "团队并发执行数已达上限，请等待唤醒重试");
       }
@@ -795,7 +787,6 @@ public class MailboxApplicationService implements MailboxFacade {
     if (released == 0) {
       throw new BizException(TeamsErrorCode.MB_4091, "fencing token 校验失败，无法释放租约");
     }
-    approvalWaitingActivationIds.remove(activationId);
     List<MailboxItemEntity> items = mailboxItemMapper.selectByActivationId(activationId);
     for (MailboxItemEntity item : items) {
       if (MailboxItemStatus.CLAIMED.name().equals(item.getStatus())) {
@@ -825,7 +816,6 @@ public class MailboxApplicationService implements MailboxFacade {
     if (released == 0) {
       throw new BizException(TeamsErrorCode.MB_4091, "fencing token 校验失败，无法确认批次");
     }
-    approvalWaitingActivationIds.remove(activationId);
 
     if (acks != null) {
       for (ItemAckCommand ack : acks) {
@@ -883,11 +873,7 @@ public class MailboxApplicationService implements MailboxFacade {
       String status,
       String providerSessionId,
       LocalDateTime at) {
-    verifyFencingOrThrow(activationId, fencingToken);
-    ActivationEntity activation = activationMapper.selectById(activationId);
-    if (activation == null) {
-      throw new BizException(CommonErrorCode.COMMON_4040, "Activation 不存在");
-    }
+    ActivationEntity activation = lockReport(activationId, fencingToken);
     int currentSeq = activation.getStatusSeq() != null ? activation.getStatusSeq() : 0;
     if (!MailboxDomainRules.shouldAcceptStatusReport(
         activation.getStatus(), currentSeq, statusSeq)) {
@@ -908,7 +894,14 @@ public class MailboxApplicationService implements MailboxFacade {
     activationMapper.updateById(activation);
   }
 
+  private ActivationEntity lockReport(String activationId, long fencingToken) {
+    var activation = activationMapper.lockForReport(activationId, fencingToken, now());
+    if (activation == null) throw new BizException(TeamsErrorCode.MB_4091, "租约无效或已过期");
+    return activation;
+  }
+
   @Override
+  @Transactional(rollbackFor = Exception.class)
   public void recordStreamProgress(
       String activationId,
       long fencingToken,
@@ -922,11 +915,30 @@ public class MailboxApplicationService implements MailboxFacade {
       String toolKind,
       String toolStatus,
       List<Map<String, Object>> planEntries) {
-    verifyFencingOrThrow(activationId, fencingToken);
-    ActivationEntity activation = activationMapper.selectById(activationId);
-    if (activation == null) {
-      throw new BizException(CommonErrorCode.COMMON_4040, "Activation 不存在");
+    ActivationEntity activation;
+    if ("STREAM_TOOL".equals(frameType)) {
+      if (seq <= 0 || isBlank(toolCallId))
+        throw new BizException(CommonErrorCode.COMMON_4000, "工具事件缺少有效序号或调用 ID");
+      activation = lockReport(activationId, fencingToken);
+      if (MailboxDomainRules.isTerminalActivation(activation.getStatus())
+          || (!isBlank(draftId) && !draftId.equals(activation.getDraftId()))
+          || (attempt > 0 && attempt != activation.getAttempt()))
+        throw new BizException(TeamsErrorCode.MB_4091, "执行已结束或草稿轮次不匹配");
+      if (activationMapper.appendTool(
+              activationId,
+              activation.getAttempt(),
+              seq,
+              toolCallId,
+              toolTitle,
+              toolKind,
+              toolStatus,
+              now())
+          == 0) return;
+    } else {
+      verifyFencingOrThrow(activationId, fencingToken);
+      activation = activationMapper.selectById(activationId);
     }
+    if (activation == null) throw new BizException(CommonErrorCode.COMMON_4040, "Activation 不存在");
     String conversationId = resolveConversationId(activation);
     if (isBlank(conversationId)) {
       return;
@@ -996,8 +1008,6 @@ public class MailboxApplicationService implements MailboxFacade {
     if (updated == 0) {
       return new CompleteTurnResultDto(activation.getFinalMessageId(), 0L, true);
     }
-
-    approvalWaitingActivationIds.remove(activation.getId());
 
     // R21: Activation 进入终态时，同事务作废其名下全部未决真人待办与未决权限决策
     approvalFacade.voidOpenTodosByActivation(activation.getId(), "ACTIVATION_ENDED");
@@ -1143,7 +1153,6 @@ public class MailboxApplicationService implements MailboxFacade {
               currentTime,
               currentTime);
       if (updated > 0) {
-        approvalWaitingActivationIds.remove(activation.getId());
         approvalFacade.voidOpenTodosByActivation(activation.getId(), "ACTIVATION_CANCELLED");
         agentFacade.voidOpenDecisionsByActivation(activation.getId());
         publishCancelControl(activation, effectiveReason);
@@ -1165,32 +1174,36 @@ public class MailboxApplicationService implements MailboxFacade {
       throw new BizException(CommonErrorCode.COMMON_4040, "Activation 不存在");
     }
 
-    // R23: timeline 由 mb_activation 各阶段时间戳组装
-    List<ActivationTimelineEntryDto> timeline = new ArrayList<>();
-    if (activation.getClaimedAt() != null) {
-      timeline.add(
-          new ActivationTimelineEntryDto(
-              ActivationStatus.CLAIMED.name(), activation.getClaimedAt()));
-    }
-    if (activation.getStartedAt() != null) {
-      timeline.add(
-          new ActivationTimelineEntryDto(
-              ActivationStatus.RUNNING.name(), activation.getStartedAt()));
-    }
-    if (activation.getEndedAt() != null) {
-      timeline.add(new ActivationTimelineEntryDto(activation.getStatus(), activation.getEndedAt()));
-    }
-
-    List<Map<String, Object>> toolCalls =
-        imFacade.getStreamSnapshot(activationId).map(StreamSnapshotDto::tools).orElseGet(List::of);
+    var timeline = activationMapper.timeline(activationId);
+    var toolCalls = activationMapper.toolEvents(activationId);
+    if (toolCalls.isEmpty())
+      toolCalls =
+          imFacade
+              .getStreamSnapshot(activationId)
+              .map(StreamSnapshotDto::tools)
+              .orElseGet(List::of);
 
     List<MailboxItemDto> triggers =
         mailboxItemMapper.selectByActivationId(activationId).stream()
             .map(this::toMailboxItemDto)
             .toList();
 
+    var decisions =
+        agentFacade.decisionsForActivation(activationId).stream()
+            .map(
+                decision -> {
+                  Map<String, Object> summary = new LinkedHashMap<>();
+                  summary.put("toolKind", decision.toolKind());
+                  summary.put("title", decision.toolTitle());
+                  summary.put("decision", decision.decision());
+                  summary.put("source", decision.source());
+                  summary.put("decidedBy", decision.decidedBy());
+                  summary.put("decidedAt", decision.decidedAt());
+                  return summary;
+                })
+            .toList();
     return new ActivationDetailDto(
-        toActivationDto(activation), timeline, toolCalls, List.of(), triggers);
+        toActivationDto(activation), timeline, toolCalls, decisions, triggers);
   }
 
   @Override
@@ -1326,11 +1339,9 @@ public class MailboxApplicationService implements MailboxFacade {
       throw new BizException(CommonErrorCode.COMMON_4000, "权限请求必填参数缺失");
     }
     verifyFencingOrThrow(command.activationId(), command.fencingToken());
-    ActivationEntity activation = activationMapper.selectById(command.activationId());
-    if (activation == null) {
-      throw new BizException(CommonErrorCode.COMMON_4040, "Activation 不存在");
-    }
-
+    ActivationEntity activation =
+        activationMapper.lockForReport(command.activationId(), command.fencingToken(), now());
+    if (activation == null) throw new BizException(TeamsErrorCode.MB_4091);
     TeamMemberDto memberDto =
         !isBlank(activation.getTeamId())
             ? orgFacade
@@ -1358,11 +1369,25 @@ public class MailboxApplicationService implements MailboxFacade {
           "DECIDED", evaluated.decision(), evaluated.source(), null, null);
     }
 
+    var prior = approvalFacade.findTodoById(evaluated.todoId());
+    if (prior.isPresent()) {
+      var saved = prior.get();
+      if (!activation.getId().equals(saved.activationId())
+          || !evaluated.id().equals(saved.targetId())
+          || !"PERMISSION_APPROVAL".equals(saved.kind()))
+        throw new BizException(CommonErrorCode.COMMON_4090);
+      if (!"OPEN".equals(saved.status()))
+        return new PermissionRequestResultDto(
+            "DECIDED", "REJECT_ONCE", saved.status(), saved.id(), saved.dueAt());
+      return new PermissionRequestResultDto(
+          "PENDING", null, evaluated.source(), saved.id(), saved.dueAt());
+    }
     // 需人工审批：同事务创建 PERMISSION_APPROVAL 真人待办，并记录 R22 审批等待状态
     LocalDateTime expiresAt = now().plus(DEFAULT_PERMISSION_TODO_TTL);
     String assigneeUserId = resolvePermissionApproverUserId(activation.getTeamId());
     HumanTodoDto todo =
-        approvalFacade.createTodo(
+        approvalFacade.createPermissionTodo(
+            evaluated.todoId(),
             new CreateHumanTodoCommand(
                 "PERMISSION_APPROVAL",
                 isBlank(command.title()) ? ("工具权限申请: " + command.toolKind()) : command.title(),
@@ -1381,7 +1406,6 @@ public class MailboxApplicationService implements MailboxFacade {
                 null,
                 activation.getTeamMemberId()));
 
-    approvalWaitingActivationIds.add(activation.getId());
     String effectiveTodoId = !isBlank(todo.id()) ? todo.id() : evaluated.todoId();
     return new PermissionRequestResultDto(
         "PENDING", null, evaluated.source(), effectiveTodoId, expiresAt);
@@ -1394,11 +1418,16 @@ public class MailboxApplicationService implements MailboxFacade {
     Optional<PermissionDecisionDto> decisionOpt = agentFacade.getDecisionByTodoId(todoId);
     if (decisionOpt.isPresent()) {
       PermissionDecisionDto dto = decisionOpt.get();
-      return new PermissionDecisionQueryResultDto(dto.status(), dto.decision(), dto.source());
+      if (!activationId.equals(dto.activationId()))
+        throw new BizException(CommonErrorCode.COMMON_4040);
+      if ("DECIDED".equals(dto.status()))
+        return new PermissionDecisionQueryResultDto(dto.status(), dto.decision(), dto.source());
     }
     Optional<HumanTodoDto> todoOpt = approvalFacade.findTodoById(todoId);
     if (todoOpt.isPresent()) {
       HumanTodoDto todo = todoOpt.get();
+      if (!activationId.equals(todo.activationId()) || !"PERMISSION_APPROVAL".equals(todo.kind()))
+        throw new BizException(CommonErrorCode.COMMON_4040);
       if ("VOIDED".equalsIgnoreCase(todo.status())) {
         return new PermissionDecisionQueryResultDto("DECIDED", null, "VOIDED");
       }
@@ -1474,6 +1503,20 @@ public class MailboxApplicationService implements MailboxFacade {
 
     // 2. 扫描该 Worker 账面在途但未出现在 runningActivationIds 中的 Activation（失联/缺失），执行故障回收（R20）
     List<ActivationEntity> inFlightOnWorker = activationMapper.selectInFlightByWorkerId(workerId);
+    int count = recoverLost(inFlightOnWorker, reportedRunning, currentTime);
+    return new ReportAliveResultDto(new ArrayList<>(toAbort), count);
+  }
+
+  @Transactional(rollbackFor = Exception.class)
+  public int recoverExpired() {
+    var instant = now();
+    return recoverLost(activationMapper.lockExpired(instant), Set.of(), instant);
+  }
+
+  private int recoverLost(
+      List<ActivationEntity> inFlightOnWorker,
+      Set<String> reportedRunning,
+      LocalDateTime currentTime) {
     int reconciledFailedCount = 0;
     for (ActivationEntity act : inFlightOnWorker) {
       if (reportedRunning.contains(act.getId())) {
@@ -1487,7 +1530,7 @@ public class MailboxApplicationService implements MailboxFacade {
               YieldKind.NONE.name(),
               true,
               "WORKER_LOST",
-              "Worker ReportAlive 缺失该运行中 Activation，已触发故障对账回收",
+              "Worker 未上报该执行或租约已过期，对账回收",
               act.getFinalMessageId(),
               act.getInputTokens(),
               act.getOutputTokens(),
@@ -1499,7 +1542,6 @@ public class MailboxApplicationService implements MailboxFacade {
         continue;
       }
       reconciledFailedCount++;
-      approvalWaitingActivationIds.remove(act.getId());
 
       // R18: 对账接管释放租约并 fencing_token + 1
       mailboxLeaseMapper.forceTakeoverLeaseAtomic(
@@ -1578,7 +1620,7 @@ public class MailboxApplicationService implements MailboxFacade {
       }
     }
 
-    return new ReportAliveResultDto(new ArrayList<>(toAbort), reconciledFailedCount);
+    return reconciledFailedCount;
   }
 
   @Override
@@ -1619,28 +1661,6 @@ public class MailboxApplicationService implements MailboxFacade {
         conversationId,
         activation.getTaskId(),
         activation.getChainDepth() != null ? activation.getChainDepth() : 0);
-  }
-
-  /**
-   * 标记指定 Activation 进入审批等待态（供测试及内部流程验证 R22）。
-   *
-   * @param activationId Activation ID
-   */
-  public void markApprovalWaiting(String activationId) {
-    if (!isBlank(activationId)) {
-      approvalWaitingActivationIds.add(activationId);
-    }
-  }
-
-  /**
-   * 清除指定 Activation 的审批等待态。
-   *
-   * @param activationId Activation ID
-   */
-  public void clearApprovalWaiting(String activationId) {
-    if (!isBlank(activationId)) {
-      approvalWaitingActivationIds.remove(activationId);
-    }
   }
 
   // ============================================================================

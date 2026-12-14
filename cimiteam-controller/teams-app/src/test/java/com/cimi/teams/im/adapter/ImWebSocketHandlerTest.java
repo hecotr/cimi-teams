@@ -220,6 +220,17 @@ class ImWebSocketHandlerTest {
         .contains("\"truncated\":false")
         .contains("\"m11\"");
     assertThat(sent.get(2)).contains("\"t\":\"SUB_ACK\"");
+    handler.handleTextMessage(
+        session,
+        new TextMessage("{\"t\":\"DELIVERED\",\"data\":{\"conversationId\":\"c1\",\"seq\":11}}"));
+    verify(conversationService).acknowledgeDelivery("c1", "u1", 11L);
+    when(conversationService.delivered("c1", "u1")).thenReturn(10L);
+    handler.handleTextMessage(
+        session,
+        new TextMessage(
+            "{\"t\":\"SUB\",\"data\":{\"conversationId\":\"c1\",\"resumeDelivered\":true}}"));
+    assertThat(sent.get(3)).contains("SYNC", "m11");
+    assertThat(sent.get(4)).contains("lastDeliveredSeq", "10");
   }
 
   private static WebSocketSession mockSession(String id, String uri, List<String> sentOut)

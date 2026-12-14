@@ -15,11 +15,18 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class TokenBudgets {
   private final JdbcTemplate db;
+  private final com.cimi.teams.audit.api.AuditFacade audit;
   private final OrgFacade org;
   private final TaskFacade tasks;
   private final ApprovalFacade approvals;
 
-  public TokenBudgets(JdbcTemplate db, OrgFacade org, TaskFacade tasks, ApprovalFacade approvals) {
+  public TokenBudgets(
+      JdbcTemplate db,
+      OrgFacade org,
+      TaskFacade tasks,
+      ApprovalFacade approvals,
+      com.cimi.teams.audit.api.AuditFacade audit) {
+    this.audit = audit;
     this.db = db;
     this.org = org;
     this.tasks = tasks;
@@ -110,8 +117,61 @@ insert into bg_token_budget(id,team_id,root_task_id,token_limit,create_by,update
     return new BizException(CommonErrorCode.COMMON_4090, "预算版本已变更");
   }
 
+  public record Quota(Long globalTokens, Long defaultTeamTokens, int version) {}
+
+  public Quota quota() {
+    return db.queryForObject(
+        "select global_tokens,default_team_tokens,version from bg_platform_quota where id='platform'",
+        (rs, n) ->
+            new Quota(rs.getObject(1, Long.class), rs.getObject(2, Long.class), rs.getInt(3)));
+  }
+
+  @Transactional
+  public Quota configure(Quota q, String actor) {
+    if (q.globalTokens() != null && q.globalTokens() <= 0
+        || q.defaultTeamTokens() != null && q.defaultTeamTokens() <= 0)
+      throw new BizException(CommonErrorCode.COMMON_4000);
+    if (db.update(
+            "update bg_platform_quota set global_tokens=?,default_team_tokens=?,version=version+1,update_by=?,update_time=now() where id='platform' and version=?",
+            q.globalTokens(),
+            q.defaultTeamTokens(),
+            actor,
+            q.version())
+        != 1) throw conflict();
+    audit.record(
+        new com.cimi.teams.audit.api.RecordAuditCommand(
+            actor,
+            "USER",
+            null,
+            "quota.configure",
+            "QUOTA",
+            "platform",
+            null,
+            q.toString(),
+            null,
+            "WEB",
+            null,
+            "SUCCESS"));
+    return quota();
+  }
+
   public boolean blocked(String team, String root) {
     var limit = lookup(team, root, true);
+    if (root == null) {
+      var q = quota();
+      if (q.globalTokens() != null
+          && db.queryForObject(
+                  "select coalesce(sum(input_tokens+output_tokens),0) from bg_usage_ledger where is_delete=0",
+                  Long.class)
+              >= q.globalTokens()) return true;
+      if (limit == null
+          && q.defaultTeamTokens() != null
+          && db.queryForObject(
+                  "select coalesce(sum(input_tokens+output_tokens),0) from bg_usage_ledger where team_id=? and is_delete=0",
+                  Long.class,
+                  team)
+              >= q.defaultTeamTokens()) return true;
+    }
     if (limit == null || limit.used() < limit.tokens()) return false;
     if (limit.todoId() == null) {
       String owner = org.findTeamById(team).orElseThrow().ownerUserId();

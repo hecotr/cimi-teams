@@ -200,6 +200,19 @@ public class ImWebSocketHandler extends TextWebSocketHandler implements WsSessio
           }
         }
       }
+      case "DELIVERED" -> {
+        String c = asString(data.get("conversationId"));
+        Long seq = asLong(data.get("seq"));
+        if (c != null
+            && seq != null
+            && sessionSubscriptions.getOrDefault(session.getId(), Set.of()).contains(c)) {
+          try {
+            conversationService.acknowledgeDelivery(c, userId, seq);
+          } catch (BizException denied) {
+            sendFrame(session, "DELIVERED_FAIL", frameId, c, Map.of("code", denied.getCode()));
+          }
+        }
+      }
       case "READ" -> handleRead(session, userId, data);
       default -> log.debug("Ignored unsupported WebSocket frame type '{}' from {}", type, userId);
     }
@@ -329,6 +342,9 @@ public class ImWebSocketHandler extends TextWebSocketHandler implements WsSessio
 
     long serverLastSeq = conv.getLastSeq() == null ? 0L : conv.getLastSeq();
     Long clientLastSeq = asLong(data.get("lastSeq"));
+    long delivered = conversationService.delivered(conversationId, userId);
+    if (clientLastSeq == null && Boolean.TRUE.equals(data.get("resumeDelivered")))
+      clientLastSeq = delivered;
 
     // R13: 传入 lastSeq 且落后服务端最新值时，先发 SYNC 再发 SUB_ACK
     if (clientLastSeq != null && clientLastSeq < serverLastSeq) {
@@ -360,6 +376,7 @@ public class ImWebSocketHandler extends TextWebSocketHandler implements WsSessio
     Map<String, Object> ackData = new LinkedHashMap<>();
     ackData.put("conversationId", conversationId);
     ackData.put("lastSeq", serverLastSeq);
+    ackData.put("lastDeliveredSeq", delivered);
     ackData.put("activeDrafts", activeDrafts);
     ackData.put("readOnly", readOnly);
     sendFrame(session, "SUB_ACK", frameId, conversationId, ackData);

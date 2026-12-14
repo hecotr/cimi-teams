@@ -150,3 +150,5 @@ flowchart LR
 | `AgentApplicationServiceTest` | `ACTIVE` 白名单过滤、创建定义+版本 1、权限评估落库含 `pattern_hint`、会话规则命中、人工审批写入 `agt_session_permission_rule`、已作废/已处理冲突拦截（`TODO_4221`/`TODO_4091`）、Activation 终态批量 `VOIDED`、`getDecisionByTodoId`、策略更新生成新版本与启停 |
 | `AgentProfileControllerTest` | MockMvc 验证 `/api/v1/agents` CRUD、`/policy` 查询与更新、`:disable`、普通用户 403 越权拦截、`/agent-providers` 与会话规则撤销接口 |
 | `ArchitectureTest` / `ModularityTest` | ArchUnit 校验 `..domain..` 零 Spring/MyBatis/Kafka 依赖；Spring Modulith 校验 `@NamedInterface("api")` 跨模块边界 |
+
+参见[二期接口、升级与验收记录](phase2-acceptance.md)。

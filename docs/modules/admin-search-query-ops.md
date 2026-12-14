@@ -115,7 +115,7 @@
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | `GET` | `/api/v1/ops/dead-letters` | 查询死信列表（支持 `status`、`topic`、`limit`） |
-| `POST` | `/api/v1/ops/dead-letters/{id}:resolve` | 将死信记录标记为已解决（可选请求体指定 `RESOLVED` / `REPLAYED` / `IGNORED`） |
+| `POST` | `/api/v1/ops/dead-letters/{id}:resolve` | 超级管理员处理死信。选择 `REPLAYED` 时等待 Kafka 确认，失败保留 NEW。另支持 RESOLVED 和 IGNORED |
 | `GET` | `/api/v1/ops/health-summary` | 查询运维健康摘要与死信分布统计 |
 
 ### 4.5 单元测试
@@ -129,3 +129,5 @@
 - **ArchUnit (`ArchitectureTest`)**：通过，`admin.domain`、`search.domain`、`query.domain`、`ops.domain` 零 Spring / MyBatis-Plus / Kafka 导入。
 - **Spring Modulith (`ModularityTest`)**：通过，跨模块交互仅经 `*.api` 公开门面与 DTO，无非法跨边界访问。
 - **Spotless (`spotless:check`)**：通过，全量格式符合 `google-java-format`。
+
+参见[二期接口、升级与验收记录](phase2-acceptance.md)。

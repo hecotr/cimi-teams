@@ -172,3 +172,5 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home \
 | `ProjectAccessStrategyImplTest` | 非成员拒绝、`MEMBER`/`ADMIN`/`OWNER` 分级权限隔离、未知权限 fail-closed 拒绝 |
 | `ProjectControllerTest` | 全部 10 个 REST 接口路径、参数绑定与统一 `ApiResponse` 响应信封校验 |
 | `ArchitectureTest` & `ModularityTest` | 校验 `..domain..` 零框架依赖与 Spring Modulith 模块封装边界 |
+
+参见[二期接口、升级与验收记录](phase2-acceptance.md)。

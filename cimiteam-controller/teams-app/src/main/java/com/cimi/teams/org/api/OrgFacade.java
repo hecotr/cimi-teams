@@ -74,5 +74,9 @@ public interface OrgFacade {
    */
   Optional<TeamMemberDto> findHumanMember(String teamId, String userId);
 
+  List<TeamSummaryDto> allTeams();
+
+  boolean matchesConfirmedVersion(String teamId, String versionId);
+
   void bindWorkflow(String teamId, String definitionId, String actor, int expectedVersion);
 }

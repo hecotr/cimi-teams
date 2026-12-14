@@ -9,12 +9,15 @@ import com.cimi.teams.contracts.worker.v1.ConversationSummarySnapshot;
 import com.cimi.teams.contracts.worker.v1.DeltaMessage;
 import com.cimi.teams.contracts.worker.v1.GetActivationContextRequest;
 import com.cimi.teams.contracts.worker.v1.MemberRoleInfo;
+import com.cimi.teams.contracts.worker.v1.ReusedVerification;
+import com.cimi.teams.contracts.worker.v1.ReworkContext;
 import com.cimi.teams.contracts.worker.v1.TaskContextSnapshot;
 import com.cimi.teams.contracts.worker.v1.TeamCollabSpec;
 import com.cimi.teams.contracts.worker.v1.TeamMemberBrief;
 import com.cimi.teams.contracts.worker.v1.TriggerItem;
 import com.cimi.teams.im.api.MessageDto;
 import com.cimi.teams.im.api.MessageMentionDto;
+import com.cimi.teams.integration.api.ReworkReader;
 import com.cimi.teams.mailbox.api.ActivationContextDto;
 import com.cimi.teams.mailbox.api.MailboxFacade;
 import com.cimi.teams.mailbox.api.MailboxItemDto;
@@ -27,6 +30,7 @@ import org.springframework.stereotype.Service;
 @ConditionalOnTeamsRole(TeamsRole.CORE)
 public class ContextGrpcService extends ContextServiceGrpc.ContextServiceImplBase {
 
+  private final ReworkReader reworks;
   private final ApprovalFacade approvals;
   private final MailboxFacade mailboxFacade;
   private final com.cimi.teams.task.api.HandoffReader handoffs;
@@ -39,7 +43,9 @@ public class ContextGrpcService extends ContextServiceGrpc.ContextServiceImplBas
   public ContextGrpcService(
       MailboxFacade mailboxFacade,
       ApprovalFacade approvals,
-      com.cimi.teams.task.api.HandoffReader handoffs) {
+      com.cimi.teams.task.api.HandoffReader handoffs,
+      ReworkReader reworks) {
+    this.reworks = reworks;
     this.approvals = approvals;
     this.handoffs = handoffs;
     this.mailboxFacade = mailboxFacade;
@@ -113,6 +119,30 @@ public class ContextGrpcService extends ContextServiceGrpc.ContextServiceImplBas
                               .setHandoffSummary(h.summary())
                               .setHandoffProgress(h.progress())
                               .addAllHandoffArtifactVersionIds(h.artifactVersions()));
+            if (ctx.member() != null
+                && ctx.teamId() != null
+                && ctx.teamId().equals(ctx.member().teamId())
+                && ctx.teamId().equals(ctx.task().teamId())
+                && ctx.task().id().equals(ctx.task().rootId())
+                && ctx.conversationId() != null
+                && ctx.conversationId().equals(ctx.task().conversationId())) {
+              reworks
+                  .forTask(ctx.teamId(), ctx.task().id())
+                  .ifPresent(
+                      plan -> {
+                        var rework =
+                            ReworkContext.newBuilder()
+                                .setSourceLinkId(plan.sourceLinkId())
+                                .addAllAffectedVersionIds(plan.affectedVersionIds());
+                        for (var ref : plan.verifications()) {
+                          rework.addReusedVerifications(
+                              ReusedVerification.newBuilder()
+                                  .setVerificationId(ref.id())
+                                  .addAllInputVersionIds(ref.inputs()));
+                        }
+                        snapshot.setRework(rework);
+                      });
+            }
             builder.setTask(snapshot.build());
           }
 

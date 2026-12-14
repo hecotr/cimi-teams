@@ -165,10 +165,7 @@ class MailboxApplicationServiceTest {
     when(definitionFacade.getEffectiveGuardPolicy("team-1"))
         .thenReturn(new GuardPolicyDto(5, 3, 60, 1, 800L));
 
-    ActivationEntity runningAct =
-        activationEntity("act-running", "ms-other", "team-1", "worker-2", "RUNNING");
-    when(activationMapper.selectInFlightByTeamId("team-1")).thenReturn(List.of(runningAct));
-
+    when(activationMapper.countExecuting("team-1")).thenReturn(1L, 0L);
     // 1. 满载时抛出 MB_4291
     assertThatThrownBy(() -> service.claimBatch("ms-1", "worker-1", 20))
         .isInstanceOf(BizException.class)
@@ -176,7 +173,7 @@ class MailboxApplicationServiceTest {
         .isEqualTo(TeamsErrorCode.MB_4291.code());
 
     // 2. 将在途 Activation 标记为处于审批等待中（R22），豁免并发计数后允许领取
-    service.markApprovalWaiting("act-running");
+
     MailboxLeaseEntity lease = leaseEntity("ms-1", 3L, null, null, null);
     MailboxLeaseEntity acquiredLease =
         leaseEntity("ms-1", 4L, "worker-1", "act-new", NOW.plusSeconds(60));
@@ -563,7 +560,7 @@ class MailboxApplicationServiceTest {
   void requestPermissionShouldCreateTodoWhenPendingAndValidateMcpHolderR21R24() {
     ActivationEntity act = activationEntity("act-1", "ms-1", "team-1", "worker-1", "RUNNING");
     when(mailboxLeaseMapper.countValidFencing("act-1", 5L)).thenReturn(1);
-    when(activationMapper.selectById("act-1")).thenReturn(act);
+    when(activationMapper.lockForReport(eq("act-1"), eq(5L), any())).thenReturn(act);
     when(agentFacade.evaluateToolPermission(any()))
         .thenReturn(
             new PermissionDecisionDto(
@@ -582,7 +579,7 @@ class MailboxApplicationServiceTest {
                 null,
                 NOW,
                 null));
-    when(approvalFacade.createTodo(any()))
+    when(approvalFacade.createPermissionTodo(eq("todo-1"), any()))
         .thenReturn(
             new HumanTodoDto(
                 "todo-1",
@@ -628,7 +625,7 @@ class MailboxApplicationServiceTest {
 
     assertThat(res.status()).isEqualTo("PENDING");
     assertThat(res.todoId()).isEqualTo("todo-1");
-    verify(approvalFacade).createTodo(any());
+    verify(approvalFacade).createPermissionTodo(eq("todo-1"), any());
 
     // R24: MCP 凭证持有者与租约持有者不一致时抛 MCP_4031
     when(sessionFacade.validateMcpCredential("raw-tok", null))

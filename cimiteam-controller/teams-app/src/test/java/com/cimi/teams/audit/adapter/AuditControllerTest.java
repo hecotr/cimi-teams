@@ -76,4 +76,12 @@ class AuditControllerTest {
         .andExpect(jsonPath("$.data[0].action").value("lease.force_release"))
         .andExpect(jsonPath("$.data[0].result").value("SUCCESS"));
   }
+
+  @Test
+  void ordinaryUserCannotReadAuditRecords() throws Exception {
+    when(currentUserResolver.requireCurrentUser())
+        .thenReturn(new TeamsPrincipal("u2", "member", "Member", ActorType.HUMAN, Set.of("USER")));
+    mockMvc.perform(get("/api/v1/admin/audit-logs")).andExpect(status().isForbidden());
+    org.mockito.Mockito.verifyNoInteractions(auditFacade);
+  }
 }

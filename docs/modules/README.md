@@ -97,3 +97,5 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
 | V23 | [Pack 本地联调](integration.md) |
 | V24 | [人工接管与交接包](task.md) |
 | 复用 V12 | [独立验证和交付验收](approval.md) |
+
+参见[二期接口、升级与验收记录](phase2-acceptance.md)。

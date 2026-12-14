@@ -25,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 @ConditionalOnTeamsRole(TeamsRole.API)
 public class EventController {
 
+  private final com.cimi.teams.org.api.OrgFacade org;
   private final EventStoreFacade eventStoreFacade;
   private final CurrentUserResolver currentUserResolver;
 
@@ -35,7 +36,10 @@ public class EventController {
    * @param currentUserResolver 当前登录主体解析器
    */
   public EventController(
-      EventStoreFacade eventStoreFacade, CurrentUserResolver currentUserResolver) {
+      EventStoreFacade eventStoreFacade,
+      CurrentUserResolver currentUserResolver,
+      com.cimi.teams.org.api.OrgFacade org) {
+    this.org = org;
     this.eventStoreFacade = Objects.requireNonNull(eventStoreFacade);
     this.currentUserResolver = Objects.requireNonNull(currentUserResolver);
   }
@@ -53,8 +57,17 @@ public class EventController {
       @PathVariable("teamId") String teamId,
       @RequestParam(name = "eventType", required = false) String eventType,
       @RequestParam(name = "limit", required = false) Integer limit) {
-    currentUserResolver.requireCurrentUser();
+    var user = currentUserResolver.requireCurrentUser();
+    if (!org.isTeamMember(teamId, user.userId()))
+      throw new com.cimi.teams.platform.core.error.BizException(
+          com.cimi.teams.platform.core.error.CommonErrorCode.COMMON_4030);
     int effectiveLimit = limit == null ? EventStorePolicy.DEFAULT_LIMIT : limit;
     return ApiResponse.ok(eventStoreFacade.listEvents(teamId, eventType, effectiveLimit));
+  }
+
+  @GetMapping("/events/catalog")
+  public ApiResponse<List<String>> catalog() {
+    currentUserResolver.requireCurrentUser();
+    return ApiResponse.ok(List.of("task.activity", "file.changed"));
   }
 }

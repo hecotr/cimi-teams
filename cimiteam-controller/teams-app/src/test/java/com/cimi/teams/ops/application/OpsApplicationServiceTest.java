@@ -27,11 +27,13 @@ class OpsApplicationServiceTest {
 
   @Mock private DeadLetterMapper deadLetterMapper;
 
+  @Mock private org.springframework.kafka.core.KafkaTemplate<String, String> kafka;
+  @Mock private com.cimi.teams.audit.api.AuditFacade audit;
   private OpsApplicationService service;
 
   @BeforeEach
   void setUp() {
-    service = new OpsApplicationService(deadLetterMapper);
+    service = new OpsApplicationService(deadLetterMapper, kafka, audit);
   }
 
   @Test
@@ -93,7 +95,7 @@ class OpsApplicationServiceTest {
     entity.setOffsetNo(10L);
     entity.setAttempts(3);
     entity.setStatus("NEW");
-    when(deadLetterMapper.selectById("dlt-1")).thenReturn(entity);
+    when(deadLetterMapper.lock("dlt-1")).thenReturn(entity);
     when(deadLetterMapper.updateById(any(DeadLetterEntity.class))).thenReturn(1);
 
     DeadLetterDto resolved = service.markDeadLetterResolved("dlt-1", "u-ops");
@@ -134,5 +136,24 @@ class OpsApplicationServiceTest {
     assertThat(summary.resolvedDeadLetterCount()).isEqualTo(4L);
     assertThat(summary.ignoredDeadLetterCount()).isEqualTo(0L);
     assertThat(summary.totalDeadLetterCount()).isEqualTo(6L);
+  }
+
+  @Test
+  void failedSendKeepsOriginalAndAudits() {
+    var entity = new DeadLetterEntity();
+    entity.setId("fail");
+    entity.setTopic("test");
+    entity.setPartitionNo(0);
+    entity.setMessageKey("k");
+    entity.setPayload("{}");
+    entity.setStatus("NEW");
+    when(deadLetterMapper.lock("fail")).thenReturn(entity);
+    when(kafka.send("test", 0, "k", "{}"))
+        .thenReturn(
+            java.util.concurrent.CompletableFuture.failedFuture(new IllegalStateException()));
+    assertThatThrownBy(() -> service.markDeadLetterResolved("fail", "REPLAYED", "ops"))
+        .isInstanceOf(BizException.class);
+    assertThat(entity.getStatus()).isEqualTo("NEW");
+    verify(audit).record(org.mockito.ArgumentMatchers.argThat(a -> a.result().equals("FAILED")));
   }
 }

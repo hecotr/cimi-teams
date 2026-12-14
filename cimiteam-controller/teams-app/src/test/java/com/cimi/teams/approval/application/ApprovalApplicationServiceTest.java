@@ -201,7 +201,8 @@ class ApprovalApplicationServiceTest {
                   .containsEntry("voidReason", TodoDomainRules.VOID_REASON_ACTIVATION_ENDED);
             });
 
-    verify(agentFacade, never()).recordHumanDecision(anyString(), anyString(), anyBoolean(), any());
+    verify(agentFacade, never())
+        .recordHumanDecision(anyString(), anyString(), anyBoolean(), any(), anyString());
   }
 
   @Test
@@ -244,7 +245,8 @@ class ApprovalApplicationServiceTest {
     assertThat(result.decision()).isEqualTo("ALLOW_ALWAYS");
 
     verify(approvalDecisionMapper).insert(any(ApprovalDecisionEntity.class));
-    verify(agentFacade).recordHumanDecision("perm-dec-1", "ALLOW_ALWAYS", true, "git status*");
+    verify(agentFacade)
+        .recordHumanDecision("perm-dec-1", "ALLOW_ALWAYS", true, "git status*", "user-1");
 
     ArgumentCaptor<TodoDecidedEvent> eventCaptor = ArgumentCaptor.forClass(TodoDecidedEvent.class);
     verify(eventPublisher).publishEvent(eventCaptor.capture());

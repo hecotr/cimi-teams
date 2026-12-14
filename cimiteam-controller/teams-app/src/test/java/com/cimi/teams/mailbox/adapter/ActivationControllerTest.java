@@ -33,19 +33,31 @@ class ActivationControllerTest {
   private MailboxFacade mailboxFacade;
   private CurrentUserResolver currentUserResolver;
   private MockMvc mockMvc;
+  private final com.cimi.teams.org.api.OrgFacade org = mock(com.cimi.teams.org.api.OrgFacade.class);
 
   @BeforeEach
   void setUp() {
     mailboxFacade = mock(MailboxFacade.class);
     currentUserResolver = mock(CurrentUserResolver.class);
-    when(currentUserResolver.resolve())
-        .thenReturn(
-            Optional.of(new TeamsPrincipal("user-1", "alice", "Alice", ActorType.HUMAN, Set.of())));
+    var principal = new TeamsPrincipal("user-1", "alice", "Alice", ActorType.HUMAN, Set.of());
+    when(currentUserResolver.resolve()).thenReturn(Optional.of(principal));
+    when(currentUserResolver.requireCurrentUser()).thenReturn(principal);
+    when(org.isTeamMember("team-1", "user-1")).thenReturn(true);
     mockMvc =
         MockMvcBuilders.standaloneSetup(
-                new ActivationController(mailboxFacade, currentUserResolver))
+                new ActivationController(mailboxFacade, currentUserResolver, org))
             .setControllerAdvice(new GlobalExceptionHandler())
             .build();
+  }
+
+  @Test
+  void deniesOtherTeamProgress() throws Exception {
+    var activation = mock(ActivationDto.class);
+    when(activation.teamId()).thenReturn("other-team");
+    when(mailboxFacade.getActivationDetail("other"))
+        .thenReturn(
+            new ActivationDetailDto(activation, List.of(), List.of(), List.of(), List.of()));
+    mockMvc.perform(get("/api/v1/activations/other")).andExpect(status().isForbidden());
   }
 
   @Test

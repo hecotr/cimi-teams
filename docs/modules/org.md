@@ -183,3 +183,5 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home \
 | `OrgApplicationServiceTest` | 8 | 团队创建（含 v1 版本与事件）、权限/重名拦截、停用/启用/归档/删除生命周期、成员批量添加与项目成员门禁、设 Leader/暂停/恢复/移除事件、配置校验与版本发布、项目成员移除级联监听、`OrgFacade` 全部方法 |
 | `TeamControllerTest` | 3 | `@ConditionalOnTeamsRole(TeamsRole.API)` 角色门禁、全部 21 个 REST 接口路由与 `ApiResponse` 统一信封校验 |
 | `ArchitectureTest` & `ModularityTest` | 2 | 验证 `..domain..` 零框架依赖与 Spring Modulith 模块封装边界 |
+
+参见[二期接口、升级与验收记录](phase2-acceptance.md)。

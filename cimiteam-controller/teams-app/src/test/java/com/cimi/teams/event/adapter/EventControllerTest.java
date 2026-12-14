@@ -33,7 +33,9 @@ class EventControllerTest {
     currentUserResolver = mock(CurrentUserResolver.class);
     when(currentUserResolver.requireCurrentUser())
         .thenReturn(new TeamsPrincipal("u1", "alice", "Alice", ActorType.HUMAN, Set.of("USER")));
-    EventController controller = new EventController(eventStoreFacade, currentUserResolver);
+    var org = mock(com.cimi.teams.org.api.OrgFacade.class);
+    when(org.isTeamMember("team-1", "u1")).thenReturn(true);
+    EventController controller = new EventController(eventStoreFacade, currentUserResolver, org);
     mockMvc =
         MockMvcBuilders.standaloneSetup(controller)
             .setControllerAdvice(new GlobalExceptionHandler())
@@ -72,5 +74,10 @@ class EventControllerTest {
         .andExpect(jsonPath("$.code").value("OK"))
         .andExpect(jsonPath("$.data[0].id").value("ev-1"))
         .andExpect(jsonPath("$.data[0].type").value("task.status_changed"));
+  }
+
+  @Test
+  void outsiderCannotReadEvents() throws Exception {
+    mockMvc.perform(get("/api/v1/teams/other/events")).andExpect(status().isForbidden());
   }
 }

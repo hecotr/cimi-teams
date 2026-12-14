@@ -160,7 +160,10 @@ class MailboxGrpcServicesTest {
                     ? java.util.Optional.of(
                         new com.cimi.teams.task.api.Handoff(
                             "h", "person", member, "交接说明", "已核对", List.of("v1")))
-                    : java.util.Optional.empty());
+                    : java.util.Optional.empty(),
+            (team, task) -> {
+              throw new AssertionError("Unrelated context must not load rework");
+            });
     ExecutionContextGrpcService execGrpc = new ExecutionContextGrpcService(facade);
 
     when(facade.getActivationContext("act-1", 2L, true))
@@ -218,7 +221,9 @@ class MailboxGrpcServicesTest {
     MailboxFacade facade = mock(MailboxFacade.class);
     ActivationGrpcService actGrpc = new ActivationGrpcService(facade);
     PermissionGrpcService permGrpc = new PermissionGrpcService(facade);
-    ReconcileGrpcService recGrpc = new ReconcileGrpcService(facade);
+    ReconcileGrpcService recGrpc =
+        new ReconcileGrpcService(
+            mock(com.cimi.teams.mailbox.application.WorkerProcesses.class), facade);
     RedisWorkerControlBus bus =
         new RedisWorkerControlBus(
             (org.springframework.data.redis.core.StringRedisTemplate) null, null);

@@ -46,10 +46,15 @@ public interface AgentFacade {
    *     REJECT_ALWAYS}）
    * @param rememberInSession 是否在当前成员会话内记住该决策
    * @param patternHint 可选的规则匹配模式提示（为空时回落使用决策记录上的 {@code pattern_hint}）
+   * @param actorId 审批服务校验后的处理人 ID
    * @return 更新后的权限决策记录 DTO
    */
   PermissionDecisionDto recordHumanDecision(
-      String decisionId, String decision, boolean rememberInSession, String patternHint);
+      String decisionId,
+      String decision,
+      boolean rememberInSession,
+      String patternHint,
+      String actorId);
 
   /**
    * 当 Activation 进入终态时，同事务批量作废其名下所有未决（{@code PENDING}）权限决策记录，将 {@code source} 标为 {@code
@@ -67,4 +72,7 @@ public interface AgentFacade {
    * @return 权限决策记录 DTO；不存在时返回 {@link Optional#empty()}
    */
   Optional<PermissionDecisionDto> getDecisionByTodoId(String todoId);
+
+  /** 查询单次执行的工具权限决定，按请求时间排序。 */
+  List<PermissionDecisionDto> decisionsForActivation(String activationId);
 }

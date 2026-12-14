@@ -157,3 +157,5 @@ com.cimi.teams.workspace
 - `WorkspaceApplicationServiceTest`：Team/Task Workspace 幂等创建、文件上传初始化与哈希校验、文件锁全生命周期、产物 v1/v2 递增发布与 `ArtifactPublishedEvent` 发布、验收状态流转与本地存储适配器联测。
 - `WorkspaceControllerTest`：MockMvc 覆盖 `phase1-api.md §10` 全部 21 个 REST 接口。
 - `ArchitectureTest` & `ModularityTest`：验证 `workspace.domain` 零框架依赖及 Spring Modulith 模块边界合规。
+
+参见[二期接口、升级与验收记录](phase2-acceptance.md)。

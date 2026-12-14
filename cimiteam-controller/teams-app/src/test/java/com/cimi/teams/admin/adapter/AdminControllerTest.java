@@ -67,4 +67,16 @@ class AdminControllerTest {
         .extracting("errorCode")
         .isEqualTo(CommonErrorCode.COMMON_4040);
   }
+
+  @Test
+  void configurationRequiresSuperAdmin() {
+    when(currentUserResolver.requireCurrentUser())
+        .thenReturn(new TeamsPrincipal("u", "member", "普通成员", ActorType.HUMAN, Set.of("USER")));
+    assertThatThrownBy(() -> controller.listConfigs(null)).isInstanceOf(BizException.class);
+    assertThatThrownBy(() -> controller.getConfig("key")).isInstanceOf(BizException.class);
+    assertThatThrownBy(
+            () -> controller.upsertConfig(new UpsertSysConfigRequest("key", "1", "test", 0)))
+        .isInstanceOf(BizException.class);
+    org.mockito.Mockito.verifyNoInteractions(adminConfigFacade);
+  }
 }

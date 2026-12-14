@@ -165,3 +165,5 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home \
 - 团队 Owner 或 Admin PUT `/policy` 传 historyVisibility（ALL 或 SINCE_JOIN）、adminsOnly 和 agentInitiation。后者为 false 时 Agent 只能回复已有消息。
 
 WebSocket SEND 的 data 使用 HTTP 发消息字段并附带 conversationId，登录主体固定取一次性票据对应用户。成功回复 SEND_ACK，带原帧 id、clientMsgId、messageId、seq。请求参数错误或业务拒绝回复 SEND_FAIL。已订阅且仍是活跃成员的用户可发送 TYPING，服务端只广播该用户的成员 ID，不存储输入内容。
+
+参见[二期接口、升级与验收记录](phase2-acceptance.md)。

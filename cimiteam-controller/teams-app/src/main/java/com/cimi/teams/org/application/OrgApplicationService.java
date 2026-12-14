@@ -533,6 +533,7 @@ public class OrgApplicationService implements OrgFacade {
             new UpdateWrapper<TeamEntity>()
                 .eq(COL_ID, teamId)
                 .eq(COL_VERSION, currentVersion)
+                .set("status_before_archive", team.getStatus())
                 .set(COL_STATUS, TeamStatus.ARCHIVED.name())
                 .set(COL_ARCHIVED_AT, archivedAt)
                 .set(COL_VERSION, nextVersion));
@@ -1482,7 +1483,7 @@ public class OrgApplicationService implements OrgFacade {
             new LambdaQueryWrapper<TeamMemberEntity>()
                 .eq(TeamMemberEntity::getTeamId, teamId)
                 .in(TeamMemberEntity::getStatus, PRESENT_STATUSES)
-                .orderByAsc(TeamMemberEntity::getJoinedAt));
+                .orderByAsc(TeamMemberEntity::getJoinedAt, TeamMemberEntity::getId));
     return list == null ? List.of() : list;
   }
 
@@ -1529,6 +1530,23 @@ public class OrgApplicationService implements OrgFacade {
                     m.getResponsibility(),
                     TeamMemberStatus.fromCode(m.getStatus())))
         .toList();
+  }
+
+  @Override
+  public boolean matchesConfirmedVersion(String teamId, String versionId) {
+    var team = requireTeamEntity(teamId);
+    if (!versionId.equals(team.getCurrentVersionId())) return false;
+    var version = versionMapper.selectById(versionId);
+    var members = listPresentMemberEntities(teamId);
+    return version != null
+        && teamId.equals(version.getTeamId())
+        && version.getConfirmedAt() != null
+        && TeamDomainRules.validateTeamConfiguration(
+                team.getCollabDefinitionId(), toMemberSnapshots(members))
+            .valid()
+        && objectMapper
+            .readTree(version.getSnapshot())
+            .equals(objectMapper.readTree(buildSnapshotJson(team, members)));
   }
 
   private String buildSnapshotJson(TeamEntity team, List<TeamMemberEntity> members) {
@@ -1623,5 +1641,14 @@ public class OrgApplicationService implements OrgFacade {
                 .set(TeamEntity::getUpdateBy, actor)
                 .set(TeamEntity::getUpdateTime, java.time.LocalDateTime.now()));
     if (changed != 1) throw new BizException(CommonErrorCode.COMMON_4090, "团队已变更，请刷新后重试");
+  }
+
+  @Override
+  public List<TeamSummaryDto> allTeams() {
+    return teamMapper
+        .selectList(new LambdaQueryWrapper<TeamEntity>().orderByDesc(TeamEntity::getCreateTime))
+        .stream()
+        .map(t -> toTeamDto(t, countPresentMembers(t.getId())))
+        .toList();
   }
 }

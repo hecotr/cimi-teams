@@ -190,6 +190,19 @@ message TaskContextSnapshot {
   string handoff_summary = 11;
   string handoff_progress = 12;
   repeated string handoff_artifact_version_ids = 13;
+  ReworkContext rework = 14; // 仅返工根任务会话，缺失时按普通任务处理
+}
+
+// 只传原输入的引用，不授予读取原文件的权限。
+message ReworkContext {
+  string source_link_id = 1;
+  repeated string affected_version_ids = 2;
+  repeated ReusedVerification reused_verifications = 3;
+}
+
+message ReusedVerification {
+  string verification_id = 1;
+  repeated string input_version_ids = 2; // 仅适用于完全相同的输入版本组合
 }
 
 message DecisionEntry {
@@ -452,8 +465,18 @@ service ReconcileService {
 message ReportAliveRequest {
   string worker_id = 1;
   repeated string running_activation_ids = 2;
+  repeated WorkerProcess processes = 3;
+}
+
+// instance_id 每次启动生成唯一值，不得使用可复用的系统 PID。停机后持续报告 stopped 直到收到成功响应。
+message WorkerProcess {
+  string instance_id = 1;
+  string activation_id = 2;
+  int64 idle_seconds = 3;
+  bool stopped = 4;
 }
 
 message ReportAliveResponse {
   repeated string activation_ids_to_abort = 1;
+  repeated string process_instances_to_stop = 2;
 }
