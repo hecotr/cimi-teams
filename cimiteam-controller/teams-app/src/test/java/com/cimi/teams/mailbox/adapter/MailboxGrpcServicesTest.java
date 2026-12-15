@@ -163,7 +163,8 @@ class MailboxGrpcServicesTest {
                     : java.util.Optional.empty(),
             (team, task) -> {
               throw new AssertionError("Unrelated context must not load rework");
-            });
+            },
+            mock(com.cimi.teams.mailbox.application.ActivationSteering.class));
     ExecutionContextGrpcService execGrpc = new ExecutionContextGrpcService(facade);
 
     when(facade.getActivationContext("act-1", 2L, true))

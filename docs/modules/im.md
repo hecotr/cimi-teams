@@ -161,7 +161,7 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home \
 
 - PUT `/messages/{id}/text` 传 version（初始 0）和 text。仅原作者可编辑未撤回的人类文本消息。返回新版本号，保留原 seq 和提及关系。提交后推送 EDITED，不发布新消息事件。作者 GET `/messages/{id}/revisions` 获取历史。
 - PUT `/messages/{id}/marks/{kind}?enabled=true` 标记，false 取消。FAVORITE 私有，DECISION 和 IMPORTANT 由会话成员共享。GET `/marks` 查询当前用户可见的标记。
-- PUT `/preferences` 传 pinned 和 muted。置顶影响会话排序。免打扰只保存个人偏好，通知通道仍需接入。
+- PUT `/preferences` 传 pinned 和 muted。置顶影响会话排序。免打扰阻止该会话和消息引用的 NOTIFY 提醒，保留站内记录。
 - 团队 Owner 或 Admin PUT `/policy` 传 historyVisibility（ALL 或 SINCE_JOIN）、adminsOnly 和 agentInitiation。后者为 false 时 Agent 只能回复已有消息。
 
 WebSocket SEND 的 data 使用 HTTP 发消息字段并附带 conversationId，登录主体固定取一次性票据对应用户。成功回复 SEND_ACK，带原帧 id、clientMsgId、messageId、seq。请求参数错误或业务拒绝回复 SEND_FAIL。已订阅且仍是活跃成员的用户可发送 TYPING，服务端只广播该用户的成员 ID，不存储输入内容。

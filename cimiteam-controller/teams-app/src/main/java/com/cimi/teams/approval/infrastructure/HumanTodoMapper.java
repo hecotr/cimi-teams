@@ -13,6 +13,13 @@ import org.apache.ibatis.annotations.Update;
  */
 @Mapper
 public interface HumanTodoMapper extends BaseMapper<HumanTodoEntity> {
+  @org.apache.ibatis.annotations.Select(
+      """
+    select * from ap_human_todo where activation_id=#{id} and is_delete=0 and kind='PERMISSION_APPROVAL'
+    order by create_time,id for update
+    """)
+  java.util.List<HumanTodoEntity> lockPermissions(@Param("id") String id);
+
   @Update(
       """
     update ap_human_todo set assignee_user_id=#{target},read_at=null,version=version+1,

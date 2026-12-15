@@ -25,6 +25,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class SearchApplicationService implements SearchFacade {
 
+  private final SearchAccess access;
   private final ImFacade imFacade;
   private final TaskFacade taskFacade;
 
@@ -34,13 +35,15 @@ public class SearchApplicationService implements SearchFacade {
    * @param imFacade IM 模块对外门面
    * @param taskFacade 任务模块对外门面
    */
-  public SearchApplicationService(ImFacade imFacade, TaskFacade taskFacade) {
+  public SearchApplicationService(ImFacade imFacade, TaskFacade taskFacade, SearchAccess access) {
+    this.access = access;
     this.imFacade = Objects.requireNonNull(imFacade);
     this.taskFacade = Objects.requireNonNull(taskFacade);
   }
 
   @Override
   public MessageSearchResultDto searchConversationMessages(
+      String userId,
       String conversationId,
       String keyword,
       String senderMemberId,
@@ -54,6 +57,7 @@ public class SearchApplicationService implements SearchFacade {
     int effectiveLimit = SearchFilterPolicy.normalizeLimit(limit);
 
     long cursorSeq = afterSeq != null && afterSeq > 0 ? afterSeq : 0L;
+    cursorSeq = Math.max(cursorSeq, access.firstVisible(userId, validConvId) - 1);
     long scannedToSeq = cursorSeq;
     boolean hasMore = false;
     List<MessageSearchItemDto> matched = new ArrayList<>();
@@ -71,15 +75,16 @@ public class SearchApplicationService implements SearchFacade {
         if (msg.seq() > scannedToSeq) {
           scannedToSeq = msg.seq();
         }
-        if (SearchFilterPolicy.matchesMessage(
-            msg.status(),
-            msg.contentText(),
-            msg.senderMemberId(),
-            msg.createTime(),
-            normalizedKeyword,
-            senderMemberId,
-            fromTime,
-            toTime)) {
+        if ("CONVERSATION".equals(msg.visibilityScope())
+            && SearchFilterPolicy.matchesMessage(
+                msg.status(),
+                msg.contentText(),
+                msg.senderMemberId(),
+                msg.createTime(),
+                normalizedKeyword,
+                senderMemberId,
+                fromTime,
+                toTime)) {
           matched.add(toMessageSearchItem(msg, normalizedKeyword));
           if (matched.size() >= effectiveLimit) {
             hasMore = pageDto.hasMore() || scannedToSeq < pageDto.lastSeq();
@@ -113,6 +118,7 @@ public class SearchApplicationService implements SearchFacade {
 
   @Override
   public TaskSearchResultDto searchTeamTasks(
+      String userId,
       String teamId,
       String keyword,
       String status,
@@ -123,6 +129,7 @@ public class SearchApplicationService implements SearchFacade {
     String normalizedKeyword = SearchFilterPolicy.normalizeKeyword(keyword);
     int effectiveLimit = SearchFilterPolicy.normalizeLimit(limit);
 
+    var visible = access.conversations(userId, validTeamId);
     List<TaskDto> allTasks = taskFacade.listTasksByTeam(validTeamId);
     if (allTasks == null || allTasks.isEmpty()) {
       return new TaskSearchResultDto(validTeamId, normalizedKeyword, List.of(), 0);
@@ -130,6 +137,7 @@ public class SearchApplicationService implements SearchFacade {
 
     List<TaskSearchItemDto> allMatched =
         allTasks.stream()
+            .filter(t -> t.conversationId() != null && visible.contains(t.conversationId()))
             .filter(
                 task ->
                     SearchFilterPolicy.matchesTask(

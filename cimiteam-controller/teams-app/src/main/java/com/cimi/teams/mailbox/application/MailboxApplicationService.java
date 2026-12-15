@@ -147,6 +147,8 @@ public class MailboxApplicationService implements MailboxFacade {
   private static final List<String> DEFAULT_MCP_TOOLS =
       List.of(
           "read_messages",
+          "get_shared_context",
+          "search_context",
           "post_message",
           "create_subtask",
           "claim_task",
@@ -284,7 +286,10 @@ public class MailboxApplicationService implements MailboxFacade {
   // ============================================================================
 
   @org.springframework.transaction.event.TransactionalEventListener
+  @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
   public void cancelIsolatedActivation(com.cimi.teams.session.api.MemberSessionIsolated event) {
+    var pending = activationMapper.suspendedByMemberSession(event.memberSessionId());
+    if (pending != null) approvalFacade.voidOpenTodosByActivation(pending, "GRANT_REVOKED");
     var active = activationMapper.selectInFlightByMemberSessionId(event.memberSessionId());
     if (active != null) publishCancelControl(active, "GRANT_REVOKED");
   }
@@ -332,11 +337,10 @@ public class MailboxApplicationService implements MailboxFacade {
     }
     LocalDateTime availableAt = now().plusNanos(debounceMs * 1_000_000L);
     String triggerType =
-        "ROUNDTABLE_TURN".equals(event.ruleCode())
-            ? "ROUNDTABLE_TURN"
-            : event.ruleCode() != null && event.ruleCode().contains("LEADER")
-                ? "LEADER_DEFAULT"
-                : "MESSAGE_MENTION";
+        switch (event.ruleCode()) {
+          case "ROUNDTABLE_TURN", "MODEL_AGENT", "LEADER_DEFAULT" -> event.ruleCode();
+          default -> "MESSAGE_MENTION";
+        };
 
     List<EnqueueMailboxItemCommand> commands = new ArrayList<>();
     for (String memberId : event.targetMemberIds()) {
@@ -476,12 +480,60 @@ public class MailboxApplicationService implements MailboxFacade {
     }
     String reason =
         (event.reason() == null || event.reason().isBlank()) ? "MEMBER_PAUSED" : event.reason();
+    cancelSuspensions(null, event.memberId(), null, "MEMBER_PAUSED");
     mailboxItemMapper.cancelChainReadyByTeamMember(event.memberId(), reason, now());
     List<ActivationEntity> inFlight =
         activationMapper.selectInFlightByTeamMemberId(event.memberId());
     for (ActivationEntity activation : inFlight) {
       publishCancelControl(activation, reason);
     }
+  }
+
+  @EventListener
+  @Transactional
+  public void resumeDecided(TodoDecidedEvent event) {
+    if ("PERMISSION_APPROVAL".equals(event.kind()))
+      resumePermission(event.activationId(), event.todoId());
+  }
+
+  @EventListener
+  @Transactional
+  public void resumeExpired(com.cimi.teams.approval.api.PermissionExpired event) {
+    resumePermission(event.activationId(), event.todoId());
+  }
+
+  @EventListener
+  @Transactional
+  public void discardVoided(com.cimi.teams.approval.api.TodoVoidedEvent event) {
+    if ("PERMISSION_APPROVAL".equals(event.kind()))
+      activationMapper.takeSuspension(event.activationId(), event.todoId());
+  }
+
+  private void resumePermission(String id, String todo) {
+    var a = activationMapper.takeSuspension(id, todo);
+    if (a == null) return;
+    enqueueItems(
+        List.of(
+            new EnqueueMailboxItemCommand(
+                a.getMemberSessionId(),
+                a.getTeamMemberId(),
+                a.getTeamSessionId(),
+                a.getTeamId(),
+                "PERMISSION_RESUME",
+                "PERMISSION_TODO",
+                todo,
+                a.getTaskId(),
+                0,
+                "RESUME:" + todo,
+                false,
+                a.getId(),
+                a.getChainDepth(),
+                now())));
+  }
+
+  private void cancelSuspensions(String session, String member, String id, String reason) {
+    for (String waiting : activationMapper.waiting(session, member, id))
+      approvalFacade.voidOpenTodosByActivation(waiting, reason);
   }
 
   /**
@@ -620,6 +672,9 @@ public class MailboxApplicationService implements MailboxFacade {
       return ClaimBatchResultDto.empty(memberSessionId);
     }
 
+    if ("PERMISSION_RESUME".equals(readyItems.get(0).getTriggerType())
+        || "STEER".equals(readyItems.get(0).getTriggerType()))
+      readyItems = List.of(readyItems.get(0));
     String batchTaskId =
         readyItems.stream()
             .map(MailboxItemEntity::getTaskId)
@@ -988,6 +1043,16 @@ public class MailboxApplicationService implements MailboxFacade {
     LocalDateTime endedAt = command.endedAt() != null ? command.endedAt() : currentTime;
     YieldKind yieldKind = YieldKind.parseOrDefault(command.yieldKind());
 
+    HumanTodoDto suspended = null;
+    if (yieldKind == YieldKind.YIELD_SUSPEND) {
+      if (outcome != ActivationStatus.YIELDED
+          || isBlank(activation.getProviderSessionId())
+          || !agentFacade.supportsSuspend(activation.getProviderCode())
+          || !isBlank(command.finalText()))
+        throw new BizException(CommonErrorCode.COMMON_4090, "挂起需要可恢复的提供方会话、YIELDED 终态且不能提交最终文本");
+      suspended = approvalFacade.lockPermissionForSuspend(activation.getId());
+    }
+
     // R7: 非终态 CAS 保证幂等，更新 0 行说明已终态，直接返回已有 final_message_id
     int updated =
         activationMapper.completeTurnCas(
@@ -1010,8 +1075,21 @@ public class MailboxApplicationService implements MailboxFacade {
     }
 
     // R21: Activation 进入终态时，同事务作废其名下全部未决真人待办与未决权限决策
-    approvalFacade.voidOpenTodosByActivation(activation.getId(), "ACTIVATION_ENDED");
-    agentFacade.voidOpenDecisionsByActivation(activation.getId());
+    if (suspended == null) {
+      approvalFacade.voidOpenTodosByActivation(activation.getId(), "ACTIVATION_ENDED");
+      agentFacade.voidOpenDecisionsByActivation(activation.getId());
+    } else {
+      if (activationMapper.suspend(activation.getId(), suspended.id()) != 1)
+        throw new BizException(CommonErrorCode.COMMON_4090);
+      // 让出时一次提交整批，释放旧租约。审批可能已经抢先提交。
+      ackBatch(
+          activation.getId(),
+          command.fencingToken(),
+          mailboxItemMapper.selectByActivationId(activation.getId()).stream()
+              .map(item -> new ItemAckCommand(item.getId(), "DONE", "YIELD_SUSPEND"))
+              .toList());
+      if (!"OPEN".equals(suspended.status())) resumePermission(activation.getId(), suspended.id());
+    }
 
     String conversationId = resolveConversationId(activation);
     boolean hasFinalText = !isBlank(command.finalText());
@@ -1130,6 +1208,7 @@ public class MailboxApplicationService implements MailboxFacade {
     mailboxItemMapper.cancelChainReadyByTeamSession(
         activation.getTeamSessionId(), effectiveReason, currentTime);
 
+    cancelSuspensions(null, null, activationId, "ACTIVATION_CANCELLED");
     return cancelSingle(activation, effectiveReason, currentTime);
   }
 
@@ -1415,18 +1494,29 @@ public class MailboxApplicationService implements MailboxFacade {
   public PermissionDecisionQueryResultDto getPermissionDecision(
       String activationId, long fencingToken, String todoId) {
     verifyFencingOrThrow(activationId, fencingToken);
+    // 只有当前批次实际领取的恢复项可以读取原 Turn 的决定。
+    String owner =
+        mailboxItemMapper.selectByActivationId(activationId).stream()
+            .filter(
+                i ->
+                    "PERMISSION_RESUME".equals(i.getTriggerType())
+                        && "PERMISSION_TODO".equals(i.getTriggerRefType())
+                        && "CLAIMED".equals(i.getStatus())
+                        && i.getTriggerRefId().equals(todoId))
+            .map(MailboxItemEntity::getCausationId)
+            .findFirst()
+            .orElse(activationId);
     Optional<PermissionDecisionDto> decisionOpt = agentFacade.getDecisionByTodoId(todoId);
     if (decisionOpt.isPresent()) {
       PermissionDecisionDto dto = decisionOpt.get();
-      if (!activationId.equals(dto.activationId()))
-        throw new BizException(CommonErrorCode.COMMON_4040);
+      if (!owner.equals(dto.activationId())) throw new BizException(CommonErrorCode.COMMON_4040);
       if ("DECIDED".equals(dto.status()))
         return new PermissionDecisionQueryResultDto(dto.status(), dto.decision(), dto.source());
     }
     Optional<HumanTodoDto> todoOpt = approvalFacade.findTodoById(todoId);
     if (todoOpt.isPresent()) {
       HumanTodoDto todo = todoOpt.get();
-      if (!activationId.equals(todo.activationId()) || !"PERMISSION_APPROVAL".equals(todo.kind()))
+      if (!owner.equals(todo.activationId()) || !"PERMISSION_APPROVAL".equals(todo.kind()))
         throw new BizException(CommonErrorCode.COMMON_4040);
       if ("VOIDED".equalsIgnoreCase(todo.status())) {
         return new PermissionDecisionQueryResultDto("DECIDED", null, "VOIDED");
@@ -1457,12 +1547,7 @@ public class MailboxApplicationService implements MailboxFacade {
       if (readyCount <= 0) {
         continue;
       }
-      String teamId =
-          sessionFacade
-              .findMemberSessionById(memberSessionId)
-              .map(ms -> resolveTeamId(ms.teamSessionId(), null))
-              .orElse("");
-      appendMailboxReadyOutbox(memberSessionId, teamId, (int) readyCount, 5);
+      if (!appendMailboxReadyOutbox(memberSessionId, null, (int) readyCount, 5)) continue;
       mailboxItemMapper.markWake(memberSessionId, currentTime);
       woken++;
     }
@@ -1687,6 +1772,7 @@ public class MailboxApplicationService implements MailboxFacade {
       if (!matchRoot && !matchConv) {
         continue;
       }
+      cancelSuspensions(session.id(), null, null, "TASK_PAUSED_OR_CANCELLED");
       mailboxItemMapper.cancelChainReadyByTeamSession(session.id(), effectiveReason, currentTime);
       List<ActivationEntity> inFlight =
           activationMapper.selectInFlightByTeamSessionId(session.id());
@@ -1714,9 +1800,21 @@ public class MailboxApplicationService implements MailboxFacade {
             null));
   }
 
-  private void appendMailboxReadyOutbox(
+  private boolean appendMailboxReadyOutbox(
       String memberSessionId, String teamId, int readyCount, int topPriority) {
+    var member = sessionFacade.findMemberSessionById(memberSessionId).orElse(null);
+    if (member == null || !"ACTIVE".equals(member.status()) || isBlank(member.providerCode()))
+      return false;
+    if (isBlank(teamId)) {
+      teamId =
+          sessionFacade
+              .findTeamSessionById(member.teamSessionId())
+              .map(TeamSessionDto::teamId)
+              .orElse(null);
+      if (isBlank(teamId)) return false;
+    }
     Map<String, Object> payload = new LinkedHashMap<>();
+    payload.put("providerCode", member.providerCode());
     payload.put("memberSessionId", memberSessionId);
     payload.put("teamId", teamId);
     payload.put("readyCount", readyCount);
@@ -1725,6 +1823,7 @@ public class MailboxApplicationService implements MailboxFacade {
         TOPIC_MAILBOX,
         memberSessionId,
         EventEnvelope.of(EVENT_MAILBOX_READY, "MEMBER_SESSION", memberSessionId, payload));
+    return true;
   }
 
   private String resolveTeamId(String teamSessionId, String taskId) {

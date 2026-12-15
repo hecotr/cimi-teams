@@ -1289,6 +1289,12 @@ public class OrgApplicationService implements OrgFacade {
   }
 
   @Override
+  @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+  public boolean lockActiveOwnership(String teamId, String userId) {
+    return userId != null && userId.equals(teamMapper.lockActiveOwner(teamId));
+  }
+
+  @Override
   public TeamSummaryDto requireActiveTeam(String teamId) {
     TeamEntity team = requireTeamEntity(teamId);
     if (!TeamStatus.fromCode(team.getStatus()).isActive()) {

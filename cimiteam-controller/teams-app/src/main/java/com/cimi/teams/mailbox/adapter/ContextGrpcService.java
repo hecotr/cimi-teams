@@ -21,6 +21,7 @@ import com.cimi.teams.integration.api.ReworkReader;
 import com.cimi.teams.mailbox.api.ActivationContextDto;
 import com.cimi.teams.mailbox.api.MailboxFacade;
 import com.cimi.teams.mailbox.api.MailboxItemDto;
+import com.cimi.teams.mailbox.application.ActivationSteering;
 import com.cimi.teams.org.api.TeamMemberDto;
 import io.grpc.stub.StreamObserver;
 import org.springframework.stereotype.Service;
@@ -30,6 +31,7 @@ import org.springframework.stereotype.Service;
 @ConditionalOnTeamsRole(TeamsRole.CORE)
 public class ContextGrpcService extends ContextServiceGrpc.ContextServiceImplBase {
 
+  private final ActivationSteering steering;
   private final ReworkReader reworks;
   private final ApprovalFacade approvals;
   private final MailboxFacade mailboxFacade;
@@ -44,7 +46,9 @@ public class ContextGrpcService extends ContextServiceGrpc.ContextServiceImplBas
       MailboxFacade mailboxFacade,
       ApprovalFacade approvals,
       com.cimi.teams.task.api.HandoffReader handoffs,
-      ReworkReader reworks) {
+      ReworkReader reworks,
+      ActivationSteering steering) {
+    this.steering = steering;
     this.reworks = reworks;
     this.approvals = approvals;
     this.handoffs = handoffs;
@@ -178,6 +182,11 @@ public class ContextGrpcService extends ContextServiceGrpc.ContextServiceImplBas
                       .setRefType(GrpcSupport.safe(item.triggerRefType()))
                       .setRefId(GrpcSupport.safe(item.triggerRefId()))
                       .setTaskId(GrpcSupport.safe(item.taskId()));
+              if ("STEER".equals(item.triggerType())) {
+                trigger.setSummary(
+                    steering.instruction(
+                        request.getActivationId(), request.getFencingToken(), item.id()));
+              }
               if ("VERIFICATION".equals(item.triggerRefType())) {
                 approvals
                     .findPendingVerification(ctx.teamId(), item.triggerRefId())

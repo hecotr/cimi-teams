@@ -22,6 +22,14 @@ public enum RouteRuleCode {
   /** 真人消息无显式 {@code @} 时由活跃 Agent Leader 默认响应（仅限 {@code HUMAN}，R26）。 */
   LEADER_DEFAULT,
 
+  SMALL_TALK_SKIP,
+  FAST_PROGRESS,
+  FAST_MEMBERS,
+  FAST_ARTIFACTS,
+  FAST_SUMMARY,
+  MODEL_AGENT,
+  MODEL_SKIP,
+
   /** 一期 {@code FAST_ASK} 降级按 {@code NORMAL} 规则路由并命中唤醒目标（R28）。 */
   FAST_ASK_DEGRADED,
 

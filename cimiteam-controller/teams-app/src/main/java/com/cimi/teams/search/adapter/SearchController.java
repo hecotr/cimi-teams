@@ -65,10 +65,10 @@ public class SearchController {
           LocalDateTime toTime,
       @RequestParam(name = "afterSeq", required = false) Long afterSeq,
       @RequestParam(name = "limit", required = false) Integer limit) {
-    currentUserResolver.requireCurrentUser();
+    var user = humanUser();
     return ApiResponse.ok(
         searchFacade.searchConversationMessages(
-            conversationId, q, senderMemberId, fromTime, toTime, afterSeq, limit));
+            user, conversationId, q, senderMemberId, fromTime, toTime, afterSeq, limit));
   }
 
   /**
@@ -90,8 +90,16 @@ public class SearchController {
       @RequestParam(name = "priority", required = false) String priority,
       @RequestParam(name = "assigneeMemberId", required = false) String assigneeMemberId,
       @RequestParam(name = "limit", required = false) Integer limit) {
-    currentUserResolver.requireCurrentUser();
+    var user = humanUser();
     return ApiResponse.ok(
-        searchFacade.searchTeamTasks(teamId, q, status, priority, assigneeMemberId, limit));
+        searchFacade.searchTeamTasks(user, teamId, q, status, priority, assigneeMemberId, limit));
+  }
+
+  private String humanUser() {
+    var principal = currentUserResolver.requireCurrentUser();
+    if (!principal.isHuman())
+      throw new com.cimi.teams.platform.core.error.BizException(
+          com.cimi.teams.platform.core.error.CommonErrorCode.COMMON_4030, "仅限真人搜索");
+    return principal.userId();
   }
 }

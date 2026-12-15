@@ -13,11 +13,27 @@
 | AG-044 | `guard` | 基于 Redis ZSET 滑动时间窗（`gd:pingpong:{teamSessionId}:{pairKey}`）统计无向成员对往返轮次（`A->B` 与 `B->A` 共用计数）；超过 `maxPingPongTurns` 时拦截唤醒、落库 `gd_guard_event`（`rule=ROUND_TRIP`）并创建 `GUARD_CONTINUE` 待办 |
 | R27 | `guard` | 关联任务（或所属根任务）处于 `PAUSED` / `CANCELLED` 状态且本次为链式唤醒（`chainDepth > 0`）时，拒绝唤醒并落库 `gd_guard_event`（`rule=TASK_FENCE`），阻断在途/新增级联跳 |
 | BG-007 | `guard` | 校验团队活跃并发 Turn 数 `activeConcurrentTurns >= maxConcurrentTurnsPerTeam` 时拦截准入并落库 `gd_guard_event`（`rule=CONCURRENCY`） |
+| AG-002 首步 | `router` | 非圆桌 IM 消息触发默认 Leader 前，真人无提及、非引用的 NORMAL TEXT 若全文为“大家好、早上好、晚上好、谢谢大家、辛苦了、晚安”之一（允许首尾空白和末尾 !、！、。），记录 `SMALL_TALK_SKIP`，路径为 NONE。直接调用无正文的路由命令保留原行为。 |
 | R26 / AG-001 | `router` | `LEADER_DEFAULT` 默认路由规则**严格限定 `senderType = HUMAN`**；Agent 发出的无显式 `@` 消息绝不触发 Leader 默认唤醒，避免隐式循环 |
 | R28 / AG-001 | `router` | `senderType = ASSISTANT` 或 `causationType = FAST_PATH` 固定走 `NONE`（`ASSISTANT_OR_FAST_PATH_SKIP`）；一期 `interactionMode = FAST_ASK` 在 `fastAskDegradedToNormal = true` 时降级按 `NORMAL` 规则匹配，命中唤醒目标时记 `ruleCode = FAST_ASK_DEGRADED` |
 | IM-021 / R10 | `router` | `ASIDE` 旁白与 `agentReadable = false` 消息在 Stage 0 直接跳过；结构化显式 `@` 仅唤醒团队活跃且非发送者自身的 Agent 成员，`@ALL_HUMANS` 永远不唤醒 Agent |
 
 ---
+
+### 三期 M3.1 路由顺序和配置
+
+非圆桌、非引用、可读的真人 TEXT 消息没有结构化提及时，任务会话中的普通或 FAST_ASK 进度短问（例如“现在任务进度如何？”）命中 FAST_PROGRESS。路径 FAST，目标为空。提交前按团队和会话校验根任务，只答状态和轮次。回复以 ASSISTANT / FAST_PATH 标记并引用提问，自己的路由为 NONE。同样的条件下，“成员状态”返回任务执行人和在组或 Agent 会话状态，“产物位置”返回当前任务最近发布的三个可见产物名称和版本，“简短总结”组合以上事实和进度。不会把历史消息或下载凭证发回群聊。其他 FAST_ASK 仍按原策略处理。
+
+仅普通消息已匹配默认 Leader 且未命中上述规则时才尝试模型。默认关闭。启用时设置以下环境变量并重启处理消息的实例。
+
+| 变量 | 用途 |
+|---|---|
+| TEAMS_ROUTER_MODEL_ENABLED | 设为 true 启用 |
+| TEAMS_ROUTER_MODEL_URL | 已批准的 OpenAI 兼容 HTTPS 网关基础地址，含 /v1。仅 127.0.0.1 允许 HTTP |
+| TEAMS_ROUTER_MODEL_NAME | 专用轻量分类模型名称 |
+| TEAMS_ROUTER_MODEL_KEY | 由环境注入的网关密钥 |
+
+请求仅传入当前消息与候选 Agent 的 ID、职责，不传会话历史。每实例最多 4 个在途调用，不排队，不重试。路由线程最多等模型 80 ms，底层客户端超时 2 秒。正文超过 2048 个字符、超过 32 个候选、输入 JSON 超过 8192 个字符、并发已满、超时、异常、低于 0.8 或格式无效时保留原 Leader 决策。阈值待标注集校准。模型可返回 NONE（MODEL_SKIP）或单个活跃候选（MODEL_AGENT），后者仍经过 Guard 并以 MODEL_AGENT 写入 Mailbox。启用前应验证消息确认时延和路由准确率。
 
 ## 2. 六边形包结构
 
@@ -135,8 +151,8 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home \
 | `GuardApplicationServiceTest` | 6 | 正常放行、R27 任务暂停/取消拒绝与落库、深度超限建 `GUARD_CONTINUE` 待办、往返超限建 `GUARD_CONTINUE` 待办、并发上限拦截、历史列表查询 |
 | `RedisPingPongCounterStoreTest` | 1 | ZSET 窗口裁剪、成员写入、TTL 续期与计数返回 |
 | `GuardControllerTest` | 2 | `@ConditionalOnTeamsRole(TeamsRole.API)` 注解与 `GET /api/v1/teams/{teamId}/guard-events` 响应信封 |
-| `DeterministicRoutingEngineTest` | 6 | R28 `ASSISTANT`/`FAST_PATH` 固定 `NONE`、`ASIDE`/`agentReadable=false` 跳过、显式 `@MEMBER`/`@LEADER`（屏蔽自身与 `@ALL_HUMANS`）、R26 `LEADER_DEFAULT` 仅限 `HUMAN`、R28 `FAST_ASK_DEGRADED`、显式 `@` 真人不回退 Leader |
-| `RouterApplicationServiceTest` | 5 | `MessageCreatedEvent` 自动路由与事件发布、Guard 拦截覆写 `GUARD_BLOCKED`、`NONE` 跳过 Guard、`messageId` 幂等防重、路由历史查询 |
+| `DeterministicRoutingEngineTest` | 7 | 进度问句与执行请求的区分、 R28 `ASSISTANT`/`FAST_PATH` 固定 `NONE`、`ASIDE`/`agentReadable=false` 跳过、显式 `@MEMBER`/`@LEADER`（屏蔽自身与 `@ALL_HUMANS`）、R26 `LEADER_DEFAULT` 仅限 `HUMAN`、R28 `FAST_ASK_DEGRADED`、显式 `@` 真人不回退 Leader |
+| `RouterApplicationServiceTest` | 17 | 单目标分流、超时、异常与无效预测降级、 寒暄跳过、显式提及优先、 `MessageCreatedEvent` 自动路由与事件发布、Guard 拦截覆写 `GUARD_BLOCKED`、`NONE` 跳过 Guard、`messageId` 幂等防重、路由历史查询 |
 | `RouterControllerTest` | 2 | `@ConditionalOnTeamsRole(TeamsRole.API)` 注解与 `GET /api/v1/conversations/{conversationId}/route-decisions` 响应信封 |
 | `ArchitectureTest` & `ModularityTest` | 2 | 验证 `guard.domain` / `router.domain` 零框架依赖及 Spring Modulith 模块边界合规 |
 

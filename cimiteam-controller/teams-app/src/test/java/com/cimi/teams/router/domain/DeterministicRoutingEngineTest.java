@@ -202,4 +202,73 @@ class DeterministicRoutingEngineTest {
     assertThat(decision.action()).isEqualTo(RouteAction.NONE);
     assertThat(decision.ruleCode()).isEqualTo(RouteRuleCode.NO_TARGET);
   }
+
+  @Test
+  void progressRequiresAReadableHumanTaskQuestionWithoutAnExplicitTarget() {
+    var normal =
+        new RoutingContext(
+            "HUMAN",
+            "human",
+            "NORMAL",
+            null,
+            true,
+            List.of(),
+            Set.of("leader"),
+            "leader",
+            true,
+            true,
+            true);
+    var mention =
+        new RoutingContext(
+            "HUMAN",
+            "human",
+            "NORMAL",
+            null,
+            true,
+            List.of(new RoutingMention("MEMBER", "leader")),
+            Set.of("leader"),
+            "leader",
+            true,
+            true,
+            true);
+    var unreadable =
+        new RoutingContext(
+            "HUMAN",
+            "human",
+            "NORMAL",
+            null,
+            false,
+            List.of(),
+            Set.of("leader"),
+            "leader",
+            true,
+            true,
+            true);
+    var agent =
+        new RoutingContext(
+            "AGENT",
+            "agent",
+            "NORMAL",
+            null,
+            true,
+            List.of(),
+            Set.of("leader"),
+            "leader",
+            true,
+            true,
+            true);
+    String question = "任务进度如何？";
+    assertThat(DeterministicRoutingEngine.decide(normal, question, true).path())
+        .isEqualTo(RoutePath.FAST);
+    assertThat(DeterministicRoutingEngine.decide(normal, question, false).ruleCode())
+        .isEqualTo(RouteRuleCode.LEADER_DEFAULT);
+    assertThat(DeterministicRoutingEngine.decide(normal, question + "请继续执行", true).path())
+        .isEqualTo(RoutePath.SLOW);
+    assertThat(DeterministicRoutingEngine.decide(mention, question, true).ruleCode())
+        .isEqualTo(RouteRuleCode.EXPLICIT_MENTION);
+    assertThat(DeterministicRoutingEngine.decide(unreadable, question, true).ruleCode())
+        .isEqualTo(RouteRuleCode.AGENT_UNREADABLE_SKIP);
+    assertThat(DeterministicRoutingEngine.decide(agent, question, true).path())
+        .isEqualTo(RoutePath.NONE);
+  }
 }

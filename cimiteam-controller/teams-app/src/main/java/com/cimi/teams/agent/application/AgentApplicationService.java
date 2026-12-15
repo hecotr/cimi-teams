@@ -160,6 +160,11 @@ public class AgentApplicationService
         Objects.requireNonNull(evaluatorEngine, "evaluatorEngine must not be null");
   }
 
+  @Override
+  public boolean supportsSuspend(String providerCode) {
+    return providerMapper.supportsSuspend(providerCode);
+  }
+
   // ==================== AgentFacade 实现 ====================
 
   @Override

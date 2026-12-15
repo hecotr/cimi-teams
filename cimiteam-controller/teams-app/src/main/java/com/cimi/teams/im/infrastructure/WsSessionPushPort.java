@@ -9,6 +9,7 @@ import java.util.Map;
  * 角色时，应用层通过 {@code ObjectProvider<WsSessionPushPort>} 容错调用。
  */
 public interface WsSessionPushPort {
+  java.util.Set<String> connectedUsers();
 
   /**
    * 向已订阅指定会话的所有在线连接广播业务帧（如 {@code PUSH}、{@code CONV_UPDATED}、{@code STREAM_*}）。

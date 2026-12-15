@@ -400,12 +400,38 @@ public class ImMessageService {
   @Transactional(rollbackFor = Exception.class)
   public MessageDto sendSystemOrCardMessage(SendSystemOrCardCommand command) {
     Objects.requireNonNull(command, "command must not be null");
-    ConversationEntity conv = requireConversation(command.conversationId());
     MessageType messageType = MessageType.parse(command.type());
     if (messageType != MessageType.SYSTEM && messageType != MessageType.CARD) {
       throw new BizException(CommonErrorCode.COMMON_4000, "仅允许发送 SYSTEM 或 CARD 消息");
     }
 
+    return appendGenerated(command, messageType, SenderType.SYSTEM);
+  }
+
+  @Transactional(rollbackFor = Exception.class)
+  public void replyFast(String conversationId, String questionId, String text) {
+    var question = messageMapper.selectById(questionId);
+    if (question == null
+        || !conversationId.equals(question.getConversationId())
+        || !"HUMAN".equals(question.getSenderType())
+        || !"NORMAL".equals(question.getStatus())) return;
+    appendGenerated(
+        new SendSystemOrCardCommand(
+            conversationId,
+            "TEXT",
+            "NORMAL",
+            Map.of("text", text),
+            text,
+            "FAST_PATH",
+            questionId,
+            null),
+        MessageType.TEXT,
+        SenderType.ASSISTANT);
+  }
+
+  private MessageDto appendGenerated(
+      SendSystemOrCardCommand command, MessageType messageType, SenderType sender) {
+    ConversationEntity conv = requireConversation(command.conversationId());
     InteractionMode mode =
         command.interactionMode() == null || command.interactionMode().isBlank()
             ? (messageType == MessageType.SYSTEM ? InteractionMode.ASIDE : InteractionMode.NORMAL)
@@ -420,7 +446,8 @@ public class ImMessageService {
     entity.setConversationId(command.conversationId());
     entity.setSeq(allocatedSeq);
     entity.setSenderMemberId(null);
-    entity.setSenderType(SenderType.SYSTEM.name());
+    entity.setSenderType(sender.name());
+    if (sender == SenderType.ASSISTANT) entity.setReplyToMessageId(command.causationId());
     entity.setType(messageType.name());
     entity.setInteractionMode(mode.name());
     entity.setVisibilityScope(VISIBILITY_CONVERSATION);
@@ -452,6 +479,22 @@ public class ImMessageService {
 
     updateConversationSummary(conv, entity.getId(), now, ImDomainRules.buildPreview(text));
     MessageDto dto = toDto(entity, List.of());
+    if (sender == SenderType.ASSISTANT)
+      eventPublisher.publishEvent(
+          MessageCreatedEvent.of(
+              command.conversationId(),
+              conv.getTeamId(),
+              entity.getId(),
+              allocatedSeq,
+              null,
+              sender.name(),
+              messageType.name(),
+              mode.name(),
+              Boolean.TRUE.equals(conv.getAgentsCanRead()),
+              List.of(),
+              0,
+              command.causationId(),
+              text));
     broadcastNewMessage(command.conversationId(), dto);
     return dto;
   }

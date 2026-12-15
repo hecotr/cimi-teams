@@ -7,14 +7,14 @@ import java.util.Locale;
 /**
  * Agent 执行提供方类型枚举（{@code phase1-db-schema.md §5.1}，AG-062）。
  *
- * <p>首期唯一启用 {@link #OPENCODE_ACP}，后续扩展 {@link #CIMI_HARNESS}。
+ * <p>首期唯一启用 {@link #OPENCODE_ACP}，三期支持 {@link #CIMI_HARNESS}。
  */
 public enum AgentProviderType {
 
   /** OpenCode ACP 执行提供方（一期唯一启用）。 */
   OPENCODE_ACP,
 
-  /** Cimi Harness 执行提供方（二期预留）。 */
+  /** Cimi Harness 执行提供方（部署兼容 Worker 后启用）。 */
   CIMI_HARNESS;
 
   /**

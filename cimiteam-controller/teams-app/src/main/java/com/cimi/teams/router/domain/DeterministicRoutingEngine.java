@@ -48,6 +48,32 @@ public final class DeterministicRoutingEngine {
    * @return 路由决策结果
    */
   public static RouteDecision decide(RoutingContext context) {
+    return decide(context, null);
+  }
+
+  private static final java.util.regex.Pattern GREETING =
+      java.util.regex.Pattern.compile("(?:大家好|早上好|晚上好|谢谢大家|辛苦了|晚安)[！!。]*");
+
+  public static RouteDecision decide(RoutingContext context, String text) {
+    return decide(context, text, false);
+  }
+
+  private static final java.util.regex.Pattern PROGRESS =
+      java.util.regex.Pattern.compile(
+          "(?:请问[，, ]*)?(?:当前|现在)?(?:这个|本)?(?:任务)?(?:进度(?:如何|怎么样|到哪了|是多少)?|做到哪了|什么进度|进展如何|进展怎么样|任务状态)[?？。]*");
+
+  private static RouteRuleCode question(String raw) {
+    String text = raw.strip().replaceFirst("[?？。]+$", "");
+    if (PROGRESS.matcher(text).matches()) return RouteRuleCode.FAST_PROGRESS;
+    return switch (text) {
+      case "成员状态", "成员状态如何", "执行人状态", "谁在负责", "谁在执行", "当前成员状态" -> RouteRuleCode.FAST_MEMBERS;
+      case "产物在哪", "产物在哪里", "任务产物在哪", "产物位置", "查看产物", "交付物在哪里" -> RouteRuleCode.FAST_ARTIFACTS;
+      case "简短总结", "总结一下", "任务总结", "总结一下当前任务", "总结一下任务", "任务概况" -> RouteRuleCode.FAST_SUMMARY;
+      default -> null;
+    };
+  }
+
+  public static RouteDecision decide(RoutingContext context, String text, boolean taskThread) {
     Objects.requireNonNull(context, "context must not be null");
 
     // Stage 0.1: R28 — ASSISTANT 发送者或 FAST_PATH 来源固定走 NONE
@@ -70,6 +96,18 @@ public final class DeterministicRoutingEngine {
     // Stage 0.4: R10 — Agent 不可读消息跳过路由
     if (!context.agentReadable()) {
       return RouteDecision.none(RouteRuleCode.AGENT_UNREADABLE_SKIP, "消息对 Agent 不可读，跳过唤醒");
+    }
+
+    if (taskThread
+        && text != null
+        && context.mentions().isEmpty()
+        && SENDER_HUMAN.equalsIgnoreCase(context.senderType())
+        && ("NORMAL".equalsIgnoreCase(context.interactionMode())
+            || MODE_FAST_ASK.equalsIgnoreCase(context.interactionMode()))
+        && text.length() <= 64) {
+      var rule = question(text);
+      if (rule != null)
+        return new RouteDecision(RouteAction.NONE, RoutePath.FAST, rule, List.of(), "只读查询当前任务");
     }
 
     // Stage 1: R28 — FAST_ASK 一期降级判定
@@ -102,6 +140,11 @@ public final class DeterministicRoutingEngine {
             context.activeAgentLeaderMemberId(),
             context.activeAgentMemberIds(),
             context.senderMemberId())) {
+      if ("NORMAL".equalsIgnoreCase(context.interactionMode())
+          && text != null
+          && GREETING.matcher(text.strip()).matches()) {
+        return RouteDecision.none(RouteRuleCode.SMALL_TALK_SKIP, "普通寒暄不唤醒默认 Leader");
+      }
       RouteRuleCode ruleCode =
           isFastAsk ? RouteRuleCode.FAST_ASK_DEGRADED : RouteRuleCode.LEADER_DEFAULT;
       String reason =

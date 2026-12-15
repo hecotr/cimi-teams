@@ -222,3 +222,46 @@ com.cimi.teams.definition
 ```
 
 新版本只影响新会话及新根任务。圆桌发言和停止规则见 [路由与 Guard](router-guard.md#v29-圆桌发言与停止)。
+
+## 三期团队模板与协作草稿
+
+V47 新增 `def_team_template` 和 `def_team_template_revision`。前者控制项目范围、所有者、当前版本与逻辑删除，后者保存不可变配置。以下路径以 `/api/v1` 为前缀。
+
+| 方法 | 路径 | 行为 |
+|---|---|---|
+| GET | `/teams/{teamId}/copy-draft` | 源团队所有者获取结构化草稿，不写入团队 |
+| POST | `/team-templates` | 保存源团队快照，传 sourceTeam、name、visibility、expectedVersion（首次为 0） |
+| PUT | `/team-templates/{id}` | 所有者根据同项目源团队更新模板，传入当前版本，旧版本冲突 |
+| GET | `/projects/{project}/team-templates` | 项目成员查看自己的 PRIVATE 模板和项目可见的 PROJECT 模板 |
+| GET | `/projects/{project}/team-templates/{id}/versions` | 模板所有者查看历史版本，旧的私有快照不会因共享而公开 |
+| DELETE | `/projects/{project}/team-templates/{id}?version=2` | 所有者按当前版本删除，已有团队继续独立运行 |
+| POST | `/projects/{project}/team-templates/{id}/teams` | 项目管理员按当前版本建队，失败时回滚 |
+| POST | `/projects/{project}/team-designs:generate` | 项目管理员提交 description 获取可编辑的角色和阶段，不建队 |
+| POST | `/projects/{project}/team-designs:confirm` | 对修改后的设计再次校验，明确确认后建队和发布规则 |
+
+模板创建请求示例（角色键取自对应版本的 draft.roles）。
+
+```json
+{"version":2,"name":"交付二组","bindings":{"role-2":"agent-definition-id","role-3":"project-user-id"}}
+```
+
+创建人自动成为 OWNER。其他活跃角色必须重新绑定，真人仅以普通成员身份加入，Agent 必须处于启用状态。结构化快照保留职责、Leader、阶段、评审人、圆桌顺序、任务默认值和自治规则，评审及圆桌引用映射到新成员 ID。不会复制原始指令、成员凭证、资源授权、历史会话、任务或 Sandbox。共享模板前请检查职责、阶段条件与默认完成标准中的自由文本。
+
+### 自然语言草稿
+
+默认只识别中文工作阶段关键词。启用独立模型时配置 TEAMS_DESIGN_MODEL_ENABLED=true、TEAMS_DESIGN_MODEL_URL（含 /v1 的 HTTPS 基址）、TEAMS_DESIGN_MODEL_NAME 和 TEAMS_DESIGN_MODEL_KEY。仅本地 127.0.0.1 允许 HTTP。模型输入限 2000 字符，超时 15 秒，不重试。返回未知字段、越权配置、重复角色或无效阶段会拒绝生成。草稿由客户端保留，确认时传回编辑后的内容。
+
+```json
+{
+  "name":"交付三组",
+  "design":{"agents":[{"name":"评审负责人","responsibility":"核对验收结果"}],"stages":["设计","评审"]},
+  "bindings":{"agent-1":"agent-definition-id"},
+  "confirmed":true
+}
+```
+
+支持 1–12 个 Agent，按数组顺序从 agent-1 开始绑定，首位为 Leader。阶段最多 16 个，非空时采用 STAGED 并要求审批及子任务完成，空时采用 LEADER_CENTRALIZED。验收固定为 MANUAL，任务自治操作限真人，不自动授予外部资源。
+
+### 可视化编辑
+
+`GET /teams/{teamId}/collab-definition/versions/schema` 向活跃团队所有者返回 JSON Schema 2020-12、expectedVersion 和可选 Agent 成员 ID 到显示名的映射。内置定义首次发布的预期版本为 0。编辑器先做结构校验，再向同一路径前缀的 `POST /preview` 提交完整定义，校验成员归属、阶段重名、CEL 表达式和当前版本。预览不发布。

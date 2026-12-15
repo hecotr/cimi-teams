@@ -28,9 +28,12 @@ import com.cimi.teams.router.infrastructure.RouteDecisionEntity;
 import com.cimi.teams.router.infrastructure.RouteDecisionMapper;
 import java.time.LocalDateTime;
 import java.util.List;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.context.ApplicationEventPublisher;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -43,6 +46,13 @@ class RouterApplicationServiceTest {
   private RouteDecisionMapper routeDecisionMapper;
   private ApplicationEventPublisher eventPublisher;
   private RouterApplicationService service;
+  private final ChatModel model = mock(ChatModel.class);
+  private final ModelRouting routing = new ModelRouting(java.util.Optional.of(model));
+
+  @AfterEach
+  void stopRouting() {
+    routing.close();
+  }
 
   @BeforeEach
   void setUp() {
@@ -72,6 +82,7 @@ class RouterApplicationServiceTest {
         new RouterApplicationService(
             sessions,
             mock(RoundtableTurns.class),
+            routing,
             definitionFacade,
             orgFacade,
             guardFacade,
@@ -81,11 +92,61 @@ class RouterApplicationServiceTest {
   }
 
   @Test
+  void greetingSkipsLeaderAndGuard() {
+    service.onMessageCreated(
+        MessageCreatedEvent.of(
+            "conv-1", "team-1", "msg-1", 1L, "human-1", "HUMAN", "TEXT", "NORMAL", true, List.of(),
+            0, null, " 大家好！ "));
+    var entity = ArgumentCaptor.forClass(RouteDecisionEntity.class);
+    verify(routeDecisionMapper).insert(entity.capture());
+    assertThat(entity.getValue().getRuleCode()).isEqualTo("SMALL_TALK_SKIP");
+    assertThat(entity.getValue().getPath()).isEqualTo("NONE");
+    var event = ArgumentCaptor.forClass(RouteDecidedEvent.class);
+    verify(eventPublisher).publishEvent(event.capture());
+    assertThat(event.getValue().targetMemberIds()).isEmpty();
+    verify(guardFacade, never()).checkWakeupAdmission(any());
+  }
+
+  @Test
+  void explicitMentionOverridesGreeting() {
+    var mention = new MessageMentionDto("mt-1", "msg-1", "conv-1", 1L, "MEMBER", "agent-dev", null);
+    service.onMessageCreated(
+        MessageCreatedEvent.of(
+            "conv-1",
+            "team-1",
+            "msg-1",
+            1L,
+            "human-1",
+            "HUMAN",
+            "TEXT",
+            "NORMAL",
+            true,
+            List.of(mention),
+            0,
+            null,
+            "大家好！"));
+    var event = ArgumentCaptor.forClass(RouteDecidedEvent.class);
+    verify(eventPublisher).publishEvent(event.capture());
+    assertThat(event.getValue().targetMemberIds()).containsExactly("agent-dev");
+  }
+
+  @Test
   void onMessageCreatedRoutesHumanMessageToLeaderAndPublishesEvent() {
     MessageCreatedEvent event =
         MessageCreatedEvent.of(
-            "conv-1", "team-1", "msg-100", 10L, "human-1", "HUMAN", "TEXT", "NORMAL", true,
-            List.of(), 0, null, "请帮我拆分需求");
+            "conv-1",
+            "team-1",
+            "msg-100",
+            10L,
+            "human-1",
+            "HUMAN",
+            "TEXT",
+            "NORMAL",
+            true,
+            List.of(),
+            0,
+            null,
+            "大家好！请帮我拆分需求");
 
     service.onMessageCreated(event);
 
@@ -260,5 +321,83 @@ class RouterApplicationServiceTest {
         LocalDateTime.now(),
         null,
         1);
+  }
+
+  private RouteDecidedEvent routeText(String text) {
+    service.onMessageCreated(
+        MessageCreatedEvent.of(
+            "conv-1",
+            "team-1",
+            "msg-test",
+            1L,
+            "human-1",
+            "HUMAN",
+            "TEXT",
+            "NORMAL",
+            true,
+            List.of(),
+            0,
+            null,
+            text));
+    var event = ArgumentCaptor.forClass(RouteDecidedEvent.class);
+    verify(eventPublisher).publishEvent(event.capture());
+    return event.getValue();
+  }
+
+  @Test
+  void selectsOneActiveAgentThroughGuard() {
+    when(model.call(any(Message[].class)))
+        .thenReturn("{\"action\":\"AGENT\",\"target\":\"agent-dev\",\"confidence\":0.92}");
+    var event = routeText("请排查构建错误");
+    assertThat(event.ruleCode()).isEqualTo("MODEL_AGENT");
+    assertThat(event.targetMemberIds()).containsExactly("agent-dev");
+    verify(guardFacade).checkWakeupAdmission(any());
+  }
+
+  @Test
+  void modelCanSkipConversation() {
+    when(model.call(any(Message[].class)))
+        .thenReturn("{\"action\":\"NONE\",\"target\":\"\",\"confidence\":0.92}");
+    assertThat(routeText("午饭一起去吧").targetMemberIds()).isEmpty();
+    verify(guardFacade, never()).checkWakeupAdmission(any());
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(
+      strings = {
+        "{\"action\":\"AGENT\",\"target\":\"agent-dev\",\"confidence\":0.79}",
+        "{\"action\":\"AGENT\",\"target\":\"human-1\",\"confidence\":1}",
+        "{\"action\":\"AGENT\",\"target\":\"other-team\",\"confidence\":1}",
+        "{\"action\":\"NONE\",\"target\":\"\",\"confidence\":1.1}",
+        "{\"action\":\"NONE\",\"target\":\"\",\"confidence\":1} {}",
+        "invalid"
+      })
+  void invalidPredictionPreservesLeader(String response) {
+    when(model.call(any(Message[].class))).thenReturn(response);
+    assertThat(routeText("看看构建").targetMemberIds()).containsExactly("agent-leader");
+    verify(model).call(any(Message[].class));
+  }
+
+  @Test
+  void slowModelIsCancelled() throws Exception {
+    var interrupted = new java.util.concurrent.CountDownLatch(1);
+    when(model.call(any(Message[].class)))
+        .thenAnswer(
+            invocation -> {
+              try {
+                Thread.sleep(5000);
+              } catch (InterruptedException e) {
+                interrupted.countDown();
+              }
+              return null;
+            });
+    assertThat(routeText("请检查构建").targetMemberIds()).containsExactly("agent-leader");
+    assertThat(interrupted.await(1, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+  }
+
+  @Test
+  void gatewayFailurePreservesLeader() {
+    when(model.call(any(Message[].class))).thenThrow(new IllegalStateException("unavailable"));
+    assertThat(routeText("请检查构建").targetMemberIds()).containsExactly("agent-leader");
   }
 }

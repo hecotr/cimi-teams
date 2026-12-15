@@ -62,6 +62,7 @@ public class RouterApplicationService implements RouterFacade {
 
   private final SessionFacade sessions;
   private final RoundtableTurns turns;
+  private final ModelRouting modelRouting;
   private final DefinitionFacade definitionFacade;
   private final OrgFacade orgFacade;
   private final GuardFacade guardFacade;
@@ -83,6 +84,7 @@ public class RouterApplicationService implements RouterFacade {
   public RouterApplicationService(
       SessionFacade sessions,
       RoundtableTurns turns,
+      ModelRouting modelRouting,
       DefinitionFacade definitionFacade,
       OrgFacade orgFacade,
       GuardFacade guardFacade,
@@ -92,6 +94,7 @@ public class RouterApplicationService implements RouterFacade {
     this(
         sessions,
         turns,
+        modelRouting,
         definitionFacade,
         orgFacade,
         guardFacade,
@@ -113,6 +116,7 @@ public class RouterApplicationService implements RouterFacade {
   public RouterApplicationService(
       SessionFacade sessions,
       RoundtableTurns turns,
+      ModelRouting modelRouting,
       DefinitionFacade definitionFacade,
       OrgFacade orgFacade,
       GuardFacade guardFacade,
@@ -121,6 +125,7 @@ public class RouterApplicationService implements RouterFacade {
       ObjectMapper objectMapper) {
     this.sessions = sessions;
     this.turns = turns;
+    this.modelRouting = modelRouting;
     this.definitionFacade =
         Objects.requireNonNull(definitionFacade, "definitionFacade must not be null");
     this.orgFacade = Objects.requireNonNull(orgFacade, "orgFacade must not be null");
@@ -157,12 +162,20 @@ public class RouterApplicationService implements RouterFacade {
             event.mentions(),
             event.chainDepth(),
             0);
-    routeMessage(command);
+    String text =
+        "TEXT".equals(event.messageType()) && event.replyToMessageId() == null
+            ? event.contentText()
+            : null;
+    routeMessage(command, text);
   }
 
   @Override
   @Transactional(rollbackFor = Exception.class)
   public RouteDecisionDto routeMessage(RouteMessageCommand command) {
+    return routeMessage(command, null);
+  }
+
+  private RouteDecisionDto routeMessage(RouteMessageCommand command, String text) {
     if (command == null
         || command.conversationId().isBlank()
         || command.teamId().isBlank()
@@ -226,9 +239,20 @@ public class RouterApplicationService implements RouterFacade {
             routingPolicy.leaderDefaultForHumanEnabled(),
             routingPolicy.fastAskDegradedToNormal());
 
-    RouteDecision decision = DeterministicRoutingEngine.decide(routingContext);
-    if (definition != null && "ROUNDTABLE".equals(definition.mode()))
+    boolean roundtable = definition != null && "ROUNDTABLE".equals(definition.mode());
+    RouteDecision decision =
+        DeterministicRoutingEngine.decide(
+            routingContext,
+            roundtable ? null : text,
+            "TASK".equals(session.kind()) && session.rootTaskId() != null);
+    if (roundtable) {
       decision = turns.route(session, routingContext, decision);
+    } else if (decision.ruleCode() == RouteRuleCode.LEADER_DEFAULT
+        && "NORMAL".equals(command.interactionMode())
+        && text != null
+        && !text.isBlank()) {
+      decision = modelRouting.refine(text, activeMembers, routingContext, decision);
+    }
 
     String effectiveTeamSessionId = session.id();
 

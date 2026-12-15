@@ -47,18 +47,21 @@
 ## 2. `search` 搜索模块（`com.cimi.teams.search`）
 
 ### 2.1 功能定位
-覆盖 `SR-002`（会话内消息搜索）、`SR-003`（团队任务搜索）与 `SR-004`（保留消息 `seq` 供跳转定位）。  
-严格遵守 Spring Modulith 边界：**不持有独立数据表，严禁跨模块直接查表或 JOIN**，全部数据通过 `ImFacade` 与 `TaskFacade` 获取。
+覆盖 `SR-001`（全局搜索）、`SR-002`（会话内消息搜索）、`SR-003`（团队任务搜索）与 `SR-004`（保留消息 `seq` 供跳转定位）。
+严格遵守 Spring Modulith 边界：**不持有独立数据表，严禁跨模块直接查表或 JOIN**，通过 org、im、task 和 workspace 的公开 API 读取当前权限和数据。
+
+搜索主体来自当前真人登录态。仅查询活跃团队中的有效成员关系。消息要求会话成员资格，SINCE_JOIN 按 joined_seq 过滤，排除已撤回消息。任务要求对应会话可见，过滤后再计数和截断。TEAM 产物对团队成员可见，TASK_MEMBERS 产物要求对应任务会话可见。全局搜索按团队依次汇总名称、成员、任务、产物和消息，返回 kind、teamId、id、label 和可用的定位字段，不返回文件下载链接。
 
 ### 2.2 对外 Facade（`com.cimi.teams.search.api.SearchFacade`）
-- `MessageSearchResultDto searchConversationMessages(conversationId, keyword, senderMemberId, fromTime, toTime, afterSeq, limit)`
+- `MessageSearchResultDto searchConversationMessages(userId, conversationId, keyword, senderMemberId, fromTime, toTime, afterSeq, limit)`
   - 通过 `ImFacade.readMessagesAfterSeq` 分页扫描，自动跳过 `RECALLED` 消息，执行大小写不敏感关键词匹配、发送者与时间范围过滤，并生成上下文摘要 `snippet` 与定位锚点 `seq`。
-- `TaskSearchResultDto searchTeamTasks(teamId, keyword, status, priority, assigneeMemberId, limit)`
+- `TaskSearchResultDto searchTeamTasks(userId, teamId, keyword, status, priority, assigneeMemberId, limit)`
   - 通过 `TaskFacade.listTasksByTeam` 读取团队任务，按标题/描述关键词、状态、优先级、执行者过滤并按上限截断。
 
 ### 2.3 REST 接口（`SearchController`，`@ConditionalOnTeamsRole(TeamsRole.API)`）
 | 方法 | 路径 | 说明 |
 |---|---|---|
+| `GET` | `/api/v1/search?q=报告&limit=20` | 全局字面关键词搜索，q 为 1–128 个字符，limit 最大 100 |
 | `GET` | `/api/v1/conversations/{conversationId}/messages:search` | 会话内消息搜索（支持 `q`、`senderMemberId`、`fromTime`、`toTime`、`afterSeq`、`limit`） |
 | `GET` | `/api/v1/teams/{teamId}/tasks:search` | 团队任务搜索（支持 `q`、`status`、`priority`、`assigneeMemberId`、`limit`） |
 

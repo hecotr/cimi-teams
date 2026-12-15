@@ -36,7 +36,9 @@ class NotificationApplicationServiceTest {
   void setUp() {
     notificationMapper = mock(NotificationMapper.class);
     eventPublisher = mock(ApplicationEventPublisher.class);
-    service = new NotificationApplicationService(notificationMapper, eventPublisher);
+    service =
+        new NotificationApplicationService(
+            notificationMapper, eventPublisher, mock(NotificationTemplates.class));
   }
 
   @Test

@@ -459,6 +459,10 @@ public class ApprovalApplicationService implements ApprovalFacade {
         continue;
       }
       expiredCount++;
+      if ("PERMISSION_APPROVAL".equals(todo.getKind()))
+        eventPublisher.publishEvent(
+            new com.cimi.teams.approval.api.PermissionExpired(
+                todo.getActivationId(), todo.getId()));
       String escalateTarget = resolveEscalateTarget(todo.getEscalateToUserId(), todo.getTeamId());
       if (escalateTarget != null) {
         notificationFacade.sendNotification(
@@ -687,6 +691,15 @@ public class ApprovalApplicationService implements ApprovalFacade {
   }
 
   /** {@inheritDoc} */
+  @Override
+  @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+  public HumanTodoDto lockPermissionForSuspend(String activationId) {
+    var todos = humanTodoMapper.lockPermissions(activationId);
+    if (todos.size() != 1 || "VOIDED".equals(todos.get(0).getStatus()))
+      throw new BizException(CommonErrorCode.COMMON_4090, "挂起需要唯一有效的工具审批");
+    return toTodoDto(todos.get(0), LocalDateTime.now(BEIJING_ZONE));
+  }
+
   @Override
   @Transactional(readOnly = true)
   public Optional<HumanTodoDto> findTodoById(String todoId) {

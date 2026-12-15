@@ -44,6 +44,11 @@ public class WorkflowController {
     return ApiResponse.ok(publisher.history(teamId, users.requireCurrentUser().userId()));
   }
 
+  @GetMapping("/schema")
+  public ApiResponse<WorkflowPublisher.Editor> schema(@PathVariable("teamId") String team) {
+    return ApiResponse.ok(publisher.editor(team, users.requireCurrentUser().userId()));
+  }
+
   @PostMapping("/preview")
   public ApiResponse<com.cimi.teams.definition.api.WorkflowVersions.TaskPolicy> preview(
       @PathVariable("teamId") String team, @RequestBody WorkflowPublisher.Publish input) {

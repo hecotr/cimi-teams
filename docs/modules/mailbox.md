@@ -15,7 +15,7 @@
 | 事件驱动入队与防抖 | 监听 `RouteDecidedEvent`、`TaskAssignedEvent` 写 `mb_mailbox_item`（普通聊天带 `debounce-ms` 防抖延迟）并同事务经 `OutboxService` 写 `teams.mailbox` / `mailbox.ready`；监听 `MessageRecalledEvent` 取消未领 `READY` 待办 |
 | 批量领取与独占租约（R16/R22/R24/R25） | `ClaimBatch` 先查 `status='READY' AND available_at <= now()` 按 `(priority, create_time)` 排序：无到期可领待办时返回空批次，**不递增 `fencing_token`、不占租约、不建 Activation**（R16）；团队并发统计排除处于审批等待中的 Activation（R22），满载返回 `MB_4291 / RESOURCE_EXHAUSTED`（R16）；换主调用 `SessionFacade.revokeCredentialIfHolderChanged` 作废旧凭证（R24）；聚合本批待办最大 `chain_depth` 落入 Activation（R25） |
 | 统一 Fencing 校验（R18） | `RenewLease`、`ReleaseLease`、`AckBatch`、`GetActivationContext`、`IssueMcpCredential`、`Report`、`StreamProgress`、`CompleteTurn`、`RequestPermission`、`GetPermissionDecision` 统一校验 `mb_lease.activation_id = req.activation_id AND fencing_token = req.fencing_token AND holder_worker_id IS NOT NULL`（`RenewLease` 额外要求 `expires_at >= now()`），不满足抛 `MB_4091 / FAILED_PRECONDITION`；释放、确认与对账接管均递增 `fencing_token` 并清空持有者 |
-| Turn 终态提交（R6/R7/R19/R21） | 先执行非终态 CAS `UPDATE mb_activation ... WHERE id=? AND status IN ('CLAIMED','SUBMITTED','RUNNING','UNKNOWN')` 保证幂等（R7）；同事务调用 `ApprovalFacade.voidOpenTodosByActivation` 与 `AgentFacade.voidOpenDecisionsByActivation` 作废未决待办与权限决策（R21）；仅 `SUCCEEDED`/`YIELDED` 推进 `consumed_seq`（R19）；调用 `BudgetFacade.recordUsage` 记账（含 `active_exec_ms`，R7）；按 R6 发 `STREAM_END` 或 `STREAM_ABORT`（`YIELDED` 无文本时发 `STREAM_ABORT(reason=YIELDED)`） |
+| Turn 终态提交（R6/R7/R19/R21） | 先执行非终态 CAS `UPDATE mb_activation ... WHERE id=? AND status IN ('CLAIMED','SUBMITTED','RUNNING','UNKNOWN')` 保证幂等（R7）；除三期工具审批挂起外，同事务调用 `ApprovalFacade.voidOpenTodosByActivation` 与 `AgentFacade.voidOpenDecisionsByActivation` 作废未决待办与权限决策（R21）；仅 `SUCCEEDED`/`YIELDED` 推进 `consumed_seq`（R19）；调用 `BudgetFacade.recordUsage` 记账（含 `active_exec_ms`，R7）；按 R6 发 `STREAM_END` 或 `STREAM_ABORT`（`YIELDED` 无文本时发 `STREAM_ABORT(reason=YIELDED)`） |
 | 级联取消与控制路由（R17/R27） | `POST /api/v1/activations/{id}:cancel` 及 `TaskPausedEvent`/`TaskCancelledEvent`/`TeamMemberPausedEvent` 同事务取消会话内 `chain_depth > 0` 的 `READY` 待办（R27），并经 `WorkerControlBus`（Redis `ctl:worker:{workerId}`）实时向 `ControlService.WatchControls` 推送 `CANCEL_ACTIVATION`；`TodoDecidedEvent` 实时推送 `PERMISSION_DECIDED` |
 | 定时唤醒扫描（R16） | `MailboxWakeScanJob`（`@ConditionalOnTeamsRole(TeamsRole.SCHEDULER)` + `@SchedulerLock("mailbox-wake-scan")`）周期扫描存在到期 `READY` 待办且无有效租约的成员会话并补发 `mailbox.ready` Outbox |
 | 存活上报与故障对账（R20） | `ReconcileService.ReportAlive` 对账在途 Activation：租约过期/已取消但 Worker 仍在跑的返回 `activation_ids_to_abort`；失联/缺失的标 `FAILED(retryable=true)`、`fencing_token + 1`、待办退避退回 `READY`、作废未决审批，并按 R6 读草稿快照落 `interrupted=true` 消息发 `STREAM_ABORT` |
@@ -100,10 +100,15 @@ com.cimi.teams.mailbox
 
 ## 5. Spring AI MCP Server Tools（`TeamsRole.CORE`）
 
+三期检索工具只接受当前 Activation 凭证，校验租约、活跃 Agent、会话成员、历史范围与可读开关。关联其他会话的任务不扩大访问范围。知识库条目按 KNOWLEDGE_BASE / read 逐次检查，不发起审批，不拉取外部正文。返回 kind、id、snippet，不返回凭证。
+
+
 由 `TeamsMcpToolService` 声明 `@Tool` 并经 `TeamsMcpToolConfig` 注册为 `ToolCallbackProvider`：
 
 | Tool 名称 | 核心参数 | 返回内容 | 关键规约 |
 |---|---|---|---|
+| `get_shared_context` | `authorization` | 团队及当前任务的共享条目摘要，最多 20 条 | AG-031 |
+| `search_context` | `authorization`, `keyword` | 当前会话消息、任务产物、共享知识，每类最多 10 条 | CX-004 |
 | `read_messages` | `authorization`, `conversationId?`, `afterSeq?`, `limit?` | `{ messages: [{ messageId, seq, senderMemberId, senderType, text, createdAt }], nextSeq, hasMore }` | R3 / R10 / R24 |
 | `post_message` | `authorization`, `conversationId?`, `markdown`, `mentions?`, `replyToMessageId?`, `clientMsgId?` | `{ messageId, seq }` | R3（自动 `turn:{activationId}:{conversationId}:{hash}` 去重）/ R24 / R25（`chain_depth + 1`） |
 | `create_subtask` | `authorization`, `parentTaskId?`, `title`, `description?`, `assigneeMemberId?`, `acceptanceMode?`, `priority?`, `dependsOn?` | `{ taskId }` | R24 |
@@ -175,3 +180,27 @@ com.cimi.teams.mailbox
 - 状态和工具事件要求有效租约。工具事件拒绝错误草稿、错误轮次和终态后的写入。两张明细表不保存工具参数、返回正文、文本增量或思考内容。
 
 参见[二期接口、升级与验收记录](phase2-acceptance.md)。
+
+## 三期工具审批挂起（V52）
+
+Worker 通过现有 gRPC 字段接入。调度器从 mailbox.ready 的 data.providerCode 选择 Worker，ClaimBatch 返回成员会话的 providerCode 和 providerSessionId。Java 通过提供方的 yieldSuspend 能力判断是否允许挂起。
+
+1. 先持久化可恢复的执行上下文，通过 ReportActivationState 上报 providerSessionId。RequestPermission 返回 PENDING 后保存 todoId 与工具调用的对应关系。当前仅支持一个 Turn 关联一条人工工具审批，不能把多笔申请合并为一次挂起。
+2. 提交 CompleteTurn，outcome 为 YIELDED，yieldKind 为 YIELD_SUSPEND，不带最终文本。成功时服务端在同一事务内确认原批次、释放租约、保留审批并记账。Worker 此时应退出当前执行，不再调用 AckBatch 或续租。未声明该能力的提供方继续使用原有在线等待流程。
+3. 等待期间同一成员会话不领取其他任务。人工决定或超时后生成单独的 PERMISSION_RESUME 批次，triggerRefType 为 PERMISSION_TODO，triggerRefId 为原 todoId。审批先于挂起提交时立即生成恢复项。取消或待办作废不会触发恢复。
+4. 新 Worker 用新的 activationId、fencingToken 和原 todoId 调用 GetPermissionDecision。只有当前批次领取的恢复项可读取对应历史决定。超时按 REJECT_ONCE 处理。应用决定后按普通 Turn 完成并确认批次。
+
+测试覆盖同一团队的两种成员会话、旧租约失效、换 Worker 恢复、审批与挂起的两种提交顺序、超时和取消。真实进程检查点保存、算力回收及进程重启需要外部 Worker 联调。
+
+## 三期执行纠偏（AG-043，V53）
+
+当前 Worker 控制协议没有实时插入指令的能力。团队负责人可在自己参加的会话中调用 `POST /api/v1/activations/{id}:steer`，为正在执行的 Agent 排队一条指令。
+
+```json
+{"requestId":"review-20261215-1","instruction":"只生成草稿，暂缓发布。"}
+```
+
+- requestId 为 1 至 64 个英文字母、数字、下划线、点或短横线。instruction 必填，最多 2000 字符。仅受理有效租约下的 CLAIMED、SUBMITTED、RUNNING 执行，要求成员、团队和会话有效。
+- 返回 id、status 和 deliveryActivationId。首次受理为 QUEUED。相同执行、操作人、请求标识和内容重试返回原记录的当前状态，内容冲突返回 409。领取后可看到实际投递的执行 ID。DONE 仅代表 Worker 已确认该批次。
+- 当前执行仍可继续产生外部操作。纠偏没有立即中止或撤销操作的效果。审批恢复优先，其次为独立纠偏批次，再处理普通消息。取消原执行、暂停成员及暂停或取消任务时，待领取的相关纠偏会随队列取消。
+- Worker 通过 GetActivationContext 的 TriggerItem.summary 读取 STEER 指令。仅持有领取该条目的有效租约才能读取。指令是用户输入，沿用现有工具权限和审批限制。审计记录 activation.steer 和纠偏 ID，不复制正文。

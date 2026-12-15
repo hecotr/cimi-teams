@@ -27,7 +27,8 @@ public interface MailboxItemMapper extends BaseMapper<MailboxItemEntity> {
           + " AND status = 'READY'"
           + " AND available_at <= #{now}"
           + " AND is_delete = 0"
-          + " ORDER BY priority ASC, create_time ASC"
+          + " AND NOT EXISTS (SELECT 1 FROM mb_activation a WHERE a.member_session_id=#{memberSessionId} AND a.suspended_todo_id IS NOT NULL AND a.is_delete=0)"
+          + " ORDER BY CASE WHEN trigger_type='PERMISSION_RESUME' THEN 0 WHEN trigger_type='STEER' THEN 1 ELSE 2 END, priority ASC, create_time ASC, id ASC"
           + " LIMIT #{limit}")
   List<MailboxItemEntity> selectReadyBatch(
       @Param("memberSessionId") String memberSessionId,
@@ -81,7 +82,7 @@ public interface MailboxItemMapper extends BaseMapper<MailboxItemEntity> {
       "UPDATE mb_mailbox_item"
           + " SET status = 'CANCELLED', result_note = #{note}, update_time = #{now}"
           + " WHERE team_session_id = #{teamSessionId}"
-          + " AND chain_depth > 0"
+          + " AND (chain_depth > 0 OR trigger_type IN ('PERMISSION_RESUME','STEER'))"
           + " AND status = 'READY'"
           + " AND is_delete = 0")
   int cancelChainReadyByTeamSession(
@@ -101,7 +102,7 @@ public interface MailboxItemMapper extends BaseMapper<MailboxItemEntity> {
       "UPDATE mb_mailbox_item"
           + " SET status = 'CANCELLED', result_note = #{note}, update_time = #{now}"
           + " WHERE team_member_id = #{teamMemberId}"
-          + " AND chain_depth > 0"
+          + " AND (chain_depth > 0 OR trigger_type IN ('PERMISSION_RESUME','STEER'))"
           + " AND status = 'READY'"
           + " AND is_delete = 0")
   int cancelChainReadyByTeamMember(
@@ -122,6 +123,7 @@ public interface MailboxItemMapper extends BaseMapper<MailboxItemEntity> {
           + " LEFT JOIN mb_lease l"
           + "   ON l.member_session_id = i.member_session_id AND l.is_delete = 0"
           + " WHERE i.status = 'READY'"
+          + " AND NOT EXISTS (SELECT 1 FROM mb_activation a WHERE a.member_session_id=i.member_session_id AND a.suspended_todo_id IS NOT NULL AND a.is_delete=0)"
           + "   AND i.available_at <= #{now}"
           + "   AND i.is_delete = 0"
           + "   AND (l.id IS NULL OR l.holder_worker_id IS NULL OR l.expires_at < #{now})"

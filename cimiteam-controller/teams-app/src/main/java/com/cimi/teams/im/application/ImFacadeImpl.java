@@ -62,6 +62,11 @@ public class ImFacadeImpl implements ImFacade {
   }
 
   @Override
+  public void replyFast(String conversationId, String questionId, String text) {
+    messageService.replyFast(conversationId, questionId, text);
+  }
+
+  @Override
   public MessageDto sendSystemOrCardMessage(SendSystemOrCardCommand command) {
     return messageService.sendSystemOrCardMessage(command);
   }

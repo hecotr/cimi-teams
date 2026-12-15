@@ -36,9 +36,9 @@ class SearchControllerTest {
 
   @Test
   void searchEndpointsDelegateToFacade() {
-    when(searchFacade.searchConversationMessages("conv-1", "协议", null, null, null, null, 20))
+    when(searchFacade.searchConversationMessages("u-1", "conv-1", "协议", null, null, null, null, 20))
         .thenReturn(new MessageSearchResultDto("conv-1", "协议", List.of(), 0, 10L, false));
-    when(searchFacade.searchTeamTasks("team-1", "任务", "TODO", null, null, 20))
+    when(searchFacade.searchTeamTasks("u-1", "team-1", "任务", "TODO", null, null, 20))
         .thenReturn(new TaskSearchResultDto("team-1", "任务", List.of(), 0));
 
     ApiResponse<MessageSearchResultDto> msgResp =

@@ -12,6 +12,7 @@ public interface SearchFacade {
   /**
    * 会话内消息搜索（按关键词、发送者、时间范围过滤，自动跳过已撤回消息，SR-002 / SR-004）。
    *
+   * @param userId 已认证真人用户
    * @param conversationId 会话 ID
    * @param keyword 可选关键词（大小写不敏感子串匹配）
    * @param senderMemberId 可选发送者成员 ID
@@ -22,6 +23,7 @@ public interface SearchFacade {
    * @return 消息搜索结果
    */
   MessageSearchResultDto searchConversationMessages(
+      String userId,
       String conversationId,
       String keyword,
       String senderMemberId,
@@ -33,6 +35,7 @@ public interface SearchFacade {
   /**
    * 团队内任务搜索（按标题/描述关键词、状态、优先级、执行者过滤，SR-003）。
    *
+   * @param userId 已认证真人用户
    * @param teamId 团队 ID
    * @param keyword 可选关键词（匹配标题或描述）
    * @param status 可选任务状态筛选
@@ -42,6 +45,7 @@ public interface SearchFacade {
    * @return 任务搜索结果
    */
   TaskSearchResultDto searchTeamTasks(
+      String userId,
       String teamId,
       String keyword,
       String status,

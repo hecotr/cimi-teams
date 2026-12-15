@@ -9,6 +9,7 @@ import com.cimi.teams.notification.api.SendNotificationCommand;
 import com.cimi.teams.notification.api.UnreadCountDto;
 import com.cimi.teams.notification.domain.NotificationCategory;
 import com.cimi.teams.notification.domain.NotificationPriority;
+import com.cimi.teams.notification.domain.NotificationText;
 import com.cimi.teams.notification.domain.NotificationUnreadPolicy;
 import com.cimi.teams.notification.infrastructure.NotificationEntity;
 import com.cimi.teams.notification.infrastructure.NotificationMapper;
@@ -38,6 +39,7 @@ public class NotificationApplicationService implements NotificationFacade {
   private static final String COLUMN_IS_READ = "is_read";
   private static final String COLUMN_READ_AT = "read_at";
 
+  private final NotificationTemplates templates;
   private final NotificationMapper notificationMapper;
   private final ApplicationEventPublisher eventPublisher;
 
@@ -45,10 +47,14 @@ public class NotificationApplicationService implements NotificationFacade {
    * 构造站内通知应用服务。
    *
    * @param notificationMapper 通知持久化 Mapper
+   * @param templates 通知模板
    * @param eventPublisher Spring 领域事件发布器
    */
   public NotificationApplicationService(
-      NotificationMapper notificationMapper, ApplicationEventPublisher eventPublisher) {
+      NotificationMapper notificationMapper,
+      ApplicationEventPublisher eventPublisher,
+      NotificationTemplates templates) {
+    this.templates = Objects.requireNonNull(templates);
     this.notificationMapper = Objects.requireNonNull(notificationMapper);
     this.eventPublisher = Objects.requireNonNull(eventPublisher);
   }
@@ -87,8 +93,11 @@ public class NotificationApplicationService implements NotificationFacade {
     entity.setCategory(category.name());
     entity.setType(type);
     entity.setPriority(priority.name());
-    entity.setTitle(title);
-    entity.setBody(body);
+    var original = new NotificationText(title, body);
+    var rendered =
+        templates.active(category.name(), type).map(t -> t.render(type, original)).orElse(original);
+    entity.setTitle(rendered.title());
+    entity.setBody(rendered.body());
     entity.setRefType(refType);
     entity.setRefId(refId);
     entity.setLink(link);

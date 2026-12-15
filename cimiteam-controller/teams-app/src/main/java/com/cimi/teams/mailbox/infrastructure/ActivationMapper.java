@@ -14,6 +14,30 @@ import org.apache.ibatis.annotations.Update;
 /** Activation 投影表（{@code mb_activation}）持久化 Mapper（含 R7 非终态 CAS SQL）。 */
 @Mapper
 public interface ActivationMapper extends BaseMapper<ActivationEntity> {
+  @Select("select * from mb_activation where id=#{id} and is_delete=0 for update")
+  ActivationEntity lockForSteering(@Param("id") String id);
+
+  @Select(
+      "select id from mb_activation where member_session_id=#{session} and suspended_todo_id is not null and is_delete=0")
+  String suspendedByMemberSession(@Param("session") String session);
+
+  @Update(
+      "update mb_activation set suspended_todo_id=#{todo} where id=#{id} and status='YIELDED' and yield_kind='YIELD_SUSPEND'")
+  int suspend(@Param("id") String id, @Param("todo") String todo);
+
+  @Select(
+      value =
+          """
+    update mb_activation set suspended_todo_id=null,update_time=now()
+    where id=#{id} and suspended_todo_id=#{todo} and is_delete=0 returning *
+    """,
+      affectData = true)
+  ActivationEntity takeSuspension(@Param("id") String id, @Param("todo") String todo);
+
+  @Select(
+      "select id from mb_activation where suspended_todo_id is not null and is_delete=0 and (team_session_id=#{session} or team_member_id=#{member} or id=#{id})")
+  List<String> waiting(
+      @Param("session") String session, @Param("member") String member, @Param("id") String id);
 
   @Select(
       """

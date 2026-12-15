@@ -11,6 +11,9 @@ import java.util.Optional;
  * query} 等模块创建与处理真人待办、作废终态 Activation 待办、扫描逾期升级以及提交绑定产物版本的人工验收。
  */
 public interface ApprovalFacade {
+  /** 与人工决定和过期扫描串行化，防止挂起时漏掉已经提交的决定。 */
+  HumanTodoDto lockPermissionForSuspend(String activationId);
+
   void voidResourceRequest(String todoId, String grantId, String actor);
 
   /**

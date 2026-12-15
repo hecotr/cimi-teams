@@ -99,3 +99,15 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
 | 复用 V12 | [独立验证和交付验收](approval.md) |
 
 参见[二期接口、升级与验收记录](phase2-acceptance.md)。
+
+## 三期 Java 进展
+
+- [路由与只读助手](router-guard.md)、[MCP 检索](mailbox.md)、[全局搜索](admin-search-query-ops.md)
+- [V47 团队模板、自然语言草稿和协作编辑 Schema](definition.md)
+- [V48 个人设置、免打扰和通知聚合](notification.md)
+- [V49 超级管理员通知模板与修改审计](notification.md)
+- [V50 团队应用密钥、事件订阅和调用记录](integration.md)
+- [V51 飞书群聊入站与 Agent 提及](integration.md)
+- [V52 混合执行提供方、工具审批挂起与恢复](mailbox.md)
+- [V53 执行纠偏与独立批次投递](mailbox.md)
+- [V54 电子邮件和企业 IM 外部提醒](notification.md)

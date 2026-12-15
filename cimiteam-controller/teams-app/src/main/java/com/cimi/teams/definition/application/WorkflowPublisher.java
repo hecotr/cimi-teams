@@ -110,6 +110,31 @@ public class WorkflowPublisher implements WorkflowVersions {
   private record Prepared(
       CollabDefinitionDto current, int teamVersion, CollabMode mode, TaskPolicy policy) {}
 
+  public record Editor(
+      tools.jackson.databind.JsonNode schema, int expectedVersion, Map<String, String> agents) {}
+
+  private static final tools.jackson.databind.JsonNode SCHEMA = readSchema();
+
+  private static tools.jackson.databind.JsonNode readSchema() {
+    try (var input =
+        new org.springframework.core.io.ClassPathResource("definition/workflow.schema.json")
+            .getInputStream()) {
+      return tools.jackson.databind.json.JsonMapper.builder().build().readTree(input);
+    } catch (java.io.IOException e) {
+      throw new IllegalStateException("Missing workflow schema", e);
+    }
+  }
+
+  public Editor editor(String teamId, String actor) {
+    requireOwner(teamId, actor);
+    var current = definitions.getEffectiveDefinitionForTeam(teamId);
+    var agents =
+        org.listActiveMembers(teamId).stream()
+            .filter(m -> "AGENT".equals(m.memberType()) && "ACTIVE".equals(m.status()))
+            .collect(java.util.stream.Collectors.toMap(m -> m.id(), m -> m.displayName()));
+    return new Editor(SCHEMA.deepCopy(), current.builtin() ? 0 : current.versionNo(), agents);
+  }
+
   public TaskPolicy preview(String teamId, Publish input, String actor) {
     return prepare(teamId, input, actor).policy();
   }

@@ -550,6 +550,8 @@ class MailboxApplicationServiceTest {
     when(sessionFacade.findMemberSessionById("ms-1"))
         .thenReturn(Optional.of(activeMemberSession("ms-1")));
 
+    when(sessionFacade.findTeamSessionById("ts-1"))
+        .thenReturn(Optional.of(teamSession("ts-1", "team-1", "conv-1")));
     int woken = service.scanWakeableSessions(50);
 
     assertThat(woken).isEqualTo(1);
@@ -649,6 +651,8 @@ class MailboxApplicationServiceTest {
 
   @Test
   void enqueueItemsShouldDeduplicateAndPublishOutbox() {
+    when(sessionFacade.findMemberSessionById("ms-1"))
+        .thenReturn(Optional.of(activeMemberSession("ms-1")));
     when(mailboxItemMapper.selectOne(any())).thenReturn(null);
     EnqueueMailboxItemCommand cmd =
         new EnqueueMailboxItemCommand(

@@ -22,6 +22,11 @@ class SecurityConfig {
                         "/swagger-ui/**",
                         "/swagger-ui.html")
                     .permitAll()
+                    .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/open/events")
+                    .permitAll()
+                    .requestMatchers(
+                        org.springframework.http.HttpMethod.POST, "/api/v1/open/feishu/events")
+                    .permitAll()
                     .anyRequest()
                     .authenticated())
         .oauth2ResourceServer(server -> server.jwt(Customizer.withDefaults()))

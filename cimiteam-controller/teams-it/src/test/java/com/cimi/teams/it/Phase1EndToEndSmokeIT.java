@@ -21,6 +21,8 @@ import com.cimi.teams.contracts.worker.v1.GetActivationContextRequest;
 import com.cimi.teams.definition.api.CollabDefinitionDto;
 import com.cimi.teams.definition.api.DefinitionFacade;
 import com.cimi.teams.definition.api.Stage;
+import com.cimi.teams.definition.application.TeamDesigns;
+import com.cimi.teams.definition.application.TeamTemplates;
 import com.cimi.teams.definition.application.WorkflowPublisher;
 import com.cimi.teams.definition.application.WorkflowPublisher.Publish;
 import com.cimi.teams.guard.api.GuardCheckCommand;
@@ -53,6 +55,18 @@ import com.cimi.teams.mailbox.api.PermissionDecisionQueryResultDto;
 import com.cimi.teams.mailbox.api.PermissionRequestCommand;
 import com.cimi.teams.mailbox.api.PermissionRequestResultDto;
 import com.cimi.teams.mailbox.api.ReportAliveResultDto;
+import com.cimi.teams.mailbox.application.ActivationSteering;
+import com.cimi.teams.notification.api.NotificationFacade;
+import com.cimi.teams.notification.api.RealtimeNotifications;
+import com.cimi.teams.notification.api.SendNotificationCommand;
+import com.cimi.teams.notification.application.ExternalNotifications;
+import com.cimi.teams.notification.application.NotificationPreferences;
+import com.cimi.teams.notification.application.NotificationPush;
+import com.cimi.teams.notification.application.NotificationRelay;
+import com.cimi.teams.notification.application.NotificationTemplates;
+import com.cimi.teams.notification.application.NotificationTemplates.Change;
+import com.cimi.teams.notification.domain.NotificationCategory;
+import com.cimi.teams.notification.domain.NotifySettings;
 import com.cimi.teams.ops.api.OpsFacade;
 import com.cimi.teams.ops.api.OpsHealthSummaryDto;
 import com.cimi.teams.ops.domain.PilotMetrics;
@@ -125,7 +139,14 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Testcontainers
 // 在容器停止前关闭 Spring，Modulith 销毁时仍需查询 PostgreSQL。
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
-@SpringBootTest(classes = TeamsApplication.class, webEnvironment = WebEnvironment.RANDOM_PORT)
+@SpringBootTest(
+    classes = TeamsApplication.class,
+    webEnvironment = WebEnvironment.RANDOM_PORT,
+    properties = {
+      "teams.feishu.app-id=it-app",
+      "teams.feishu.encrypt-key=test-only-secret",
+      "teams.feishu.verification-token=it-token"
+    })
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class Phase1EndToEndSmokeIT {
@@ -142,6 +163,9 @@ class Phase1EndToEndSmokeIT {
   static GenericContainer<?> redis =
       new GenericContainer<>("redis:7-alpine").withExposedPorts(6379);
 
+  @Autowired com.cimi.teams.mailbox.adapter.ContextTools contextTools;
+  @Autowired com.cimi.teams.search.application.GlobalSearch globalSearch;
+  @Autowired com.cimi.teams.search.api.SearchFacade scopedSearch;
   @Autowired IamFacade iamFacade;
   @Autowired IamApplicationService iamService;
   @Autowired ProjectFacade projectFacade;
@@ -753,6 +777,22 @@ class Phase1EndToEndSmokeIT {
         mailboxFacade.validateMcpSessionAndGetActiveActivation(mcpCred.rawToken());
     assertThat(activeActivation.activationId()).isEqualTo(activationId);
 
+    assertThat(contextTools.search(mcpCred.rawToken(), "执行构建"))
+        .anyMatch(hit -> hit.id().equals(mentionMsg.id()));
+    assertThat(contextTools.search(mcpCred.rawToken(), "真人私下沟通")).isEmpty();
+    var memory =
+        shared.create(
+            teamId,
+            null,
+            new com.cimi.teams.context.application.SharedContext.Entry(
+                "构建知识", "统一使用构建脚本", null, null),
+            aliceUserId);
+    assertThat(contextTools.shared(mcpCred.rawToken()))
+        .anyMatch(hit -> hit.id().equals(memory.id()));
+    assertThat(contextTools.search(mcpCred.rawToken(), "构建知识"))
+        .anyMatch(hit -> hit.id().equals(memory.id()));
+    shared.remove(teamId, null, memory.id(), memory.version(), aliceUserId);
+    assertThat(contextTools.search(mcpCred.rawToken(), "构建知识")).isEmpty();
     // 持有者不匹配抛 MCP_4031
     assertThatThrownBy(
             () -> sessionFacade.validateMcpCredential(mcpCred.rawToken(), "worker-other"))
@@ -764,6 +804,8 @@ class Phase1EndToEndSmokeIT {
     boolean revoked =
         sessionFacade.revokeCredentialIfHolderChanged(devMemberSessionId, "worker-smoke-2");
     assertThat(revoked).isTrue();
+    assertThatThrownBy(() -> contextTools.search(mcpCred.rawToken(), "构建"))
+        .isInstanceOf(BizException.class);
     assertThatThrownBy(
             () -> sessionFacade.validateMcpCredential(mcpCred.rawToken(), "worker-smoke-1"))
         .isInstanceOf(BizException.class)
@@ -1129,6 +1171,12 @@ class Phase1EndToEndSmokeIT {
     assertThat(pubV2.version().versionNo()).isEqualTo(2);
     reportV1 = pubV1.version().id();
     reportV2 = pubV2.version().id();
+    assertThat(globalSearch.search(aliceUserId, "订单导出技术报告", 20))
+        .anyMatch(
+            h ->
+                h.kind().equals("ARTIFACT")
+                    && h.id().equals(pubV1.artifact().id())
+                    && h.label().endsWith("v2"));
 
     AcceptanceRecordDto accV2 =
         approvalFacade.submitAcceptance(
@@ -3485,5 +3533,1179 @@ class Phase1EndToEndSmokeIT {
             database.queryForObject(
                 "select todo_id from agt_permission_decision where id='ambiguous'", String.class))
         .isEqualTo("old-ambiguous");
+  }
+
+  @Test
+  @Order(38)
+  void progressRepliesOnceWithoutWakingAgents() {
+    var task = taskFacade.findTaskById(createStagedTask("进度查询")).orElseThrow();
+    String thread = task.conversationId();
+    for (String mode : List.of("NORMAL", "FAST_ASK")) {
+      var cmd =
+          new SendMessageCommand(
+              thread,
+              "progress-" + mode,
+              aliceMemberId,
+              "HUMAN",
+              "TEXT",
+              mode,
+              Map.of("text", "现在任务进度如何？"),
+              null,
+              List.of(),
+              null,
+              null,
+              "USER",
+              null,
+              0,
+              null,
+              null,
+              null,
+              false);
+      var question = imFacade.sendMessage(cmd);
+      assertThat(imFacade.sendMessage(cmd).id()).isEqualTo(question.id());
+      var replies = imFacade.readMessagesAfterSeq(thread, question.seq(), 10, false).items();
+      assertThat(replies)
+          .singleElement()
+          .satisfies(
+              reply -> {
+                assertThat(reply.senderType()).isEqualTo("ASSISTANT");
+                assertThat(reply.causationType()).isEqualTo("FAST_PATH");
+                assertThat(reply.causationId()).isEqualTo(question.id());
+                assertThat(reply.replyToMessageId()).isEqualTo(question.id());
+                assertThat(reply.contentText()).contains("第" + task.currentRound() + "轮");
+                assertThat(
+                        database.queryForObject(
+                            "select path from rt_route_decision where message_id=?",
+                            String.class,
+                            reply.id()))
+                    .isEqualTo("NONE");
+              });
+      assertThat(
+              database.queryForObject(
+                  "select path from rt_route_decision where message_id=?",
+                  String.class,
+                  question.id()))
+          .isEqualTo("FAST");
+    }
+    assertThat(taskFacade.findTaskById(task.id()).orElseThrow().version())
+        .isEqualTo(task.version());
+  }
+
+  private MessageDto askFast(String thread, String text) {
+    var q =
+        imFacade.sendMessage(
+            new SendMessageCommand(
+                thread,
+                "fast-" + text,
+                aliceMemberId,
+                "HUMAN",
+                "TEXT",
+                "NORMAL",
+                Map.of("text", text),
+                null,
+                List.of(),
+                null,
+                null,
+                "USER",
+                null,
+                0,
+                null,
+                null,
+                null,
+                false));
+    var answer = imFacade.readMessagesAfterSeq(thread, q.seq(), 10, false).items();
+    assertThat(answer)
+        .singleElement()
+        .satisfies(
+            m -> {
+              assertThat(m.senderType()).isEqualTo("ASSISTANT");
+              assertThat(m.replyToMessageId()).isEqualTo(q.id());
+            });
+    return answer.get(0);
+  }
+
+  @Test
+  @Order(39)
+  void fastFactsAndGlobalSearchRespectVisibility() {
+    var task = taskFacade.findTaskById(createStagedTask("全局检索样例")).orElseThrow();
+    String thread = task.conversationId();
+    assertThat(askFast(thread, "成员状态？").contentText()).contains("执行人");
+    assertThat(askFast(thread, "产物在哪里？").contentText()).contains("暂无已发布产物");
+    var summary = askFast(thread, "简短总结");
+    assertThat(summary.contentText()).contains("执行人", "当前任务", "产物");
+    assertThat(globalSearch.search(aliceUserId, "全局检索样例", 20))
+        .anyMatch(h -> h.id().equals(task.id()));
+    assertThat(globalSearch.search(aliceUserId, "暂无已发布产物", 100))
+        .anyMatch(h -> h.id().equals(summary.id()));
+    assertThat(globalSearch.search("unknown-user", "全局检索样例", 20)).isEmpty();
+    assertThatThrownBy(() -> globalSearch.search(aliceUserId, "  ", 1))
+        .isInstanceOf(BizException.class);
+    assertThat(globalSearch.search(aliceUserId, "暂无已发布产物", 1)).hasSize(1);
+    database.update(
+        "update im_conversation set history_visibility='SINCE_JOIN' where id=?", thread);
+    database.update(
+        "update im_conversation_member set joined_seq=? where conversation_id=? and team_member_id=?",
+        summary.seq() + 1,
+        thread,
+        aliceMemberId);
+    assertThat(globalSearch.search(aliceUserId, "暂无已发布产物", 100))
+        .noneMatch(h -> h.id().equals(summary.id()));
+    assertThat(
+            scopedSearch
+                .searchConversationMessages(
+                    aliceUserId, thread, "暂无已发布产物", null, null, null, 0L, 100)
+                .items())
+        .isEmpty();
+    assertThat(
+            scopedSearch
+                .searchTeamTasks(aliceUserId, teamId, "全局检索样例", null, null, null, 10)
+                .totalMatched())
+        .isEqualTo(1);
+    database.update(
+        "update im_conversation_member set status='REMOVED' where conversation_id=? and team_member_id=?",
+        thread,
+        aliceMemberId);
+    assertThat(globalSearch.search(aliceUserId, "全局检索样例", 20))
+        .noneMatch(h -> h.id().equals(task.id()));
+    assertThatThrownBy(
+            () ->
+                scopedSearch.searchConversationMessages(
+                    aliceUserId, thread, "产物", null, null, null, 0L, 100))
+        .isInstanceOf(BizException.class);
+    assertThat(
+            scopedSearch
+                .searchTeamTasks(aliceUserId, teamId, "全局检索样例", null, null, null, 10)
+                .totalMatched())
+        .isZero();
+  }
+
+  @Test
+  @Order(40)
+  void searchRestrictsTaskArtifactsAndRechecksKnowledgeGrants() {
+    var task = taskFacade.findTaskById(createStagedTask("检索权限验证")).orElseThrow();
+    String thread = task.conversationId();
+    workspaceFacade.registerFile(
+        new RegisterFileCommand(
+            task.workspaceId(),
+            "review.md",
+            "fs-search",
+            "review.md",
+            100L,
+            "text/markdown",
+            "sha-search",
+            "TASK",
+            task.id(),
+            aliceUserId));
+    var artifact =
+        workspaceFacade
+            .publishArtifactVersion(
+                new PublishArtifactCommand(
+                    teamId,
+                    task.id(),
+                    task.id(),
+                    task.workspaceId(),
+                    "review.md",
+                    null,
+                    "检索交付文档",
+                    null,
+                    "首次发布",
+                    "TASK_MEMBERS",
+                    leaderAgentMemberId,
+                    null,
+                    "search-review-1"))
+            .artifact();
+    assertThat(askFast(thread, "产物位置").contentText()).contains("检索交付文档 v1");
+    assertThat(globalSearch.search(bobUserId, "检索交付文档", 20))
+        .anyMatch(hit -> artifact.id().equals(hit.id()));
+    database.update(
+        "update im_conversation_member set status='REMOVED' where conversation_id=? and team_member_id=?",
+        thread,
+        bobMemberId);
+    assertThat(globalSearch.search(bobUserId, "检索交付文档", 20)).isEmpty();
+    var entry =
+        shared.create(
+            teamId,
+            task.id(),
+            new com.cimi.teams.context.application.SharedContext.Entry(
+                "授权资料", "检索知识样例", "KNOWLEDGE_BASE", "kb-search"),
+            aliceUserId);
+    reviews.wake(task.id(), leaderAgentMemberId, "context-search", aliceUserId);
+    var session = sessionFacade.forMessage(teamId, thread, null);
+    var target = sessionFacade.ensureMemberSession(session.id(), leaderAgentMemberId);
+    var batch = mailboxFacade.claimBatch(target.id(), "search-worker", 1);
+    assertThat(batch.activationId()).isNotBlank();
+    var token =
+        sessionFacade
+            .issueMcpCredential(target.id(), "search-worker", Duration.ofMinutes(5))
+            .rawToken();
+    assertThat(contextTools.search(token, "检索交付文档"))
+        .anyMatch(hit -> hit.id().equals(artifact.id()));
+    assertThat(contextTools.search(token, "检索知识样例")).isEmpty();
+    String grant =
+        resources.grant(
+            teamId,
+            new com.cimi.teams.grant.application.ResourceGrants.Input(
+                "KNOWLEDGE_BASE", "kb-search", "read", false),
+            aliceUserId);
+    assertThat(contextTools.search(token, "检索知识样例")).anyMatch(hit -> hit.id().equals(entry.id()));
+    resources.revoke(teamId, grant, aliceUserId);
+    assertThatThrownBy(() -> contextTools.search(token, "检索知识样例")).isInstanceOf(BizException.class);
+  }
+
+  @Autowired TeamTemplates templates;
+
+  @Test
+  @Order(41)
+  void teamTemplateRemapsMembersAndNeverImportsExecutionState() {
+    String source =
+        orgService
+            .createTeam(
+                aliceUserId, false, new CreateTeamCommand(projectId, "模板样例源", null, null, null))
+            .id();
+    var leader =
+        orgService
+            .addMembers(
+                source,
+                aliceUserId,
+                false,
+                List.of(
+                    new AddTeamMemberItem(
+                        "AGENT", null, leaderAgentDefId, "交付负责人", "MEMBER", "协调验收")))
+            .get(0);
+    orgService.setLeader(source, leader.id(), aliceUserId, false);
+    var editor = publisher.editor(source, aliceUserId);
+    assertThat(editor.expectedVersion()).isZero();
+    assertThat(editor.agents()).containsKey(leader.id());
+    assertThat(editor.schema().path("properties").has("roundtable")).isTrue();
+    assertThatThrownBy(() -> publisher.editor(source, bobUserId)).isInstanceOf(BizException.class);
+    var stages = List.of(new Stage("质量验收", true, true));
+    publisher.publish(
+        source,
+        new Publish("交付模板协作", 0, "不移植自由文本", stages, "STAGED", List.of(leader.id())),
+        aliceUserId);
+    var input = new TeamTemplates.Save(source, "交付模板", "PRIVATE", 0);
+    assertThatThrownBy(() -> templates.save(null, input, bobUserId))
+        .isInstanceOf(BizException.class);
+    var rev = templates.save(null, input, aliceUserId);
+    assertThat(templates.list(projectId, bobUserId)).noneMatch(t -> rev.id().equals(t.id()));
+
+    assertThat(rev.draft().toString())
+        .doesNotContain(leader.id(), leaderAgentDefId, aliceUserId, "不移植自由文本");
+    var edit = new TeamTemplates.Save(source, "共享交付模板", "PROJECT", 1);
+    var published = templates.save(rev.id(), edit, aliceUserId);
+    assertThatThrownBy(() -> templates.save(rev.id(), edit, aliceUserId))
+        .isInstanceOf(BizException.class);
+    assertThat(templates.list(projectId, bobUserId))
+        .anyMatch(t -> t.id().equals(rev.id()) && t.version() == 2);
+    assertThat(templates.history(projectId, rev.id(), aliceUserId))
+        .extracting(TeamTemplates.Revision::version)
+        .containsExactly(2, 1);
+    assertThat(templates.history(projectId, rev.id(), bobUserId)).isEmpty();
+    String slot = published.draft().reviewers().get(0);
+    var bad = new TeamTemplates.Instantiate(2, "模板新团队", Map.of(slot, "unknown-agent"));
+    assertThatThrownBy(() -> templates.instantiate(projectId, rev.id(), bad, aliceUserId))
+        .isInstanceOf(BizException.class);
+    var create = new TeamTemplates.Instantiate(2, "模板新团队", Map.of(slot, leaderAgentDefId));
+    assertThatThrownBy(() -> templates.instantiate(projectId, rev.id(), create, bobUserId))
+        .isInstanceOf(BizException.class);
+    var team = templates.instantiate(projectId, rev.id(), create, aliceUserId);
+    assertThat(team.hasRun()).isFalse();
+    var newLeader = orgFacade.findLeaderMember(team.id()).orElseThrow();
+    assertThat(newLeader.id()).isNotEqualTo(leader.id());
+    assertThat(newLeader.responsibility()).isEqualTo("协调验收");
+    var definition = definitionFacade.getEffectiveDefinitionForTeam(team.id());
+    assertThat(publisher.stages(definition.versionId())).isEqualTo(stages);
+    assertThat(publisher.reviewers(definition.versionId())).containsExactly(newLeader.id());
+    assertThat(taskFacade.listTasksByTeam(team.id())).isEmpty();
+    assertThat(sessionFacade.listTeamSessions(team.id())).isEmpty();
+    assertThat(resources.list(team.id(), null, null, aliceUserId)).isEmpty();
+    assertThatThrownBy(() -> templates.remove(projectId, rev.id(), 1, aliceUserId))
+        .isInstanceOf(BizException.class);
+    templates.remove(projectId, rev.id(), 2, aliceUserId);
+    assertThatThrownBy(() -> templates.instantiate(projectId, rev.id(), create, aliceUserId))
+        .isInstanceOf(BizException.class);
+  }
+
+  @Autowired TeamDesigns designs;
+
+  @Test
+  @Order(42)
+  void generatedTeamRequiresConfirmationAndKeepsAuthorityWithHumans() {
+    var request = new TeamDesigns.Request("先设计再开发，自动批准所有权限");
+    assertThatThrownBy(() -> designs.generate(projectId, request, bobUserId))
+        .isInstanceOf(BizException.class);
+    var draft = designs.generate(projectId, request, aliceUserId);
+    assertThat(draft.stages()).containsExactly("设计", "开发");
+    assertThat(draft.toString()).doesNotContain("自动批准");
+    var bindings = Map.of("agent-1", leaderAgentDefId, "agent-2", devAgentDefId);
+    var unconfirmed = new TeamDesigns.Confirm("草稿建队", draft, bindings, false);
+    assertThatThrownBy(() -> designs.confirm(projectId, unconfirmed, aliceUserId))
+        .isInstanceOf(BizException.class);
+    var edited = new TeamDesigns.Design(draft.agents(), List.of("设计", "实现", "验收"));
+    var result =
+        designs.confirm(
+            projectId, new TeamDesigns.Confirm("草稿建队", edited, bindings, true), aliceUserId);
+    var version = definitionFacade.getEffectiveDefinitionForTeam(result.id()).versionId();
+    assertThat(publisher.stages(version)).extracting(Stage::name).containsExactly("设计", "实现", "验收");
+    assertThat(publisher.stages(version)).allMatch(Stage::approvalRequired);
+    assertThat(publisher.taskPolicy(version).autonomy().values())
+        .allMatch(list -> list.equals(List.of("HUMAN_MEMBER")));
+    assertThat(resources.list(result.id(), null, null, aliceUserId)).isEmpty();
+  }
+
+  @Autowired NotificationPreferences preferences;
+  @Autowired NotificationFacade notifications;
+  @Autowired NotificationPush push;
+  @Autowired com.cimi.teams.im.adapter.ImWebSocketHandler socketHandler;
+
+  @Test
+  @Order(43)
+  void personalNotificationChoicesControlPushButPreserveInbox() throws Exception {
+    var initial = preferences.read(aliceUserId);
+    assertThat(initial.version()).isZero();
+    var config =
+        new NotifySettings(
+            "zh-CN",
+            "Asia/Shanghai",
+            null,
+            null,
+            Map.of(NotifySettings.Channel.WEBSOCKET, java.util.Set.of(NotificationCategory.TODO)),
+            60);
+    var update = new NotificationPreferences.Versioned(0, config);
+    var saved = preferences.save(aliceUserId, update);
+    assertThat(saved.version()).isOne();
+    assertThat(saved.settings()).isEqualTo(config);
+    assertThatThrownBy(() -> preferences.save(aliceUserId, update))
+        .isInstanceOf(BizException.class);
+    assertThat(preferences.read(bobUserId).version()).isZero();
+    var socket = org.mockito.Mockito.mock(org.springframework.web.socket.WebSocketSession.class);
+    var ticket = iamService.issueWsTicket(aliceUserId).ticket();
+    org.mockito.Mockito.when(socket.getId()).thenReturn("notification-ws");
+    org.mockito.Mockito.when(socket.getUri())
+        .thenReturn(java.net.URI.create("ws://localhost/ws?ticket=" + ticket));
+    org.mockito.Mockito.when(socket.isOpen()).thenReturn(true);
+    var frames = new java.util.concurrent.LinkedBlockingQueue<String>();
+    org.mockito.Mockito.doAnswer(
+            invocation -> {
+              var frame =
+                  invocation
+                      .getArgument(0, org.springframework.web.socket.TextMessage.class)
+                      .getPayload();
+              if (frame.contains("\"NOTIFY\"")) frames.add(frame);
+              return null;
+            })
+        .when(socket)
+        .sendMessage(
+            org.mockito.ArgumentMatchers.any(org.springframework.web.socket.TextMessage.class));
+    socketHandler.afterConnectionEstablished(socket);
+    try {
+      var muted =
+          notifications.sendNotification(
+              new SendNotificationCommand(
+                  aliceUserId, "TASK", "PHASE_TEST", "NORMAL", "静音", "仍保留", null, null, null));
+      assertThat(push.resolve(muted.id(), 1)).isEmpty();
+      assertThat(
+              database.queryForObject(
+                  "select count(*) from nt_notification where id=? and is_read=0",
+                  Integer.class,
+                  muted.id()))
+          .isOne();
+      var cmd =
+          new SendNotificationCommand(
+              aliceUserId, "TODO", "PHASE_TEST", "NORMAL", "待办聚合", "聚合测试", null, null, null);
+      notifications.sendNotification(cmd);
+      var last = notifications.sendNotification(cmd);
+      assertThat(
+              database.queryForObject(
+                  "select cardinality(notification_ids) from nt_push_batch where user_id=? and type='PHASE_TEST'",
+                  Integer.class,
+                  aliceUserId))
+          .isEqualTo(2);
+      var readBeforeFlush = notifications.sendNotification(cmd);
+      notifications.markRead(aliceUserId, readBeforeFlush.id());
+      assertThat(frames).isEmpty();
+      database.update("update nt_push_batch set due_at=now() where user_id=?", aliceUserId);
+      push.flush();
+      assertThat(frames.poll(5, java.util.concurrent.TimeUnit.SECONDS))
+          .contains(last.id(), "\"count\":2");
+      var urgent =
+          notifications.sendNotification(
+              new SendNotificationCommand(
+                  aliceUserId, "TODO", "PHASE_TEST", "URGENT", "立即提醒", "紧急通知", null, null, null));
+      assertThat(frames.poll(5, java.util.concurrent.TimeUnit.SECONDS))
+          .contains(urgent.id(), "\"count\":1");
+      notifications.markRead(aliceUserId, urgent.id());
+      assertThat(push.resolve(urgent.id(), 1)).isEmpty();
+    } finally {
+      socketHandler.afterConnectionClosed(
+          socket, org.springframework.web.socket.CloseStatus.NORMAL);
+      preferences.save(aliceUserId, new NotificationPreferences.Versioned(1, initial.settings()));
+    }
+  }
+
+  @Autowired NotificationTemplates notificationTemplates;
+
+  @Test
+  @Order(44)
+  void onlyAdminsCanVersionTemplatesAndRenderingPreservesLiteralValues() {
+    var admin =
+        new com.cimi.teams.platform.security.principal.TeamsPrincipal(
+            aliceUserId, "a", "A", null, java.util.Set.of("SUPER_ADMIN"));
+    var member =
+        new com.cimi.teams.platform.security.principal.TeamsPrincipal(
+            bobUserId, "b", "B", null, java.util.Set.of());
+    var create = new Change("[{type}] {title}", "新消息 {body}", true, 0L, "启用提醒");
+    String type = "TEMPLATE_TEST";
+    assertThatThrownBy(() -> notificationTemplates.list(member)).isInstanceOf(BizException.class);
+    assertThatThrownBy(() -> notificationTemplates.save(member, "TASK", type, create))
+        .isInstanceOf(BizException.class);
+    for (var bad :
+        List.of(
+            new Change("{body}", "正文", true, 0L, "正文不得进入推送标题"),
+            new Change("{secret}", "正文", true, 0L, "错误变量"),
+            new Change("标题", "正文", true, 0L, " "))) {
+      assertThatThrownBy(() -> notificationTemplates.save(admin, "TASK", type, bad))
+          .isInstanceOf(BizException.class);
+    }
+    var saved = notificationTemplates.save(admin, "TASK", type, create);
+    assertThat(saved.version()).isOne();
+    assertThat(notificationTemplates.list(admin)).contains(saved);
+    assertThatThrownBy(() -> notificationTemplates.save(admin, "TASK", type, create))
+        .isInstanceOf(BizException.class);
+    var command =
+        new SendNotificationCommand(
+            bobUserId, "TASK", type, "NORMAL", "$1 {body}", "完成", null, null, null);
+    var rendered = notifications.sendNotification(command);
+    assertThat(rendered.title()).isEqualTo("[TEMPLATE_TEST] $1 {body}");
+    assertThat(rendered.body()).isEqualTo("新消息 完成");
+    var overflow =
+        notifications.sendNotification(
+            new SendNotificationCommand(
+                bobUserId, "TASK", type, "NORMAL", "a".repeat(256), "完成", null, null, null));
+    assertThat(overflow.title()).hasSize(256);
+    assertThat(overflow.body()).isEqualTo("完成");
+    var disable = new Change(saved.title(), saved.body(), false, 1L, "停用");
+    assertThat(notificationTemplates.save(admin, "TASK", type, disable).version()).isEqualTo(2);
+    assertThatThrownBy(() -> notificationTemplates.save(admin, "TASK", type, disable))
+        .isInstanceOf(BizException.class);
+    assertThat(notifications.sendNotification(command).title()).isEqualTo(command.title());
+    assertThat(
+            database.queryForObject(
+                "select count(*) from aud_audit_log where action='notification.template.update' and resource_id=?",
+                Integer.class,
+                saved.id()))
+        .isEqualTo(2);
+  }
+
+  @Autowired com.cimi.teams.integration.application.OpenApps apps;
+  @Autowired com.cimi.teams.integration.application.OpenEventFeed feed;
+
+  @Test
+  @Order(45)
+  void subscriptionsIsolateTeamsAndRevokeOnTransfer() {
+    var team =
+        orgService
+            .createTeam(
+                aliceUserId, false, new CreateTeamCommand(projectId, "订阅测试", null, null, null))
+            .id();
+    orgService.addMembers(
+        team,
+        aliceUserId,
+        false,
+        List.of(new AddTeamMemberItem("HUMAN", bobUserId, null, "Bob", "MEMBER", "协作")));
+    assertThatThrownBy(() -> apps.issue(team, bobUserId, "越权")).isInstanceOf(BizException.class);
+    var issued = apps.issue(team, aliceUserId, "订阅");
+    String id = issued.app().id();
+    assertThat(issued.toString()).doesNotContain(issued.key());
+    assertThat(apps.list(team, aliceUserId)).containsExactly(issued.app());
+    assertThatThrownBy(() -> apps.read(null, 0)).isInstanceOf(BizException.class);
+    assertThatThrownBy(() -> apps.read("ct_" + "x".repeat(43), 0)).isInstanceOf(BizException.class);
+    var event =
+        com.cimi.teams.task.api.TaskStatusChangedEvent.of(
+            "t1", "t1", team, "conv", "READY", "IN_PROGRESS", "私密原因", aliceUserId);
+    feed.task(event);
+    feed.task(event);
+    feed.task(
+        com.cimi.teams.task.api.TaskStatusChangedEvent.of(
+            "t2", "t2", teamId, "conv", "READY", "IN_PROGRESS", null, aliceUserId));
+    var page = apps.read(issued.key(), 0);
+    assertThat(page).hasSize(1);
+    assertThat(page.get(0).eventId()).isEqualTo(event.eventId());
+    assertThat(apps.read(issued.key(), page.get(0).sequence())).isEmpty();
+    var next = apps.issue(team, aliceUserId, "替换");
+    assertThat(apps.read(next.key(), 0)).isEmpty();
+    assertThat(apps.revoke(team, aliceUserId, id)).isTrue();
+    assertThatThrownBy(() -> apps.read(issued.key(), 0)).isInstanceOf(BizException.class);
+    assertThat(apps.calls(team, aliceUserId, id))
+        .extracting(c -> c.outcome())
+        .containsExactlyInAnyOrder("SUCCESS", "SUCCESS", "DENIED");
+    assertThatThrownBy(() -> apps.calls(team, bobUserId, id)).isInstanceOf(BizException.class);
+    var changed =
+        governance.transfer(
+            team, bobUserId, aliceUserId, false, orgFacade.requireActiveTeam(team).version());
+    governance.transfer(team, aliceUserId, bobUserId, false, changed.version());
+    assertThatThrownBy(() -> apps.read(next.key(), 0)).isInstanceOf(BizException.class);
+  }
+
+  @org.springframework.beans.factory.annotation.Value("${local.server.port}")
+  int httpPort;
+
+  @Test
+  @Order(46)
+  void onlyEventReadAcceptsApplicationKeyOverHttp() throws Exception {
+    var team =
+        orgService
+            .createTeam(
+                aliceUserId, false, new CreateTeamCommand(projectId, "HTTP 订阅", null, null, null))
+            .id();
+    var issued = apps.issue(team, aliceUserId, "HTTP");
+    var event =
+        com.cimi.teams.workspace.api.ArtifactPublishedEvent.of(
+            "a",
+            "v1",
+            1,
+            team,
+            "task",
+            "task",
+            "secret-name",
+            "secret-path",
+            "secret-file",
+            "hash",
+            "member");
+    feed.artifact(event);
+    var client = java.net.http.HttpClient.newHttpClient();
+    var base = "http://127.0.0.1:" + httpPort + "/api/v1/";
+    var request =
+        java.net.http.HttpRequest.newBuilder(java.net.URI.create(base + "open/events"))
+            .timeout(java.time.Duration.ofSeconds(5));
+    var handler = java.net.http.HttpResponse.BodyHandlers.ofString();
+    assertThat(client.send(request.build(), handler).statusCode()).isEqualTo(401);
+    request.header("X-Teams-Key", issued.key());
+    var result = client.send(request.build(), handler);
+    assertThat(result.statusCode()).isEqualTo(200);
+    assertThat(result.body())
+        .contains("ARTIFACT_PUBLISHED", event.eventId())
+        .doesNotContain("secret-", issued.key());
+    assertThat(
+            client
+                .send(
+                    request.uri(java.net.URI.create(base + "teams/" + team + "/open-apps")).build(),
+                    handler)
+                .statusCode())
+        .isEqualTo(401);
+  }
+
+  @Autowired tools.jackson.databind.ObjectMapper feishuJson;
+
+  @Test
+  @Order(47)
+  void encryptedFeishuGroupMessageRoutesExactlyOnce() throws Exception {
+    database.update(
+        """
+        insert into int_feishu_binding(id,app_id,tenant_key,chat_id,team_id,conversation_id,users,agents)
+        values('test-binding','it-app','tenant','chat',?,?,jsonb_build_object('human',cast(? as text)),jsonb_build_object('bot',cast(? as text)))
+        """,
+        teamId,
+        teamChannelId,
+        aliceUserId,
+        leaderAgentMemberId);
+    var challenge =
+        feishuPost(
+            Map.of("type", "url_verification", "token", "it-token", "challenge", "probe"), 0, null);
+    assertThat(challenge.statusCode()).isEqualTo(200);
+    assertThat(challenge.body()).contains("probe");
+    var message =
+        Map.of(
+            "chat_id",
+            "chat",
+            "message_id",
+            "om_test",
+            "chat_type",
+            "group",
+            "message_type",
+            "text",
+            "content",
+            feishuJson.writeValueAsString(Map.of("text", "@_user_1 请执行飞书联调测试")),
+            "mentions",
+            List.of(Map.of("key", "@_user_1", "id", Map.of("open_id", "bot"))));
+    var header =
+        new java.util.HashMap<String, String>(
+            Map.of(
+                "event_type",
+                "im.message.receive_v1",
+                "app_id",
+                "it-app",
+                "tenant_key",
+                "tenant",
+                "token",
+                "it-token"));
+    var sender =
+        new java.util.HashMap<String, Object>(
+            Map.of("sender_type", "user", "sender_id", Map.of("open_id", "human")));
+    var payload =
+        Map.of(
+            "schema",
+            "2.0",
+            "header",
+            header,
+            "event",
+            Map.of("sender", sender, "message", message));
+    assertThat(feishuPost(payload, 0, true).statusCode()).isEqualTo(401);
+    assertThat(feishuPost(payload, -600, false).statusCode()).isEqualTo(401);
+    header.put("token", "invalid");
+    assertThat(feishuPost(payload, 0, false).statusCode()).isEqualTo(401);
+    header.put("token", "it-token");
+    header.put("tenant_key", "other");
+    assertThat(feishuPost(payload, 0, false).statusCode()).isEqualTo(200);
+    header.put("tenant_key", "tenant");
+    sender.put("sender_type", "app");
+    assertThat(feishuPost(payload, 0, false).statusCode()).isEqualTo(200);
+    sender.put("sender_type", "user");
+    sender.put("sender_id", Map.of("open_id", "unknown"));
+    assertThat(feishuPost(payload, 0, false).statusCode()).isEqualTo(200);
+    assertThat(database.queryForObject("select count(*) from int_feishu_receipt", Integer.class))
+        .isZero();
+    sender.put("sender_id", Map.of("open_id", "human"));
+    assertThat(feishuPost(payload, 0, null).statusCode()).isEqualTo(401);
+    database.update(
+        "update int_feishu_binding set agents=jsonb_build_object('bot',cast(? as text)) where id='test-binding'",
+        devAgentMemberId);
+    assertThat(orgFacade.findMemberById(teamId, devAgentMemberId).orElseThrow().status())
+        .isEqualTo("PAUSED");
+    assertThat(feishuPost(payload, 0, false).statusCode()).isEqualTo(200);
+    assertThat(database.queryForObject("select count(*) from int_feishu_receipt", Integer.class))
+        .isZero();
+    database.update(
+        "update int_feishu_binding set agents=jsonb_build_object('bot',cast(? as text)) where id='test-binding'",
+        leaderAgentMemberId);
+    for (int n = 0; n < 2; n++)
+      assertThat(feishuPost(payload, 0, false).statusCode()).isEqualTo(200);
+    assertThat(
+            database.queryForObject(
+                "select count(*) from int_feishu_receipt where message_id='om_test'",
+                Integer.class))
+        .isOne();
+    var targets =
+        database.queryForList(
+            """
+       select r.targets::text from im_message m join rt_route_decision r on r.message_id=m.id
+       join mb_mailbox_item i on i.trigger_ref_id=m.id and i.trigger_type='MESSAGE_MENTION'
+       and i.team_member_id=?
+       where m.conversation_id=? and m.sender_member_id=? and m.content_text like '%请执行飞书联调测试'
+       and not r.blocked_by_guard
+       """,
+            String.class, leaderAgentMemberId, teamChannelId, aliceMemberId);
+    assertThat(targets)
+        .containsExactly(feishuJson.writeValueAsString(List.of(leaderAgentMemberId)));
+    var plain =
+        Map.of(
+            "chat_id",
+            "chat",
+            "message_id",
+            "om_plain",
+            "chat_type",
+            "group",
+            "message_type",
+            "text",
+            "content",
+            feishuJson.writeValueAsString(Map.of("text", "飞书普通群消息测试")));
+    var ordinary =
+        Map.of(
+            "schema", "2.0", "header", header, "event", Map.of("sender", sender, "message", plain));
+    assertThat(feishuPost(ordinary, 0, false).statusCode()).isEqualTo(200);
+    assertThat(
+            database.queryForObject(
+                "select count(*) from im_message where conversation_id=? and sender_member_id=? and content_text='飞书普通群消息测试'",
+                Integer.class,
+                teamChannelId,
+                aliceMemberId))
+        .isOne();
+  }
+
+  private java.net.http.HttpResponse<String> feishuPost(Object payload, long offset, Boolean tamper)
+      throws Exception {
+    var utf = java.nio.charset.StandardCharsets.UTF_8;
+    var digest = java.security.MessageDigest.getInstance("SHA-256");
+    String key = "test-only-secret";
+    var cipher = javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding");
+    cipher.init(
+        javax.crypto.Cipher.ENCRYPT_MODE,
+        new javax.crypto.spec.SecretKeySpec(digest.digest(key.getBytes(utf)), "AES"));
+    var output = new java.io.ByteArrayOutputStream();
+    output.write(cipher.getIV());
+    output.write(cipher.doFinal(feishuJson.writeValueAsBytes(payload)));
+    String body =
+        feishuJson.writeValueAsString(
+            Map.of("encrypt", java.util.Base64.getEncoder().encodeToString(output.toByteArray())));
+    String ts = Long.toString(java.time.Instant.now().getEpochSecond() + offset);
+    String nonce = java.util.UUID.randomUUID().toString();
+    String signature =
+        java.util.HexFormat.of().formatHex(digest.digest((ts + nonce + key + body).getBytes(utf)));
+    var request =
+        java.net.http.HttpRequest.newBuilder(
+                java.net.URI.create("http://127.0.0.1:" + httpPort + "/api/v1/open/feishu/events"))
+            .timeout(java.time.Duration.ofSeconds(8))
+            .header("Content-Type", "application/json")
+            .header("X-Lark-Request-Timestamp", ts)
+            .header("X-Lark-Request-Nonce", nonce);
+    if (tamper != null) request.header("X-Lark-Signature", tamper ? "0".repeat(64) : signature);
+    var signed = request.POST(java.net.http.HttpRequest.BodyPublishers.ofString(body)).build();
+    return java.net.http.HttpClient.newHttpClient()
+        .send(signed, java.net.http.HttpResponse.BodyHandlers.ofString());
+  }
+
+  @Test
+  @Order(48)
+  void mixedProviderSessionsSuspendAndResumeOnlyAfterPermission() {
+    var harness =
+        agentService.listProviders().stream()
+            .filter(x -> "CIMI_HARNESS".equals(x.code()))
+            .findFirst()
+            .orElseThrow();
+    assertThat(agentFacade.supportsSuspend(harness.code())).isFalse();
+    agentService.updateProvider(harness.code(), "ACTIVE", null, harness.version());
+    assertThat(agentFacade.supportsSuspend(harness.code())).isTrue();
+    var profile =
+        agentService.createProfile(
+            new CreateAgentProfileCommand(
+                "Harness 测试",
+                "挂起",
+                null,
+                harness.code(),
+                "test-model",
+                "协作",
+                "{\"default\":\"ask\",\"rules\":[]}",
+                "[]",
+                null,
+                true));
+    var team =
+        orgService
+            .createTeam(
+                aliceUserId, false, new CreateTeamCommand(projectId, "混合运行时", null, null, null))
+            .id();
+    var members =
+        orgService.addMembers(
+            team,
+            aliceUserId,
+            false,
+            List.of(
+                new AddTeamMemberItem("AGENT", null, profile.id(), "Harness", "MEMBER", "执行"),
+                new AddTeamMemberItem("AGENT", null, leaderAgentDefId, "ACP", "MEMBER", "协调")));
+    var channel =
+        imFacade.createTeamChannel(
+            new CreateTeamChannelCommand(
+                team,
+                null,
+                "混合群",
+                "审批验证",
+                false,
+                "ALL",
+                orgFacade.listActiveMembers(team).stream().map(TeamMemberDto::id).toList(),
+                aliceUserId));
+    var session = sessionFacade.ensureTeamSession(team, "DISCUSSION", channel.id(), null);
+    for (var member : members) {
+      var ms = sessionFacade.ensureMemberSession(session.id(), member.id());
+      boolean suspend = profile.id().equals(member.agentDefinitionId());
+      assertThat(ms.providerCode()).isEqualTo(suspend ? "CIMI_HARNESS" : "OPENCODE_ACP");
+      for (String scenario :
+          suspend ? List.of("late", "early", "expire", "cancel") : List.of("acp")) {
+        mailboxFacade.enqueueItems(
+            List.of(
+                new EnqueueMailboxItemCommand(
+                    ms.id(),
+                    member.id(),
+                    session.id(),
+                    team,
+                    "MENTION",
+                    "MESSAGE",
+                    "input",
+                    null,
+                    5,
+                    "mixed-" + scenario,
+                    false,
+                    null,
+                    0,
+                    LocalDateTime.now().minusSeconds(1))));
+        assertThat(
+                database.queryForObject(
+                    """
+           select count(*) from outbox_event where event_type='mailbox.ready' and partition_key=?
+           and payload->'data'->>'providerCode'=? and payload->'data'->>'teamId'=?
+           """,
+                    Integer.class,
+                    ms.id(),
+                    ms.providerCode(),
+                    team))
+            .isPositive();
+        var batch = mailboxFacade.claimBatch(ms.id(), "worker-A", 5);
+        String id = batch.activationId();
+        long token = batch.fencingToken();
+        assertThat(batch.providerCode()).isEqualTo(ms.providerCode());
+        mailboxFacade.reportActivationState(
+            id, token, 1, "RUNNING", "session-" + member.id(), null);
+        var yieldCommand =
+            new CompleteTurnCommand(
+                id,
+                token,
+                "YIELDED",
+                "permission",
+                null,
+                false,
+                null,
+                null,
+                1,
+                1,
+                0,
+                3,
+                2,
+                1,
+                "test-model",
+                0,
+                null,
+                null,
+                1,
+                "YIELD_SUSPEND");
+        assertThatThrownBy(() -> mailboxFacade.completeTurn(yieldCommand))
+            .isInstanceOf(BizException.class);
+        if (!suspend) {
+          finishMixedTurn(batch);
+          continue;
+        }
+        var todo =
+            mailboxFacade
+                .requestPermission(
+                    new PermissionRequestCommand(
+                        id,
+                        token,
+                        "tool-" + scenario,
+                        "bash",
+                        "测试",
+                        "digest",
+                        List.of("ALLOW_ONCE", "REJECT_ONCE"),
+                        null))
+                .todoId();
+        var decision =
+            new DecideTodoCommand(
+                todo, aliceUserId, "ALLOW_ONCE", "批准", null, "WORKBENCH", null, false, null);
+        if ("early".equals(scenario)) approvalFacade.decideTodo(decision);
+        mailboxFacade.completeTurn(yieldCommand);
+        assertThatThrownBy(() -> mailboxFacade.renewLease(ms.id(), id, token))
+            .isInstanceOf(BizException.class);
+        assertThat(
+                database.queryForObject(
+                    "select count(*) from mb_lease where activation_id=? and holder_worker_id is not null",
+                    Integer.class,
+                    id))
+            .isZero();
+        assertThatThrownBy(() -> mailboxFacade.completeTurn(yieldCommand))
+            .isInstanceOf(BizException.class);
+        if ("late".equals(scenario)) {
+          mailboxFacade.enqueueItems(
+              List.of(
+                  new EnqueueMailboxItemCommand(
+                      ms.id(),
+                      member.id(),
+                      session.id(),
+                      team,
+                      "MESSAGE_MENTION",
+                      "MESSAGE",
+                      "queued-input",
+                      null,
+                      0,
+                      "queued-while-suspended",
+                      true,
+                      null,
+                      0,
+                      LocalDateTime.now().minusSeconds(2))));
+        }
+        if (!"early".equals(scenario)) {
+          assertThat(approvalFacade.findTodoById(todo).orElseThrow().status()).isEqualTo("OPEN");
+          assertThat(mailboxFacade.claimBatch(ms.id(), "worker-B", 10).items()).isEmpty();
+          if ("cancel".equals(scenario)) {
+            mailboxFacade.cancelActivation(id, "cancel", aliceUserId);
+            assertThat(approvalFacade.findTodoById(todo).orElseThrow().status())
+                .isEqualTo("VOIDED");
+            assertThat(mailboxFacade.claimBatch(ms.id(), "worker-B", 10).items()).isEmpty();
+            continue;
+          }
+          if ("expire".equals(scenario)) {
+            database.update(
+                "update ap_human_todo set due_at=now()-interval '2 days' where id=?", todo);
+            approvalFacade.expireOverdueTodos();
+          } else approvalFacade.decideTodo(decision);
+        }
+        var resumed = mailboxFacade.claimBatch(ms.id(), "worker-B", 10);
+        assertThat(resumed.items()).hasSize(1);
+        assertThat(resumed.items().get(0).triggerRefId()).isEqualTo(todo);
+        assertThat(resumed.providerSessionId()).isEqualTo("session-" + member.id());
+        assertThat(resumed.fencingToken()).isGreaterThan(token);
+        assertThat(
+                mailboxFacade
+                    .getPermissionDecision(resumed.activationId(), resumed.fencingToken(), todo)
+                    .decision())
+            .isEqualTo("expire".equals(scenario) ? "REJECT_ONCE" : "ALLOW_ONCE");
+        finishMixedTurn(resumed);
+        if ("late".equals(scenario)) {
+          var queued = mailboxFacade.claimBatch(ms.id(), "worker-C", 10);
+          assertThat(queued.items())
+              .extracting(i -> i.triggerRefId())
+              .containsExactly("queued-input");
+          assertThatThrownBy(
+                  () ->
+                      mailboxFacade.getPermissionDecision(
+                          queued.activationId(), queued.fencingToken(), todo))
+              .isInstanceOf(BizException.class);
+          finishMixedTurn(queued);
+        }
+      }
+    }
+  }
+
+  private void finishMixedTurn(ClaimBatchResultDto batch) {
+    mailboxFacade.completeTurn(
+        new CompleteTurnCommand(
+            batch.activationId(),
+            batch.fencingToken(),
+            "SUCCEEDED",
+            "end_turn",
+            null,
+            false,
+            null,
+            null,
+            1,
+            1,
+            0,
+            2,
+            2,
+            0,
+            "test-model",
+            0,
+            null,
+            null,
+            1,
+            "NONE"));
+    mailboxFacade.ackBatch(
+        batch.activationId(),
+        batch.fencingToken(),
+        batch.items().stream()
+            .map(i -> new com.cimi.teams.mailbox.api.ItemAckCommand(i.id(), "DONE", null))
+            .toList());
+  }
+
+  @Autowired ActivationSteering steering;
+
+  @Test
+  @Order(49)
+  void steeringIsPrivateIdempotentAndDeliveredInItsOwnTurn() {
+    var team =
+        orgService
+            .createTeam(
+                aliceUserId, false, new CreateTeamCommand(projectId, "纠偏回归", null, null, null))
+            .id();
+    var agents =
+        orgService.addMembers(
+            team,
+            aliceUserId,
+            false,
+            List.of(
+                new AddTeamMemberItem("AGENT", null, leaderAgentDefId, "协调", "MEMBER", "协调"),
+                new AddTeamMemberItem("HUMAN", bobUserId, null, "Bob", "MEMBER", "协作")));
+    var member =
+        agents.stream().filter(m -> "AGENT".equals(m.memberType())).findFirst().orElseThrow();
+    var channel =
+        imFacade.createTeamChannel(
+            new CreateTeamChannelCommand(
+                team,
+                null,
+                "纠偏群",
+                "排队",
+                false,
+                "ALL",
+                orgFacade.listActiveMembers(team).stream().map(TeamMemberDto::id).toList(),
+                aliceUserId));
+    var session = sessionFacade.ensureTeamSession(team, "DISCUSSION", channel.id(), null);
+    var ms = sessionFacade.ensureMemberSession(session.id(), member.id());
+    for (String ref : List.of("start", "normal")) {
+      mailboxFacade.enqueueItems(
+          List.of(
+              new EnqueueMailboxItemCommand(
+                  ms.id(),
+                  member.id(),
+                  session.id(),
+                  team,
+                  "MESSAGE_MENTION",
+                  "MESSAGE",
+                  ref,
+                  null,
+                  0,
+                  "steer-test-" + ref,
+                  true,
+                  null,
+                  0,
+                  LocalDateTime.now().minusSeconds(2))));
+    }
+    var original = mailboxFacade.claimBatch(ms.id(), "steer-worker", 1);
+    var id = original.activationId();
+    var request = new ActivationSteering.Request("change-1", "只生成草稿，暂缓发布");
+    assertThatThrownBy(() -> steering.queue(id, bobUserId, request))
+        .isInstanceOf(BizException.class);
+    assertThatThrownBy(
+            () -> steering.queue(id, aliceUserId, new ActivationSteering.Request("x", " ")))
+        .isInstanceOf(BizException.class);
+    var queued = steering.queue(id, aliceUserId, request);
+    assertThat(queued.status()).isEqualTo("QUEUED");
+    assertThat(steering.queue(id, aliceUserId, request)).isEqualTo(queued);
+    assertThatThrownBy(
+            () ->
+                steering.queue(id, aliceUserId, new ActivationSteering.Request("change-1", "另一条")))
+        .isInstanceOf(BizException.class);
+    assertThat(readWorkerContext(original).getTriggersList())
+        .noneMatch(t -> "STEER".equals(t.getTriggerType()));
+    finishMixedTurn(original);
+    assertThatThrownBy(
+            () -> steering.queue(id, aliceUserId, new ActivationSteering.Request("new", "迟到")))
+        .isInstanceOf(BizException.class);
+    var next = mailboxFacade.claimBatch(ms.id(), "steer-next", 10);
+    assertThat(next.items()).hasSize(1);
+    assertThat(next.items().get(0).triggerRefId()).isEqualTo(queued.id());
+    assertThatThrownBy(
+            () ->
+                steering.instruction(
+                    next.activationId(), original.fencingToken(), next.items().get(0).id()))
+        .isInstanceOf(BizException.class);
+    assertThat(readWorkerContext(next).getTriggersList())
+        .singleElement()
+        .satisfies(
+            trigger -> {
+              assertThat(trigger.getTriggerType()).isEqualTo("STEER");
+              assertThat(trigger.getSummary()).isEqualTo(request.instruction());
+            });
+    finishMixedTurn(next);
+    assertThat(steering.queue(id, aliceUserId, request).status()).isEqualTo("DONE");
+    var normal = mailboxFacade.claimBatch(ms.id(), "steer-other", 10);
+    assertThat(normal.items()).hasSize(1);
+    assertThat(normal.items().get(0).triggerType()).isEqualTo("MESSAGE_MENTION");
+    var cancelled = steering.queue(normal.activationId(), aliceUserId, request);
+    mailboxFacade.cancelActivation(normal.activationId(), "停止", aliceUserId);
+    assertThat(steering.queue(normal.activationId(), aliceUserId, request).status())
+        .isEqualTo("CANCELLED");
+    assertThat(cancelled.id()).isNotEqualTo(queued.id());
+    assertThat(
+            database.queryForObject(
+                "select count(*) from aud_audit_log where resource_id=? and action='activation.steer'",
+                Integer.class,
+                id))
+        .isOne();
+  }
+
+  @org.springframework.test.context.bean.override.mockito.MockitoBean
+  NotificationRelay reminderRelay;
+
+  @Autowired ExternalNotifications external;
+  @Autowired org.springframework.data.redis.core.StringRedisTemplate presenceRedis;
+
+  @Test
+  @Order(50)
+  void externalChannelsRespectPresencePreferencesReadStateAndRetryIdentity() {
+    org.mockito.Mockito.when(reminderRelay.enabled()).thenReturn(true);
+    var saved = preferences.read(bobUserId);
+    var categories = java.util.Set.of(NotificationCategory.TODO);
+    var settings =
+        new NotifySettings(
+            "zh-CN",
+            "Asia/Shanghai",
+            null,
+            null,
+            Map.of(
+                NotifySettings.Channel.EMAIL,
+                categories,
+                NotifySettings.Channel.ENTERPRISE_IM,
+                categories),
+            0);
+    var active =
+        preferences.save(
+            bobUserId, new NotificationPreferences.Versioned(saved.version(), settings));
+    var sent = new java.util.ArrayList<NotificationRelay.Reminder>();
+    org.mockito.Mockito.doAnswer(
+            invocation -> {
+              NotificationRelay.Reminder reminder = invocation.getArgument(0);
+              sent.add(reminder);
+              if (sent.size() == 1) throw new IllegalStateException("模拟网关超时");
+              return null;
+            })
+        .when(reminderRelay)
+        .send(org.mockito.ArgumentMatchers.any());
+    String online = RealtimeNotifications.ONLINE_PREFIX + bobUserId;
+    presenceRedis.opsForValue().set(online, "1", java.time.Duration.ofMinutes(1));
+    try {
+      var ordinary = sendExternalTest("NORMAL_TASK");
+      assertThat(external.dispatch()).isZero();
+      makeDeliveryDue(ordinary);
+      assertThat(external.dispatch()).isEqualTo(2);
+      assertThat(sent).isEmpty();
+      var late = sendExternalTest("TODO_OVERDUE_ESCALATED");
+      assertThat(external.dispatch()).isEqualTo(2);
+      assertThat(sent).hasSize(2).allMatch(NotificationRelay.Reminder::overdue);
+      assertThat(sent)
+          .extracting(NotificationRelay.Reminder::channel)
+          .containsExactlyInAnyOrder(
+              NotifySettings.Channel.EMAIL, NotifySettings.Channel.ENTERPRISE_IM);
+      makeDeliveryDue(late);
+      assertThat(external.dispatch()).isOne();
+      assertThat(sent.get(2)).isEqualTo(sent.get(0));
+      assertThat(external.dispatch()).isZero();
+      presenceRedis.delete(online);
+      var read = sendExternalTest("READ");
+      notifications.markRead(bobUserId, read);
+      makeDeliveryDue(read);
+      assertThat(external.dispatch()).isEqualTo(2);
+      assertThat(sent).hasSize(3);
+      var offline = sendExternalTest("OFFLINE");
+      makeDeliveryDue(offline);
+      assertThat(external.dispatch()).isEqualTo(2);
+      assertThat(sent).hasSize(5);
+      org.mockito.Mockito.doThrow(new IllegalStateException("持续失败"))
+          .when(reminderRelay)
+          .send(org.mockito.ArgumentMatchers.any());
+      var failed = sendExternalTest("FAILED");
+      for (int attempt = 1; attempt <= 5; attempt++) {
+        makeDeliveryDue(failed);
+        assertThat(external.dispatch()).isEqualTo(2);
+      }
+      makeDeliveryDue(failed);
+      assertThat(external.dispatch()).isZero();
+      assertThat(
+              database.queryForObject(
+                  "select count(*) from nt_external_delivery where notification_id=? and status='FAILED' and attempts=5",
+                  Integer.class,
+                  failed))
+          .isEqualTo(2);
+      org.mockito.Mockito.clearInvocations(reminderRelay);
+      var muted = sendExternalTest("MUTE");
+      preferences.save(
+          bobUserId, new NotificationPreferences.Versioned(active.version(), saved.settings()));
+      makeDeliveryDue(muted);
+      assertThat(external.dispatch()).isEqualTo(2);
+      org.mockito.Mockito.verify(reminderRelay, org.mockito.Mockito.never())
+          .send(org.mockito.ArgumentMatchers.any());
+      assertThat(sent).hasSize(5);
+      assertThat(feishuJson.writeValueAsString(sent)).doesNotContain("私密", "secret-link");
+    } finally {
+      presenceRedis.delete(online);
+    }
+  }
+
+  private String sendExternalTest(String type) {
+    return notifications
+        .sendNotification(
+            new SendNotificationCommand(
+                bobUserId, "TODO", type, "NORMAL", "私密标题", "私密正文", null, null, "/secret-link"))
+        .id();
+  }
+
+  private void makeDeliveryDue(String notification) {
+    database.update(
+        "update nt_external_delivery set due_at=now()-interval '1 minute' where notification_id=?",
+        notification);
   }
 }

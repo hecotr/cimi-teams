@@ -20,7 +20,9 @@ public class TeamsMcpToolConfig {
    */
   @Bean
   public ToolCallbackProvider teamsMcpToolCallbackProvider(
-      TeamsMcpToolService teamsMcpToolService) {
-    return MethodToolCallbackProvider.builder().toolObjects(teamsMcpToolService).build();
+      TeamsMcpToolService teamsMcpToolService, ContextTools contextTools) {
+    return MethodToolCallbackProvider.builder()
+        .toolObjects(teamsMcpToolService, contextTools)
+        .build();
   }
 }

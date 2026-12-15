@@ -100,6 +100,7 @@ public class TeamGovernance {
             target,
             t.ownerUserId())
         != 2) throw new BizException(CommonErrorCode.COMMON_4091, "请检查原负责人及目标成员状态");
+    events.publishEvent(new com.cimi.teams.org.api.TeamOwnerChanged(team, actor));
     log(actor, team, "team.transfer", t.ownerUserId() + " -> " + target);
     return org.getTeamDetail(team, actor, admin);
   }

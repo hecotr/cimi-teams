@@ -10,6 +10,7 @@ import java.util.Optional;
  * 屏蔽内部持久化表与策略求值细节。
  */
 public interface AgentFacade {
+  boolean supportsSuspend(String providerCode);
 
   /**
    * 查询启用（{@code ACTIVE}）状态的 Agent 定义详情（含当前版本配置）。

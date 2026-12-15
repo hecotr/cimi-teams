@@ -10,6 +10,8 @@ import java.util.Optional;
  * Modulith 边界的前提下查询团队与成员信息。
  */
 public interface OrgFacade {
+  /** 在签发授权的事务内锁定团队，防止并发转让或归档。 */
+  boolean lockActiveOwnership(String teamId, String userId);
 
   /**
    * 按 ID 查询团队摘要。

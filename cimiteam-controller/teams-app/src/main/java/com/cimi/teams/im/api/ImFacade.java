@@ -34,6 +34,9 @@ public interface ImFacade {
    */
   MessageDto sendMessage(SendMessageCommand command);
 
+  /** 仅供 Router 写入当前会话的只读助手答复。 */
+  void replyFast(String conversationId, String questionId, String text);
+
   Optional<String> verificationReference(String conversationId, String messageId);
 
   /**

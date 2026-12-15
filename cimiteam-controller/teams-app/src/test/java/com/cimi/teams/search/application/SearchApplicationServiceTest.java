@@ -23,6 +23,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class SearchApplicationServiceTest {
 
+  @Mock private SearchAccess access;
   @Mock private ImFacade imFacade;
   @Mock private TaskFacade taskFacade;
 
@@ -30,7 +31,7 @@ class SearchApplicationServiceTest {
 
   @BeforeEach
   void setUp() {
-    service = new SearchApplicationService(imFacade, taskFacade);
+    service = new SearchApplicationService(imFacade, taskFacade, access);
   }
 
   @Test
@@ -43,7 +44,7 @@ class SearchApplicationServiceTest {
         .thenReturn(new MessagePageDto(List.of(m1, m2, m3), 3L, false, 3L));
 
     MessageSearchResultDto result =
-        service.searchConversationMessages("conv-1", "登录鉴权", "m-1", null, null, 0L, 10);
+        service.searchConversationMessages("user", "conv-1", "登录鉴权", "m-1", null, null, 0L, 10);
 
     assertThat(result.items()).hasSize(1);
     assertThat(result.items().get(0).messageId()).isEqualTo("msg-1");
@@ -58,10 +59,11 @@ class SearchApplicationServiceTest {
     TaskDto t1 =
         sampleTask("t-1", "team-1", "实现搜索模块", "支持会话消息与任务搜索", "IN_PROGRESS", "HIGH", "m-1", now);
     TaskDto t2 = sampleTask("t-2", "team-1", "数据库备份脚本", "定时备份任务", "TODO", "LOW", "m-2", now);
+    when(access.conversations("user", "team-1")).thenReturn(java.util.Set.of("conv-task-1"));
     when(taskFacade.listTasksByTeam("team-1")).thenReturn(List.of(t1, t2));
 
     TaskSearchResultDto result =
-        service.searchTeamTasks("team-1", "搜索", "IN_PROGRESS", "HIGH", "m-1", 10);
+        service.searchTeamTasks("user", "team-1", "搜索", "IN_PROGRESS", "HIGH", "m-1", 10);
 
     assertThat(result.totalMatched()).isEqualTo(1);
     assertThat(result.items()).hasSize(1);

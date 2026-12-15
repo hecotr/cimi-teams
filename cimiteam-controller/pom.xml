@@ -29,6 +29,7 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 
     <spring-modulith.version>2.2.0</spring-modulith.version>
+    <okhttp.version>5.5.1</okhttp.version>
     <spring-ai.version>2.1.0</spring-ai.version>
     <mybatis-plus.version>3.5.19</mybatis-plus.version>
     <redisson.version>4.8.0</redisson.version>
@@ -49,6 +50,12 @@
 
   <dependencyManagement>
     <dependencies>
+      <!-- Align Spring AI with the OpenTelemetry OkHttp JVM client and its Okio runtime. -->
+      <dependency>
+        <groupId>com.squareup.okhttp3</groupId>
+        <artifactId>okhttp-jvm</artifactId>
+        <version>${okhttp.version}</version>
+      </dependency>
       <dependency>
         <groupId>com.cimi.teams</groupId>
         <artifactId>teams-contracts</artifactId>

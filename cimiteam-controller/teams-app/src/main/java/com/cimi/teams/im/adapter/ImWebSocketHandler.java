@@ -58,6 +58,10 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 @ConditionalOnTeamsRole(TeamsRole.GATEWAY)
 public class ImWebSocketHandler extends TextWebSocketHandler implements WsSessionPushPort {
+  @Override
+  public Set<String> connectedUsers() {
+    return Set.copyOf(sessionToUser.values());
+  }
 
   private static final Logger log = LoggerFactory.getLogger(ImWebSocketHandler.class);
   private static final CloseStatus AUTH_FAIL_CLOSE_STATUS = new CloseStatus(4001, "AUTH_FAIL");

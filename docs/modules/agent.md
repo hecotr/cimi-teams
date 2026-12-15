@@ -11,7 +11,7 @@
 |---|---|---|
 | AG-060 / AD-006 | Agent 定义与白名单管理 | 新增、编辑、复制、启用/停用 Agent 定义；普通用户仅可见 `ACTIVE` 白名单，管理员可管理全部状态；停用后禁止新加入团队且不再唤醒 |
 | AG-061 / AG-064 | 不可变版本管理 | 初始创建自动生成版本 1；修改模型、角色指令、`tool_policy`、额外 MCP 或限额时自动生成递增新版本，旧版本不可修改，支持乐观锁 `expectedVersion` |
-| AG-062 | 执行提供方注册 | 预置 `OPENCODE_ACP`（一期启用）与 `CIMI_HARNESS`（二期预留停用），支持查询能力声明与管理员调整状态/配置 |
+| AG-062 | 执行提供方注册 | 预置 `OPENCODE_ACP`（一期启用）与 `CIMI_HARNESS`（V52 声明 yieldSuspend，默认停用，部署兼容 Worker 后由管理员启用），支持查询能力声明与管理员调整状态/配置 |
 | AG-065 | 异步工具权限决策（R17 / R21） | 按 `PLATFORM_DENY` → `AGENT_POLICY` → `SESSION_RULE` → `PENDING(HUMAN)` 严格优先级求值；按 `(activation_id, tool_call_id)` 幂等落库 `agt_permission_decision`；支持 `pattern_hint` 落库（R21）与 `getDecisionByTodoId` 周期补查（R17）；Activation 进入终态时同事务将未决记录标为 `VOIDED`（R21） |
 | AG-066 | 会话级记住规则 | 人工审批选择 `ALLOW_ALWAYS` / `REJECT_ALWAYS` 或 `rememberInSession=true` 时写入 `agt_session_permission_rule`，仅在当前 `member_session_id` 内生效，支持查看与随时撤销 |
 
