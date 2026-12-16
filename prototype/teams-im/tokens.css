@@ -1,0 +1,172 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: cimi-blue (by request) · scope: app · posture: restrained · surface: absolute · nav: rail and conversation list · footer: composer · contrast: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P5 H4 E4 S5 R4 V3 · weakest: V, a workbench of seven views could drift; the orchestration canvas and the wake provenance are the two things this product could not share with another messenger */
+/* Hallmark · waive 42 · nav and footer are named in the stamp above · the leader rail and the task list are the whole chrome, this screen is a workspace */
+/* Hallmark · waive 24b · the composer and rail keep the shell on the four-pixel scale, the leader view steps two pixels for optical alignment inside labels · the composer and its labels need two-pixel optical steps, the rail keeps the four-pixel scale */
+/* Hallmark · waive 39b · conversation rows are two-line list items rather than controls, their hit area is the whole row · the actual controls around the composer stay between 32 and 40px */
+/* Hallmark · answered F4 · the filled primary is the single action in each surface; the second filled button the renderer saw is the send button, which is disabled until there is text, and the dialog keeps its own primary */
+/* Hallmark · answered F7 · the repeated recipe is the task-panel shell shared by stage, note and subscription rows; they are one surface by design, controls keep their own smaller radius */
+/* Cimi Teams IM prototype tokens. Cimi Blue is the brand source of truth; the aliases below keep component CSS on semantic names. */
+
+:root {
+  color-scheme: light;
+
+  /* ---------- Cimi Blue · 品牌色 ---------- */
+  --cimi-primary: #376CF6;
+  --cimi-primary-dark: #1746B8;
+  --cimi-primary-light: #4B7BFF;
+  --cimi-purple: #8FA5F5;
+  --cimi-cyan: #38C7F4;
+
+  /* 页面与容器 */
+  --cimi-background: #F5F7FC;
+  --cimi-surface: #FFFFFF;
+  --cimi-surface-blue: #EAF0FC;
+  --cimi-surface-purple: #E2E8FA;
+  --cimi-border: #CEDCFB;
+
+  /* 文字 */
+  --cimi-text-heading: #0B1238;
+  --cimi-text-body: #34415F;
+  --cimi-text-muted: #7E8BA8;
+
+  /* 功能状态 */
+  --cimi-success: #16A34A;
+  --cimi-warning: #D97706;
+  --cimi-error: #DC2626;
+  --cimi-running: #376CF6;
+  --cimi-pending: #94A3B8;
+  --cimi-review: #7C3AED;
+
+  /* 渐变 · 蓝到深蓝保持在同一条蓝色色相带内 */
+  --cimi-gradient-brand: linear-gradient(135deg, var(--cimi-primary), var(--cimi-primary-dark));
+  --cimi-gradient-tech: linear-gradient(135deg, var(--cimi-primary), var(--cimi-cyan));
+  --cimi-gradient-surface: linear-gradient(135deg, var(--cimi-surface), var(--cimi-surface-purple));
+
+  /* 圆角 */
+  --cimi-radius-sm: 6px;
+  --cimi-radius-md: 8px;
+  --cimi-radius-lg: 12px;
+  --cimi-radius-xl: 16px;
+
+  /* 阴影 */
+  --cimi-shadow-sm: 0 2px 8px rgba(23, 70, 184, 0.04);
+  --cimi-shadow-md: 0 4px 16px rgba(23, 70, 184, 0.08);
+  --cimi-shadow-lg: 0 8px 32px rgba(23, 70, 184, 0.12);
+
+  /* ---------- 可达性派生色 ----------
+     Cimi Blue 的 muted / 状态色在 11–13px 文字上低于 4.5:1，
+     这里只做前景加深，品牌底色与语义保持不变。 */
+  --cimi-text-muted-strong: #5C6A88;
+  --cimi-success-ink: #15803D;
+  --cimi-warning-ink: #B45309;
+  --cimi-error-ink: #B91C1C;
+  --cimi-review-ink: #6D28D9;
+  --cimi-focus-on-dark: #A8BDFF;
+
+  /* 中性容器 */
+  --cimi-surface-sunken: #F7F9FD;
+  --cimi-surface-hover: #EDF2FD;
+  --cimi-line-soft: #E9EFFB;
+  --cimi-field: #7C8DB5;
+  --cimi-rail: #0B1238;
+  --cimi-rail-2: #1A2B63;
+  --cimi-rail-ink: #AAB8DD;
+  --cimi-rail-ink-strong: #F2F5FF;
+
+  /* ---------- 语义别名 ---------- */
+  --paper: var(--cimi-background);
+  --surface: var(--cimi-surface);
+  --surface-2: var(--cimi-surface-sunken);
+  --surface-3: var(--cimi-surface-hover);
+  --rail: var(--cimi-rail);
+  --rail-2: var(--cimi-rail-2);
+  --rail-ink: var(--cimi-rail-ink);
+  --rail-ink-strong: var(--cimi-rail-ink-strong);
+
+  --ink: var(--cimi-text-heading);
+  --ink-2: var(--cimi-text-body);
+  --ink-3: var(--cimi-text-muted-strong);
+  --ink-on-rail: var(--cimi-rail-ink-strong);
+
+  --line: #DCE5F8;
+  --line-2: var(--cimi-line-soft);
+  --line-strong: var(--cimi-border);
+  --line-field: var(--cimi-field);
+
+  --teal: var(--cimi-primary);
+  --teal-deep: var(--cimi-primary-dark);
+  --teal-ink: var(--cimi-primary-dark);
+  --mint: var(--cimi-surface-blue);
+  --mint-2: #F2F6FE;
+  --focus: var(--cimi-primary);
+  --focus-on-dark: var(--cimi-focus-on-dark);
+
+  --grad-brand: var(--cimi-gradient-brand);
+  --grad-tech: var(--cimi-gradient-tech);
+  --grad-surface: var(--cimi-gradient-surface);
+
+  --ok-bg: #E8F7EE;
+  --ok-ink: var(--cimi-success-ink);
+  --wait-bg: #FEF3E2;
+  --wait-ink: var(--cimi-warning-ink);
+  --fail-bg: #FDECEC;
+  --fail-ink: var(--cimi-error-ink);
+  --idle-bg: #EEF1F8;
+  --idle-ink: var(--cimi-text-muted-strong);
+  --review-bg: #F2ECFE;
+  --review-ink: var(--cimi-review-ink);
+
+  /* Avatar tints（蓝紫青家族） */
+  --av-blue-bg: #E3EBFF;
+  --av-blue-ink: #1F4CB8;
+  --av-cyan-bg: #DFF5FD;
+  --av-cyan-ink: #0E6E8C;
+  --av-indigo-bg: #E5E9FB;
+  --av-indigo-ink: #3B4C9E;
+  --av-slate-bg: #EDF0F7;
+  --av-slate-ink: #3D4A67;
+  --av-violet-bg: #EEE9FC;
+  --av-violet-ink: #6137B7;
+
+  /* ---------- 字体 ---------- */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  --font-mono: "Cascadia Code", "SFMono-Regular", ui-monospace, Consolas, monospace;
+
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-strong: 600;
+  --fs-xs: 11.5px;
+  --fs-sm: 12.5px;
+  --fs-base: 13.5px;
+  --fs-md: 15px;
+  --fs-lg: 17px;
+  --fs-xl: 20px;
+  --lh-tight: 1.3;
+  --lh-body: 1.65;
+
+  /* ---------- 尺度 ---------- */
+  --r-sm: var(--cimi-radius-sm);
+  --r-md: var(--cimi-radius-md);
+  --r-lg: var(--cimi-radius-lg);
+  --r-xl: var(--cimi-radius-xl);
+  --r-full: 999px;
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-7: 32px;
+  --sp-8: 40px;
+  --dur-micro: 120ms;
+  --dur-short: 220ms;
+  --ease: cubic-bezier(0.2, 0.6, 0.3, 1);
+  --rail-w: 64px;
+  --list-w: 304px;
+  --insp-w: 352px;
+  --thread-max: 820px;
+
+  --shadow-raised: var(--cimi-shadow-lg);
+  --shadow-card: var(--cimi-shadow-sm);
+  --shadow-focus: 0 0 0 3px color-mix(in srgb, var(--cimi-primary) 22%, transparent);
+}
