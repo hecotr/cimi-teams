@@ -47,7 +47,7 @@ function DeskSend(){
   const typed=(document.getElementById('desk-text')?.value||'').trim()
   const label=team?(typed?'发送到公共讨论':'进入公共讨论'):(typed?'自动匹配团队':'找合适的团队')
   const act=team?'sendDesk '+team:'recommend'
-  return <GlassButton material="tinted" size="sm" className="bg-slate-900 text-white" data-act={act}>{label}</GlassButton>
+  return <GlassButton material="tinted" size="sm" className="glass-primary bg-[#e9ecff] text-[#3542b5]" data-act={act}>{label}</GlassButton>
 }
 
 function DeskNewMenu(){
@@ -109,5 +109,5 @@ window.mountKit=()=>{
       optics={{tintColor:'#f4f8ff',borderColor:'#ffffff',borderAlpha:.65,borderWidth:1}}/>)
   }
   const botSend=document.getElementById('botSendMount')
-  if(botSend)mount(botSend,<GlassButton material="tinted" size="sm" className="bg-slate-900 text-white" data-act="botSend">发送</GlassButton>)
+  if(botSend)mount(botSend,<GlassButton material="tinted" size="sm" className="glass-primary bg-[#e9ecff] text-[#3542b5]" data-act="botSend">发送</GlassButton>)
 }
