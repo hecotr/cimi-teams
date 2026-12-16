@@ -14,6 +14,7 @@ Cimi Teams 是面向企业的多人、多 Agent 协作能力。团队成员围�
 | --- | --- |
 | 产品 | [产品蓝图](docs/product/blueprint.md) · [可视化讲解](docs/product/blueprint-guide.html) |
 | 技术架构 | [总体架构设计](docs/architecture/design.md) · [跨语言分层与契约](docs/architecture/backend-implementation.md) · [Java 后端技术架构](docs/architecture/java/backend-java-imple.md) · [Java 应用功能清单](docs/architecture/java/backend-java-features.md) · [Agent 接入：opencode + ACP](docs/architecture/java/agent-access-opencode-acp.md) · [Java 分期排期](docs/architecture/java/java-delivery-plan.md) · [一期表结构](docs/architecture/java/phase1-db-schema.md) · [一期接口](docs/architecture/java/phase1-api.md) · [可视化讲解](docs/architecture/design-guide.html) |
+| 跨语言契约 | [契约目录说明](contracts/README.md) · [Worker gRPC Proto](contracts/proto/cimi/teams/worker/v1/worker.proto) · [Mailbox 唤醒事件 Schema](contracts/events/mailbox-ready.schema.json) |
 | 调研 | [建设必要性](docs/research/construction-rationale.html) · [核心能力对比](docs/research/capability-comparison.html) |
 | 统一交互原型 | [打开 Cimi Teams 离线单文件](prototype/Cimi-Teams.html) · [源码入口](prototype/cimi-chat/index.html) · [体验路线](prototype/cimi-chat/README.md) · [工作台预览](prototype/cimi-chat/shots/desk.png) |
 | 旧版工作台对照 | [IM + 编排工作台原型](prototype/teams-im/index.html) · [原型说明](prototype/teams-im/README.md) |

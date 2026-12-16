@@ -1,0 +1,211 @@
+{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "\\S",
+      "maxLength": 64
+    },
+    "expectedVersion": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "instructions": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "mode": {
+      "enum": [
+        "LEADER_CENTRALIZED",
+        "DIRECT",
+        "STAGED",
+        "ROUNDTABLE"
+      ]
+    },
+    "stages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "\\S",
+            "maxLength": 64
+          },
+          "approvalRequired": {
+            "type": "boolean",
+            "default": false
+          },
+          "allChildrenCompleted": {
+            "type": "boolean",
+            "default": false
+          },
+          "exitHook": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "CEL 表达式，可引用 approved 和 openChildren"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ]
+      }
+    },
+    "reviewers": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "\\S",
+        "maxLength": 64
+      },
+      "uniqueItems": true
+    },
+    "autonomyPolicy": {
+      "type": "object",
+      "properties": {
+        "createTask": {
+          "$ref": "#/$defs/roles"
+        },
+        "createSubtask": {
+          "$ref": "#/$defs/roles"
+        },
+        "assignTask": {
+          "$ref": "#/$defs/roles"
+        },
+        "claimTask": {
+          "$ref": "#/$defs/roles"
+        },
+        "editDependency": {
+          "$ref": "#/$defs/roles"
+        }
+      },
+      "additionalProperties": false
+    },
+    "taskDefaults": {
+      "type": "object",
+      "properties": {
+        "completionCriteria": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "acceptanceMode": {
+          "enum": [
+            "MANUAL",
+            "SELF"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "roundtable": {
+      "type": [
+        "object",
+        "null"
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "expectedVersion",
+    "mode",
+    "stages"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "roles": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "ANY_MEMBER",
+          "HUMAN_MEMBER",
+          "AGENT",
+          "OWNER",
+          "ADMIN",
+          "LEADER",
+          "MEMBER"
+        ]
+      },
+      "uniqueItems": true
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "mode": {
+            "const": "STAGED"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "stages": {
+            "minItems": 1
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "stages": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "mode": {
+            "const": "ROUNDTABLE"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "roundtable"
+        ],
+        "properties": {
+          "roundtable": {
+            "type": "object",
+            "properties": {
+              "participants": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "\\S",
+                  "maxLength": 64
+                },
+                "uniqueItems": true,
+                "minItems": 2
+              },
+              "rounds": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "participants",
+              "rounds"
+            ]
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "roundtable": {
+            "type": "null"
+          }
+        }
+      }
+    }
+  ]
+}
