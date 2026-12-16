@@ -56,6 +56,7 @@ const topicText='上周华东地区的退货率是多少？和前一周比怎么
 const orderText='请查清华东退货率上升的原因，明天上午 10 点前给我一页报告，列出依据和改善建议。';
 const metricText='上周华东 10,000 单，退货 800 笔，退货率 8%。前一周 10,000 单，退货 500 笔，退货率 5%。上升 3 个百分点。';
 function messageRoute(r,raw){
+  const route=devRoute(r,raw);if(route)return route;
   const body=raw.replace(/^>.*$/gm,'').replace(/「[^」]*」|“[^”]*”/g,'').trim();
   const names=r.members.filter(k=>body.toLowerCase().includes('@'+nameOf(k).toLowerCase()));
   const invited=names.filter(bot),policy=r.config.policy;
@@ -96,6 +97,7 @@ function messageRoute(r,raw){
     {type:'silent',hint:talk?'仅讨论 · 可 @ 指定成员':silent.hint};
 }
 function respondMessage(r,m,route){
+  if(devReply(r,m,route))return;
   if(route.type==='silent')return;
   if(route.type==='discuss'){
     const created=createDiscussion(r,discussionTitle(m.body)||'新讨论','',m);

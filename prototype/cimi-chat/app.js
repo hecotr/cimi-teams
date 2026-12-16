@@ -4,8 +4,8 @@ const $$=(s,root=document)=>[...root.querySelectorAll(s)];
 const el=k=>document.getElementById(k);
 const esc=(v='')=>String(v??'').replace(/[&<>"']/g,k=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[k]));
 const mobile=()=>innerWidth<=790;
-const ui={page:'chat',g:'sales',t:'',tab:'chat',panel:innerWidth>=1160,showNav:false,fold:{dev:true,buy:true,lab:true},filter:'全部',q:'',editor:null,sheet:null,reply:null,attachments:[],pop:null};
-const icon=(i,size=18,cls='')=>`<svg class="ico ${cls}" aria-hidden="true" width="${size}" height="${size}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">${glyphs[i]||glyphs.Circle}</svg>`;
+const ui={page:'chat',g:'sales',t:'',tab:'chat',panel:false,showNav:false,fold:{dev:true,buy:true,lab:true},filter:'全部',q:'',editor:null,sheet:null,reply:null,attachments:[],pop:null};
+const icon=(i,size=18,cls='')=>`<svg class="ico ${cls}" aria-hidden="true" width="${size}" height="${size}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round">${glyphs[i]||glyphs.Circle}</svg>`;
 const btn=(act,html,cls='',tip='')=>`<button type="button" class="${cls}" data-act="${esc(act)}" ${tip?'title="'+esc(tip)+'" aria-label="'+esc(tip)+'"':''}>${html}</button>`;
 const ib=(act,i,tip,size=18,cls='')=>btn(act,icon(i,size),'ib '+cls,tip);
 const action=(act,text,i='',cls='')=>btn(act,(i?icon(i,16):'')+esc(text),'btn '+cls);
@@ -27,29 +27,22 @@ function toast(txt){
   const n=el('notice');n.textContent=txt;n.classList.add('show');
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>n.classList.remove('show'),3000);
 }
+const tones={lin:'clay',zhou:'slate',chen:'moss',nova:'slate',probe:'jade',echo:'sand',atlas:'moss',sec:'clay',perf:'slate',lan:'jade',zhao:'sand',pico:'jade',iris:'clay',bai:'sand',wu:'slate'};
 function av(k,size=34){
   const p=people[k];
   if(!p)return '<span class="unclaimed">'+icon('UserRound',16)+'</span>';
-  const common=`style="--s:${size}px;`;
-  if(k==='cimi')return `<span class="avatar sys" ${common}"><img alt="" src="assets/cimi.svg"></span>`;
-  if(human(k))return `<span class="avatar person" title="${p.name}" ${common}background-position:${[.45,50,99.55][p.photo%3]}% ${[.45,50,99.55][Math.floor(p.photo/3)]}%"></span>`;
-  const ears=[
-    '<path d="M20 13V7m-4 0h8" stroke-width="3"/>',
-    '<path d="M15 14 10 7m16 6 4-6" stroke-width="3.5"/>',
-    '<path d="M10 17V7l9 7m2 0 9-7v10" stroke-width="3"/>',
-    '<path d="M14 12h12" stroke-width="6"/>'
-  ][p.shape];
-  return `<span class="avatar robot" title="${p.name}" ${common}background:${p.tone}">
-  <svg viewBox="0 0 40 40" fill="none"><g stroke="${p.color}" stroke-linecap="round" fill="${p.color}">${ears}
-   <rect x="4" y="19" width="32" height="8" rx="3"/><rect x="7" y="11" width="26" height="22" rx="${[9,11,7,5][p.shape]}"/></g>
-   <rect x="9.5" y="14.5" width="21" height="15" rx="7" fill="#fff" opacity=".98"/>
-   <path d="M16 20v4m8-4v4" stroke="#202938" stroke-width="3" stroke-linecap="round"/></svg></span>`;
+  const brand=k==='cimi'||k==='assistant';
+  const mark=brand?'<span class="cimi-glyph"></span>':esc(p.name.slice(0,1));
+  return `<span class="avatar ${brand?'sys':tones[k]||'stone'}" title="${esc(p.name)}" style="--s:${size}px">${mark}</span>`;
 }
 function members(ids,n=4,size=25){
   return `<span class="pile">${[...new Set(ids)].slice(0,n).map(k=>av(k,size)).join('')}${ids.length>n?'<span class="overflow-num">+'+(ids.length-n)+'</span>':''}</span>`;
 }
 function groupMark(g,size=26){
-  return `<span class="mark ${g.icon}" style="--s:${size}px">${icon(g.icon,Math.round(size*.61))}</span>`;
+  const members=g.parent?[g.owner,...g.members.filter(bot),...g.members]:g.members;
+  const parts=[...new Set(members)].slice(0,4);
+  if(parts.length<4)return '<span class="avatar stone" style="--s:'+size+'px">'+icon(g.icon,Math.round(size*.57))+'</span>';
+  return '<span class="mark" style="--s:'+size+'px">'+parts.map(k=>'<span class="avatar '+(tones[k]||'stone')+'">'+esc(nameOf(k)[0])+'</span>').join('')+'</span>';
 }
 const state=t=>label(stateOf(t),t.state);
 const dot=t=>icon(({pending:'MessageCircle',closed:'Archive',done:'CircleCheck',paused:'CirclePause',blocked:'CircleAlert',review:'Clock3',pack:'Clock3',waiting:'Clock',cancel:'Circle'})[t.state]||'CircleDashed',16,'status '+t.state);
@@ -63,41 +56,53 @@ function teamMember(r,k){
 function rich(s){
   return esc(s).replace(/@[\w一-龥]+/g,m=>'<strong>'+m+'</strong>').replace(/(\d+(?:\.\d+)?%)/g,'<b>$1</b>');
 }
-const navPages={settings:['Settings','Teams 设置'],desk:['LayoutDashboard','工作台'],hub:['Globe','Teams Hub'],lab:['Gauge','运行与评估'],guide:['BookOpen','体验指南'],todo:['Inbox','我的待办'],tasks:['SquareCheckBig','任务中心'],artifacts:['FolderClosed','交付物'],library:['LibraryBig','资源'],teams:['UsersRound','团队管理'],ops:['Activity','运行监控'],pack:['Package','Cimi Pack'],saved:['Bookmark','我的收藏']};
+const navPages={agenda:['CalendarCheck','工作安排'],rules:['CalendarClock','例行规则'],settings:['Settings','Teams 设置'],desk:['LayoutDashboard','工作台'],hub:['Globe','Teams Hub'],lab:['Gauge','运行与评估'],guide:['BookOpen','体验指南'],todo:['Inbox','我的待办'],tasks:['SquareCheckBig','任务中心'],artifacts:['FolderClosed','交付物'],library:['LibraryBig','资源库'],teams:['UsersRound','团队管理'],ops:['Activity','运行监控'],pack:['Package','Cimi Pack'],saved:['Bookmark','我的收藏']};
+const workPages=['agenda','todo','tasks','artifacts','library','rules','desk'];
+const workLabels=['今天','我的待办','全部任务','交付物','资源库','例行规则','工作台'];
+const workSwitch=()=>'<nav class="work-switch" aria-label="工作安排">'+workPages.map((k,i)=>btn('page '+k,workLabels[i],ui.page===k?'on':'')).join('')+'</nav>';
+function roomSignal(g){
+  if(!preferences().badges||!owned(g))return '';
+  const active=taskList(g).filter(live);
+  const need=active.some(t=>todos(t).some(a=>a.handler===me()));
+  const state=need?'await':active.some(t=>t.fault||t.risk)?'risk':g.run||active.some(t=>t.state==='active')?'busy':'';
+  return state?'<i aria-label="'+({await:'等你处理',risk:'受阻',busy:'运行中'})[state]+'" class="signal '+state+'"></i>':'';
+}
+function roomLink(g){
+  const current=ui.page==='chat'&&ui.g===g.id;
+  const mark=g.parent?icon('CornerUpLeft',15,'indent-icon'):g.personal&&g.personal!=='council'?av(g.config.lead,27):groupMark(g,27);
+  return btn('group '+g.id,mark+'<span class="cut">'+esc(g.id==='range'?'优惠券灰度预研':g.name)+'</span>'+spacer+roomSignal(g),
+    'room'+(current?' chosen':'')+(g.parent?' child':''),g.name+(g.parent?'（专项）':g.personal==='council'?' · 单人 Team':''));
+}
 function sidebar(){
+  const list=D.groups.filter(visibleGroup),rooms=list.filter(g=>!g.parent);
+  const main=rooms.filter(g=>g.project||g.id==='sales'||g.id===ui.g||g.pinned);
+  const projects=main.map(g=>roomLink(g)+list.filter(h=>h.parent===g.id&&h.watch?.includes(me())).map(roomLink).join('')).join('');
   const badges=preferences().badges;
-  const navItem=k=>btn('page '+k,icon(navPages[k][0],18)+navPages[k][1]+spacer+(badges&&k==='todo'?counter(mine().length):''),'navitem '+(ui.page===k||k==='teams'&&['team','flow'].includes(ui.page)?'chosen':''));
-  const rooms=D.groups.filter(g=>g.enabled&&!g.archived).map(g=>{
-    const chosen=ui.page==='chat'&&ui.g===g.id, open=!ui.fold[g.id];
-    return `<div class="group">
-      <div class="group-heading">
-       ${btn('toggle '+g.id,groupMark(g,27)+'<b class="cut">'+esc(g.name)+'</b>'+spacer+(open||!badges?'':counter(taskList(g).filter(t=>todos(t).some(a=>a.handler===me())).length))+(chosen?'':icon(open?'ChevronDown':'ChevronRight',15)),'group-name')}
-       ${chosen?ib('switchGroup','ChevronsUpDown','切换到其他团队',16):''}
-      </div>
-      ${open?`<div class="group-list">
-        ${btn('group '+g.id,icon('MessageCircle',16)+'公共讨论','room '+(chosen&&!ui.t?'chosen':''))}
-        ${taskList(g).map(t=>btn('task '+t.id,dot(t)+'<span class="cut">'+esc(t.name)+'</span>'+(badges&&todos(t).some(a=>a.handler===me())?'<i class="lit"></i>':''),'room '+(chosen&&t.id===ui.t?'chosen':''),t.name+' · '+stateOf(t))).join('')}
-      </div>`:''}
-    </div>`;
-  }).join('');
   return `<aside class="side">
-    <div class="brand">${btn('home','<img src="assets/cimi.svg" alt="">Cimi Teams','logo')}${spacer}${ib('newMenu','SquarePen','发起协作',19)}</div>
-    ${btn('search',icon('Search',16)+'搜索'+spacer+'<kbd>Ctrl K</kbd>','lookup')}
-    <div class="actions">${navItem('desk')}${navItem('todo')}${navItem('tasks')}${navItem('artifacts')}${navItem('library')}</div>
-    <div class="side-label">${btn('switchGroup','团队会话 '+icon('ChevronDown',14),'switch-group','快速切换团队')} ${spacer}${ib('createGroup','Plus','创建团队',17)}</div>
-    <div class="rooms scroll" data-keep="side">${rooms||blank('暂无启用团队')}</div>
-    <div class="actions bottom">${navItem('teams')}${navItem('hub')}${navItem('lab')}${navItem('guide')}</div>
-    <div class="identity">${btn('identity',av(me(),32)+'<b>'+nameOf(me())+'</b>'+icon('ChevronsUpDown',14),'','切换演示身份')+spacer+ib('feedback','MessageSquarePlus','记录反馈')+ib('settings','Settings','Teams 设置',18,ui.page==='settings'?'active':'')}</div>
+    <div class="brand">${btn('home','<span class="cimi-glyph"></span>Cimi Teams','logo')}${spacer}${ib('newMenu','SquarePen','发起协作',18)}</div>
+    ${btn('search',icon('Search',17)+'搜索与召唤'+spacer+'<kbd>⌘K</kbd>','lookup')}
+    ${btn('page agenda',icon('CalendarCheck',18)+'工作安排'+spacer+(badges?counter(agendaPending().length):''),'navitem '+(workPages.includes(ui.page)?'chosen':''))}
+    <nav class="rooms scroll" data-keep="side" aria-label="协作者">
+      <div class="side-label">个人协作者${spacer}${ib('personalMenu','Plus','添加个人协作者',16)}</div>
+      ${privateRooms().filter(g=>!g.hidden).map(roomLink).join('')}
+      <div class="side-label">项目协作${spacer}${ib('projectMenu','Plus','添加项目协作',16)}</div>
+      ${projects}
+      ${btn('switchGroup',icon('ChevronsUpDown',16)+'切换团队','room more-rooms','切换到其他团队')}
+    </nav>
+    <div class="identity">${btn('identity',av(me(),31)+'<span><b>'+nameOf(me())+'</b><small>'+esc(people[me()].role)+'</small></span>'+icon('ChevronsUpDown',14),'','切换演示身份')+spacer+
+      ib('theme',D.theme==='dark'?'Sun':'Moon',D.theme==='dark'?'切换到亮色':'切换到暗色',17)+ib('govern','Settings','治理与设置',18)}</div>
   </aside>`;
 }
 const navBtn=()=>ib('nav','Menu','团队会话',21,'mobile-nav');
 function chatHead(){
   const g=G(),t=T(),r=context();
-  const options=t?
-    btn('source '+t.id,icon('CornerUpLeft',15)+'原消息','ghost desktop','返回原消息')+btn('control '+t.id,icon('Settings2',17)+'<span>任务管理</span>','ghost task-admin','任务管理'):
-    btn('members '+r.id,members(r.members,4,28),'head-pile','团队成员')+ib('teamConfig '+g.id,'Settings2','团队设置',19,'desktop');
+  const back=t?g:g.parent?G(g.parent):null;
+  const mode=t?'T-'+t.id+' · '+(t.revise?'返工中':stateOf(t)):g.personal?g.personal==='council'?'单人 Team · Council':'仅自己可见':g.parent?'专项 · '+nameOf(g.owner)+' 负责':g.project?'项目 Team':'公共讨论';
+  const title=t||g.personal||g.parent?'<h1 class="cut">'+esc(r.name)+'</h1>':
+    btn('switchGroup','<h1 class="cut">'+esc(r.name)+'</h1>'+icon('ChevronDown',15),'group-title','切换团队');
   return `<header class="head">${navBtn()}
-  <div class="title-line">${t?`<small>T-${t.id}</small><h1 class="cut">${esc(t.name)}</h1>${state(t)}`:btn('switchGroup',`<h1 class="cut">${esc(g.name)}</h1>${icon('ChevronDown',16)}`,'group-title','切换团队')+'<i class="slash"></i><span class="sub">公共讨论</span>'}</div>
-  ${spacer}<div class="tools">${options}<i class="slash desktop"></i>${ib('search here','Search','搜索当前会话',19)}${ib('panel','PanelRight','协作侧栏',19,ui.panel?'litbtn':'')}</div></header>
-  ${t?tabs([['chat','任务会话'],...(discussionOnly(t)?[['files','讨论资料']]:[['work','工作项 '+t.steps.length],['files','文件与交付']]),['events','动态与决策']],ui.tab,'tab')+attentionBar(t):''}`;
+    <div class="title-line">${back?btn('group '+back.id,icon('ArrowLeft',16)+'<span class="cut">'+esc(back.name)+'</span>','back-room','返回 '+back.name):''}
+    ${title}<small class="sub cut">${esc(mode)}</small></div>
+    ${spacer}<div class="tools">${ib('search here','Search','搜索当前会话',18,'desktop')}${ib('panel','PanelRight',ui.panel?'收起侧栏':'打开协作侧栏',19,ui.panel?'litbtn':'')}${ib('roomMore','Ellipsis','更多操作',19)}</div></header>
+    ${discussing(t)&&canRead(t)?discussionBar(t):''}`;
 }

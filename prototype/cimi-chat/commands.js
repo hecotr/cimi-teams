@@ -13,13 +13,13 @@ function changeTeam(){
   if(g?.config.lead&&!roster.includes(g.config.lead))return teamProblem('members','请先在编排设置中更换协调成员','searchPeople');
   const mode=val('mode'),lead=mode==='中心化'?val('teamLead'):'';
   if(!g&&mode==='中心化'&&!roster.includes(lead))return toast('请指定一位已选择的协调成员');
-  if(!g&&mode==='自定义策略'&&!val('customRule'))return teamProblem('basic','请填写分工规则','customRule');
+  if(!g&&['自定义策略','Custom'].includes(mode)&&!val('customRule'))return teamProblem('basic','请填写分工规则','customRule');
   const additions=g?roster.filter(z=>!g.members.includes(z)):[];
   const next=g||group('g'+id(),title,'BriefcaseBusiness',roster,val('teamWorkflow'),lead);
   if(!g){
     next.config.mode=mode;
     next.config.policy=bot(lead)?'Leader 响应':'智能路由';
-    if(mode==='自定义策略')next.config.rule=val('customRule');
+    if(['自定义策略','Custom'].includes(mode))next.config.rule=val('customRule');
     D.groups.unshift(next);
   }
   else{
@@ -41,7 +41,7 @@ function transferFile(t,f){
 }
 function doIssue(){
   const {k,kind}=ui.sheet,pack=kind==='delegate',adding=kind==='addToTask',g=G(val('groupKey')||ui.g);
-  if(!g?.enabled||g.archived||!owned(g)||pack&&!g.pack)return toast('当前身份或团队未获授权');
+  if(!g?.enabled||g.personal||g.archived||!owned(g)||pack&&!g.pack)return toast('当前身份或团队未获授权');
   const m=k&&g.messages.find(m=>m.id===k),extra=g.messages.filter(z=>checked('sourceMsg').includes(z.id));
   if(k&&!m)return toast('找不到原消息，请重新选择');
   const draft=!pack&&!m&&issueDraftKey();
@@ -139,7 +139,12 @@ function taskCommands(cmd,key,x){
     const r=anyRoom(k);
     if(!owned(r)||r.team&&(!canRead(r)||!actionable(r)))return toast('当前为只读状态');
     if(!val('subject')||!val('body'))return toast('请填写名称和内容');
-    if(sheet.kind==='newMemo')r.memory.unshift({title:val('subject'),body:val('body'),source:nameOf(me())+' · '+now()+' 确认'});
+    if(sheet.kind==='newMemo'){
+      if(unsafeTopic(val('subject')+' '+val('body')))return toast('请先移除凭据、链接或个人信息');
+      const meta=r.project?{key:id(),by:me(),time:now(),source:'团队成员添加',authority:me()===(r.owner||'chen')?'consensus':'opinion'}:{source:nameOf(me())+' · '+now()+' 确认'};
+      r.memory.unshift({title:val('subject'),body:val('body'),...meta});
+      if(r.manifest)r.manifest++;
+    }
     else{
       const f=artifact(val('subject'),1+Math.max(0,...r.files.filter(f=>f.name===val('subject')).map(f=>f.n)),me(),val('body'));
       r.files.unshift(f);post(r,me(),'已添加工作文档。',{file:f.id});

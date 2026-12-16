@@ -15,7 +15,7 @@ async function main(){
     const errors=[];
     p.on('pageerror',e=>errors.push(e.stack||e.message));
     const url=pathToFileURL(file).href;
-    const act=key=>p.locator('[data-act="'+key+'"]:visible').first().click();
+    const act=require('./browser-actions.cjs').navigation(p);
     const choose=(id,v)=>p.selectOption('#'+id,v);
     const read=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('cimi.teams.workspace.v5')));
     const task=async id=>(await read()).tasks.find(t=>t.id===id);
@@ -138,7 +138,7 @@ async function main(){
     assert.ok(await p.isVisible('.record[data-act="task '+last.id+'"]'));
     console.log('manual routing and read-only conclusion without acceptance OK');
 
-    await act('toggle dev');await act('issue');
+    await act('group dev');await act('issue');
     assert.ok(await p.isChecked(mode('now')));
     assert.equal(await p.locator('#worker').count(),0);
     assert.match(await p.innerText('#assignmentHint'),/赵闻.*意图锁定.*圆桌讨论/);

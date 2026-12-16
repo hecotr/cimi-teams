@@ -7,10 +7,13 @@ function goPage(page,filter=''){
   render();
 }
 function goRoom(key,mid=''){
-  const r=anyRoom(key);if(!r)return toast('来源会话暂不可用');
+  const r=anyRoom(key);if(!r||r.project&&!owned(r))return toast('来源会话暂不可用');
   closeAll();
-  if(context()!==r){ui.attachments=[];ui.reply=null}
-  if(context()!==r){ui.route='';ui.sideTab='summary'}
+  if(context()!==r||ui.page!=='chat'){
+    if(context()!==r){ui.attachments=[];ui.reply=null}
+    if(context()!==r&&(r.personal||r.project||context()?.personal||context()?.project))ui.panel=panelDefault();
+    ui.route='';ui.sideTab='summary';
+  }
   ui.preview=null;ui.g=r.team||key;ui.t=r.team?key:'';ui.fold[ui.g]=false;ui.page='chat';ui.tab='chat';ui.showNav=false;
   if(innerWidth<1160)ui.panel=false;
   render(true);
@@ -21,19 +24,28 @@ function goRoom(key,mid=''){
   }
 }
 function switchUser(k){
+  const feed=$('.feed'),follow=feed&&feed.scrollHeight-feed.clientHeight-feed.scrollTop<56;
   ui.preview=null;ui.deskTeam='';ui.teamFilter='';
+  const personal=G()?.personal;
   D.personal??={};D.personal[me()]={saved:D.saved,drafts:D.drafts};
   D.user=k;D.saved=D.personal[k]?.saved||[];D.drafts=D.personal[k]?.drafts||{};
+  ensurePersonalRooms();
+  if(personal){ui.g=personalKey(personal==='partner'?'assistant':personal);ui.t=''}
+  if(!G()||G().project&&!owned(G())){ui.g='sales';ui.t='';if(ui.page==='chat')ui.page='agenda'}
   ui.reply=null;ui.attachments=[];ui.route='';
-  ui.panel=panelDefault();ui.deskTeam=preferredTeam();ui.view=preferredView(ui.page);
+  if(ui.page!=='chat'||personal)ui.panel=panelDefault();ui.deskTeam=preferredTeam();ui.view=preferredView(ui.page);
   const a=ui.sheet?.kind==='todo'&&todo(ui.sheet.k);
   if(a&&a.handler===k)a.read=true;
   else closeAll();
-  refresh();toast('当前身份 · '+nameOf(k));
+  refresh(follow);
 }
 function dispatch(act,node){
   const [cmd,k,x]=act.split(' ');
-  if(cmd==='control'&&node?.closest('.head')&&ui.sheet?.kind==='control'&&ui.sheet.k===k)return closeAll();
+  el('notice').classList.remove('show');
+  if(['govern','workMenu','roomMore','personalMenu','projectMenu'].includes(cmd))return collaborationMenu(cmd,node);
+  if(cmd==='theme'){closePop();toggleTheme();return}
+  if(devAction(cmd,k,x,node))return;
+  if(cmd==='control'&&ui.sheet?.kind==='control'&&ui.sheet.k===k&&node?.closest('#pop'))return closeAll();
   if(taskTools.includes(cmd)&&(!T(k)||!owned(T(k))||cmd!=='control'&&!canRead(T(k))))return toast('当前身份没有相应的任务权限');
   if(discussionAction(cmd,k)||preferencesAction(cmd,k)||teamPageAction(cmd,k)||refineAction(act,node)||productAction(act,node))return;
   const r=context(),t=T(k);
@@ -43,7 +55,7 @@ function dispatch(act,node){
   }
   closePop();
   if(cmd==='close')return closeAll();
-  if(cmd==='home')return goPage('desk');
+  if(cmd==='home')return goPage('agenda');
   if(cmd==='page')return goPage(k,x==='mine'?'我参与':'');
   if(cmd==='group'||cmd==='task'||cmd==='locate')return goRoom(k,x);
   if(cmd==='jump')return goRoom(r.id,k);
@@ -59,7 +71,7 @@ function dispatch(act,node){
     return render();
   }
   if(cmd==='panel'){if(ui.sheet||el('feedbackBox'))return closeAll();ui.preview=null;ui.panel=!ui.panel;return render()}
-  if(cmd==='tab'){closeAll();ui.preview=null;ui.tab=k;if(innerWidth<1160)ui.panel=false;return render(k==='chat')}
+  if(cmd==='tab'){closeAll();ui.preview=null;ui.panel=k!=='chat';ui.sideTab=k==='events'?'log':'summary';ui.scrollTo=k;return render(k==='chat')}
   if(cmd==='filter'){ui.filter=k;return render()}
   if(cmd==='send')return send();
   if(cmd==='attach')return el('upload').click();
@@ -69,8 +81,8 @@ function dispatch(act,node){
   if(cmd==='scopeAs'){const key=ui.sheet.k;switchUser(k);return openSheet('resubmit',key)}
   if(cmd==='switch')return switchUser(k);
   if(cmd==='resetNow'){
-    D=sample();seedWorkspace();ui.fold={dev:true,buy:true,lab:true};ui.panel=innerWidth>=1160;ui.attachments=[];ui.reply=null;
-    ui.route='';ui.sideTab='summary';ui.g='sales';ui.t='';save();goPage('desk');return toast('已恢复初始演示数据');
+    D=sample();seedWorkspace();ui.fold={dev:true,buy:true,lab:true};ui.panel=panelDefault();ui.attachments=[];ui.reply=null;
+    ui.route='';ui.sideTab='summary';ui.g='sales';ui.t='';save();goPage('agenda');return toast('已恢复初始演示数据');
   }
   if(cmd==='flow')return startFlow(k);
   if('editStep shift removeStage addStage draftFlow enableFlow activate generate'.split(' ').includes(cmd))return flowCommand(cmd,k);
@@ -144,6 +156,8 @@ document.addEventListener('keydown',e=>{
     if(ui.reply){ui.reply=null;return render()}
   }
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openSheet('search');return}
+  if(e.target.id==='decisionNote'&&e.key==='Enter'&&e.target.value.trim()){e.preventDefault();return $('.reject-note')?.click()}
+  if(e.target.id==='finder'&&e.key==='Enter'){e.preventDefault();return $('#found button')?.click()}
   if(e.target.id==='brief'&&e.key==='Enter')return flowCommand('generate');
   if(e.target.id!=='draft')return;
   if(ui.pop==='suggest'&&['ArrowDown','ArrowUp','Enter','Tab'].includes(e.key)){
@@ -154,7 +168,7 @@ document.addEventListener('keydown',e=>{
     const next=options[(idx+(e.key==='ArrowUp'?-1:1)+options.length)%options.length];
     next.classList.add('point');return next.scrollIntoView({block:'nearest'});
   }
-  if(e.key==='Enter'&&!e.shiftKey&&(preferences().shortcut==='enter'||e.ctrlKey||e.metaKey)){e.preventDefault();send()}
+  if(e.key==='Enter'&&!e.shiftKey&&(runHost(context())||preferences().shortcut==='enter'||e.ctrlKey||e.metaKey)){e.preventDefault();send(e.metaKey||e.ctrlKey)}
 });
 let wasNarrow=innerWidth<1160;
 window.addEventListener('resize',()=>{

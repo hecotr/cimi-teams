@@ -3,7 +3,10 @@
 const storeKey='cimi.teams.workspace.v5';
 function readSample(){try{return JSON.parse(localStorage.getItem(storeKey))||sample()}catch{return sample()}}
 let D=readSample();
-const G=(key=ui.g)=>D.groups.find(g=>g.id===key);
+const privateRooms=()=>D.spaces?.[D.user]||[];
+const G=(key=ui.g)=>D.groups.find(g=>g.id===key)||privateRooms().find(g=>g.id===key);
+const projectAccess=r=>!r.project||r.members.includes(D.user)&&G(r.project)?.members.includes(D.user);
+const visibleGroup=g=>g.enabled&&!g.archived&&projectAccess(g);
 const T=(key=ui.t)=>D.tasks.find(t=>t.id===key);
 const context=()=>T()||G();
 const anyRoom=key=>G(key)||T(key);
@@ -19,12 +22,12 @@ const canStart=t=>discussing(t)&&t.owner===me()&&owned(t)&&canRead(t)&&!t.archiv
 const version=t=>t.versions.at(-1);
 const taskList=g=>D.tasks.filter(t=>t.team===g.id&&!t.archived);
 const todos=t=>D.todos.filter(a=>a.tid===t.id&&!a.answer);
-const mine=()=>D.todos.filter(a=>a.handler===me()&&!a.answer);
+const mine=()=>D.todos.filter(a=>a.handler===me()&&!a.answer&&projectAccess(T(a.tid)));
 const todo=k=>D.todos.find(a=>a.id===k);
-const owned=(r)=>r.members.includes(me())&&canEdit();
+const owned=r=>!!r&&r.members.includes(me())&&canEdit()&&projectAccess(r);
 const actionable=t=>t.state==='active'&&owned(t);
 const canReference=t=>!!t&&canRead(t)&&!t.archived&&(actionable(t)||discussing(t))&&owned(G(t.team));
-const canRead=t=>t.grant&&me()!=='guest'&&t.members.includes(me());
+const canRead=t=>!!t?.grant&&me()!=='guest'&&t.members.includes(me())&&projectAccess(t);
 const need=(t,s)=>s.depends.filter(i=>t.steps[i]?.state!=='done');
 const currentStage=t=>t.config.stages[t.stage];
 const activeSteps=t=>t.steps.filter(s=>s.state!=='done');
@@ -42,6 +45,7 @@ function currentTip(t){
   if(t.state==='cancel')return '已停止调度，工作记录保留';
   if(t.state==='done')return t.pack?'Pack 已完成业务验收':'全部验收通过';
   if(!t.grant)return '等待恢复任务授权';
+  if(t.dev&&!t.fault)return devStatus(t);
   if(t.story&&t.grant&&!t.fault)return journeyTip(t);
   if(t.scenario&&!t.fault&&!t.revise)return scenarioTip(t);
   const a=todos(t)[0];
@@ -57,10 +61,17 @@ function currentTip(t){
 function save(){try{localStorage.setItem(storeKey,JSON.stringify(D));return true}catch{toast('本地存储不可用，当前操作仅在本页保留')}}
 function log(r,body,kind='协作'){
   const e={time:now(),body,kind,by:me(),room:r.id};
-  r.log.unshift(e);D.audit.unshift(e);
+  r.log.unshift(e);if(!r.personal)D.audit.unshift(e);
 }
 function post(r,from,body,props={}){
-  const m=message(from,body,props);r.messages.push(m);return m;
+  const m=message(from,body,props);
+  if(r.project){
+    D.messageOrder=(D.messageOrder||0)+1;
+    m.order=D.messageOrder;
+    // 专项内的讨论和任务共用原始消息，项目大群只挂接标明来源的交接与回执。
+    if(r.parent&&r.focus)m.devTask??=r.focus;
+  }
+  r.messages.push(m);return m;
 }
 function req(t,kind,title,handler=me(),v='',extra={}){
   const prior=todos(t).find(a=>a.kind===kind&&a.version===v&&a.step===extra.step);
@@ -117,6 +128,14 @@ function finishTask(t,state='done'){
     log(t,'已解除本次执行授权，工作记录保留','权限');
   }
   if(t.story?.authorized){t.story.authorized=false;log(t,'已回收临时复核权限','权限')}
+  if(t.dev){
+    t.run=null;
+    const g=G(t.team);
+    if(state==='cancel'&&g.parent&&g.focus===t.id&&!taskList(g).some(other=>other!==t&&live(other))){
+      g.archived=true;g.enabled=false;
+      log(G(g.parent),'已取消并归档专项「'+g.name+'」','专项');
+    }
+  }
   t.state=state;t.subscriptions.forEach(s=>s.active=false);
   todos(t).forEach(a=>a.answer='任务已结束');
   for(const s of t.steps)delete s.handoff;

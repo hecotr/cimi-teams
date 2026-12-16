@@ -27,15 +27,12 @@ function hubPage(){
       const p=serviceConfig(g);
       return '<section class="hubentry">'+row(groupMark(g,40),'<h3 class="fill">'+esc(p.title)+'</h3>',label('服务 v'+p.rev,'active'))+prose(p.desc||'团队协作服务')+
         '<div class="button-row">'+label(p.access)+spacer+(owned(g)?link('template '+g.id,'复制模板'):'')+prime('service '+g.id,'试用服务','ArrowRight')+'</div></section>'
-    }).join('')+'<section class="hubentry">'+row(icon('UsersRound',24,'violet'),'<h3>发布自己的团队</h3>')+prose('在团队管理里保存编排、试运行，再选择服务范围和发布版本。')+pageAction(action('page teams','管理团队','Settings2'))+'</section></div>'+
+    }).join('')+'<section class="hubentry">'+row(icon('UsersRound',24,'accent'),'<h3>发布自己的团队</h3>')+prose('在团队管理里保存编排、试运行，再选择服务范围和发布版本。')+pageAction(action('page teams','管理团队','Settings2'))+'</section></div>'+
     heading('我的调用',(D.calls||[]).filter(c=>c.user===me()).map(c=>toolRow('serviceRecord '+c.id,'MessageSquareText',c.title,c.text,label(c.state,'active'))).join('')||'<p class="muted">尚无调用记录</p>');
 }
 function planTools(t){
   if(!canRead(t))return '';
-  return '<div class="button-row pose">'+link('snapshot '+t.id,'本次编排','Workflow')+
-    (actionable(t)&&!t.scenario&&t.id!=='108'?link('adapt '+t.id,'调整分工与流程','GitBranch'):'')+spacer+
-    link('watch '+t.id,t.watch?.includes(me())?'已关注':'关注','Bookmark')+'</div>'+
-    (t.parallelPlan?tip(t.parallelPlan):'');
+  return t.parallelPlan?tip(t.parallelPlan):'';
 }
 function trialContent(g,c){
   const errors=[];

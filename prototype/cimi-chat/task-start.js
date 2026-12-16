@@ -179,14 +179,9 @@ function discussionBar(t){
 }
 function discussionDetails(t,tab){
   const invite=canStart(t)?link('inviteDiscussion '+t.id,'邀请成员','UserRoundPlus'):'';
-  if(tab==='log')return '<section>'+sect('关键动态',link('tab events','全部记录'))+timeline(t.log.slice(0,10))+'</section>';
-  if(tab==='context')return contextPanel(t);
-  if(tab==='files')return '<section>'+sect('讨论资料',link('tab files','工作区'))+
-    (t.files.map(f=>fileLink(t,f)).join('')||'<small>会话中的附件会保存在这里。</small>')+'</section>';
   if(tab==='people')return '<section>'+sect('本任务成员 · '+t.members.length,invite)+t.members.map(k=>teamMember(t,k)).join('')+'</section>';
   return '<section class="meta">'+sect('讨论主题')+prose(t.name)+
     (t.goal!==t.name?prose(t.goal):'')+line('发起人',personBtn(t.owner,t))+
-    line('参与成员',btn('detail people',members(t.members,4,24)+icon('ChevronRight',13)))+
     line('来源',link('source '+t.id,G(t.team).name,'CornerUpLeft'))+'</section>'+
     (discussing(t)?'<section>'+sect('参与讨论',invite)+
       '<p class="muted">用 @ 邀请成员发表意见。发起人确认开始执行后，团队会自行分工。</p></section>':

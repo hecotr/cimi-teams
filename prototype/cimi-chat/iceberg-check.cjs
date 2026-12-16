@@ -1,0 +1,263 @@
+'use strict';
+// Browser-only acceptance. Each matrix entry starts with its own offline profile.
+const {chromium}=require('playwright');
+const path=require('node:path');
+const {pathToFileURL}=require('node:url');
+const {mkdirSync}=require('node:fs');
+const assert=require('node:assert/strict');
+const {navigation}=require('./browser-actions.cjs');
+const file=pathToFileURL(path.resolve(process.argv[2]||path.join(__dirname,'index.html'))).href;
+const shots=process.env.CIMI_ICEBERG_SHOTS;
+const group=(state,key='shop')=>state.groups.find(g=>g.id===key);
+const projectTopic=(state,key)=>group(state).memory.find(m=>m.key===key);
+const task=(state,kind)=>state.tasks.find(t=>t.dev===kind);
+const pending=(state,kind)=>state.todos.find(a=>a.handler===state.user&&!a.answer&&a.kind===kind);
+
+async function acceptance(browser,width,theme,branches=false){
+  const label=width+'-'+theme;
+  const p=await browser.newPage({offline:true,locale:'zh-CN',viewport:{width,height:width===1440?900:800}});
+  p.setDefaultTimeout(4600);
+  const errors=[];
+  const size=await p.evaluate(()=>[innerWidth,innerHeight]);
+  assert.deepEqual(size,[width,width===1440?900:800],label+' actual viewport');
+  p.on('pageerror',e=>errors.push(e.stack||e.message));
+  p.on('request',r=>{if(/^https?:/.test(r.url()))errors.push(r.url())});
+  const click=navigation(p),read=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('cimi.teams.workspace.v5')));
+  const count=s=>p.locator(s+':visible').count();
+  const has=async(s,text)=>assert.ok((await p.locator(s).first().innerText()).includes(text),s+' missing '+text);
+  const action=(cmd,last=false)=>p.locator('[data-act^="'+cmd+' "]:visible')[last?'last':'first']().click();
+  const decide=async option=>p.locator('.decision [data-act$=" '+option+'"]').click();
+  const switchTo=async key=>{if(!await count('[data-act="switch '+key+'"]'))await click('identity');await click('switch '+key)};
+  const send=async(key,shortcut='Enter')=>{if(key)await click('example '+key);await p.press('#draft',shortcut)};
+  const focus=id=>p.locator('.attention-row [data-act="todo '+id+'"]').click();
+  const search=async(term,key)=>{
+    await p.keyboard.press('Meta+k');await p.fill('#finder',term);
+    if(key)await p.locator('#found [data-act="'+key+'"]').first().click();
+  };
+  const check=async name=>{
+    assert.deepEqual(errors,[],label+' '+name);
+    await p.mouse.move(0,0);
+    const issues=await p.evaluate(()=>{
+      const all=selectors=>[...document.querySelectorAll(selectors)].filter(el=>el.clientWidth);
+      const issues=[];
+      const sections='body,#app,.side,main,.head,.feed,.msg,.compose-area,.composer,.decision,.decision-actions,.control-strip,.panel-top,.panel-body,.agenda-column,.attention-row,.action-row,.dock-body,.comparison,.preview-scroll,.preview-actions,.risk-matrix';
+      for(const el of all(sections))if(el.scrollWidth>el.clientWidth+2)issues.push([el.className,el.scrollWidth,el.clientWidth]);
+      for(const el of all('.feed .msg,.agenda-column,.composer,.decision'))if(el.clientWidth>760)issues.push(['reading width',el.className,el.clientWidth]);
+      for(const selector of ['.counter','.decision,.composer','.control-strip'])if(all(selector).length>1)issues.push(['duplicate',selector]);
+      if(all('.counter').some(el=>!el.closest('.side')))issues.push('second badge');
+      if(all('.control-strip').length&&!all('.composer #draft').length)issues.push('no input while running');
+      const tabs=all('.panel-top .tabs button').map(el=>el.innerText).join('|');
+      if(tabs&&tabs!=='任务与交付|轨迹|记忆与上下文')issues.push(tabs);
+      for(const el of all('main,.panel,.side,.detail-dock,.modal')){
+        const ink=getComputedStyle(document.documentElement).getPropertyValue('--ink').trim();
+        const solid=[...el.querySelectorAll('.primary,.send')].filter(btn=>btn.clientWidth&&getComputedStyle(btn).backgroundColor===
+          (ink==='#171717'?'rgb(23, 23, 23)':'rgb(237, 237, 237)'));
+        if(solid.length>1)issues.push([el.className,'multiple primary buttons',solid.map(x=>x.dataset.act)]);
+      }
+      return issues;
+    });
+    assert.deepEqual(issues,[],label+' '+name+' layout '+JSON.stringify(issues));
+    if(shots){
+      await p.waitForTimeout(200);
+      await p.screenshot({path:path.join(shots,label,name+'.png'),animations:'disabled'});
+    }
+  };
+  try{
+    await p.goto(file);
+    if(theme==='dark')await click('theme');
+    assert.deepEqual(await p.evaluate(()=>['--base','--paper','--ink'].map(k=>getComputedStyle(document.documentElement).getPropertyValue(k).trim().toUpperCase())),
+      theme==='dark'?['#131314','#19191A','#EDEDED']:['#F3F3F2','#FFFFFF','#171717']);
+    const readability=await p.evaluate(()=>{
+      const color=name=>getComputedStyle(document.documentElement).getPropertyValue('--'+name).trim();
+      const luminance=name=>color(name).slice(1).match(/../g).reduce((sum,hex,i)=>{
+        const v=parseInt(hex,16)/255,linear=v<0.04045?v/12.92:((v+0.055)/1.055)**2.4;
+        return sum+[0.2126,0.7152,0.0722][i]*linear;
+      },0);
+      const ratio=(a,b)=>(Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
+      return Math.min(...['base','paper'].flatMap(bg=>['ink','text','muted','sub'].map(fg=>ratio(luminance(fg),luminance(bg)))));
+    });
+    assert.ok(readability>=4.5,label+' minimum contrast '+readability);
+    if(branches){
+      const type=async text=>{await p.fill('#draft',text);await send()};
+      await click('scopeMenu');await click('scope all');await has('.brief','其他项目');
+      await click('scopeMenu');await click('scope shop');await has('.counter','2');
+      await click('personalMenu');await click('personalBot');await p.fill('#partnerName','Nova 私人助理');
+      await click('theme');assert.equal(await p.inputValue('#partnerName'),'Nova 私人助理');await click('theme');
+      await click('addPartner');await type('只保留在我的私人笔记中');await click('roomMore');await click('hidePartner');
+      await search('私人助理','group partner-nova-lin');await has('.feed','私人笔记');
+      await switchTo('zhou');await search('私人笔记');await has('#found','未找到相关内容');await p.keyboard.press('Escape');
+      await switchTo('lin');await search('审计','audit');await has('#sheetTitle','项目审计记录');await p.keyboard.press('Escape');
+      await click('page guide');await click('demo quick');await send();
+      const q=task(await read(),'quick');
+      await click('task '+q.id);await has('.head','订单导出');
+      await search('任务管理','control '+q.id);await click('pause '+q.id);
+      assert.equal(await count('.control-strip'),0);await click('control '+q.id);await click('pause '+q.id);
+      await click('control '+q.id);await click('revoke '+q.id);await click('applyControl');
+      assert.equal(await count('.control-strip'),0);await has('.feed','授权范围');
+      await action('legacyYes');await has('.control-strip','Probe');
+      await click('runAction stop');await action('resumeDev');
+      await send('empty');await click('runAction skip');
+      const lines=await p.locator('.feed').innerText();
+      assert.ok(lines.indexOf('顺便检查一下')>0&&lines.indexOf('空值已输出')>lines.indexOf('顺便检查一下'));
+      await p.fill('#decisionNote','请补一条旧列回归说明');await click('detail context');await click('detail summary');
+      assert.equal(await p.inputValue('#decisionNote'),'请补一条旧列回归说明');
+      await action('devNo');await action('reviseDev');await has('.decision','v2');
+      await click('version '+q.id+' 1');await has('.decision','历史版本');assert.equal(await count('[data-act^="devYes "]'),0);
+      await p.locator('.decision [data-act="version '+q.id+' 2"]').click();
+      await action('devYes');assert.equal(task(await read(),'quick').versions[0].state,'returned');
+      await click('group shop');await has('.feed','已验收并合入');
+      await click('group product-lin');await send('coupon');await has('.head','产品推演 Bot');
+      await action('shareProposal',true);await action('derive',true);
+      await type('先别收敛共识，讨论一下如何验收');assert.equal(await count('.decision'),0);
+      await type('就按这个口径定下来开干');await p.fill('#decisionNote','请在实施前保留旧快照');
+      await p.press('#decisionNote','Enter');await action('reviseDev');await has('.decision','请在实施前保留旧快照');
+      await action('devYes');await switchTo('zhou');await action('buildOpen');await action('takeLocal');
+      await p.uncheck('[name=experience]');await action('returnCloud');await switchTo('lin');
+      await p.fill('#decisionNote','请再测历史快照');await action('devNo');await action('reviseDev');
+      await has('.diff-preview','testSnapshotReplay');assert.equal(await count('.feed .frozen'),1);
+      await p.locator('.feed .frozen summary').click();await has('.feed .frozen','请在实施前保留旧快照');
+      assert.ok(!(await p.locator('.feed .frozen').innerText()).includes('请再测历史快照'));
+      await action('devYes');await click('runAction wrap');
+      assert.equal(await count('[name=promoteTopic]'),1);
+      await p.uncheck('[name=promoteTopic]');await p.reload();assert.equal(await p.isChecked('[name=promoteTopic]'),false);
+      await action('devYes');await has('#notice','至少选择');await action('devNo');
+      assert.ok(!projectTopic(await read(),'stack')&&!projectTopic(await read(),'snapshot'));
+      await switchTo('chen');await click('page agenda');await click('night');await has('#notice','尚未晋升');
+      await focus(pending(await read(),'resolve').id);await decide('talk');await has('.feed','旧口径仍在生效');
+      await click('task '+pending(await read(),'resolve').tid);await has('.comparison','退款');
+      await click('page agenda');await focus(pending(await read(),'resolve').id);
+      await p.fill('#decisionNote','请财务核对跨日案例');await decide('old');
+      assert.ok(!projectTopic(await read(),'refund').status);
+      await switchTo('lin');await click('page agenda');await focus(pending(await read(),'recheck').id);
+      await has('.feed','财务核对跨日案例');await decide('resend');await switchTo('chen');
+      await click('page agenda');await focus(pending(await read(),'resolve').id);await decide('new');
+      assert.equal(projectTopic(await read(),'refund').status,'superseded');
+      await click('editTopic enum');await p.fill('#topicText','https://example.invalid/demo');await click('commitTopic enum editTopic');
+      await has('#notice','移除');await p.fill('#topicText','空值统一输出空串。');await click('commitTopic enum editTopic');
+      await click('retireTopic enum');await click('commitTopic enum retireTopic');assert.equal(projectTopic(await read(),'enum').status,'retired');
+      await click('undoTopic enum');await click('commitTopic enum undoTopic');assert.ok(!projectTopic(await read(),'enum').status);
+      await click('undoTopic enum');await click('commitTopic enum undoTopic');assert.match(projectTopic(await read(),'enum').body,/售后表/);
+      await click('group assistant-chen');await type('每周五下午 4 点整理项目周报，没变化就跳过');
+      await has('.decision','每周五 16:00');await action('routineReject');assert.equal((await read()).routines.length,1);
+      await send('risk');await action('routineEnable');const rule=(await read()).routines.at(-1);
+      await click('page rules');await click('routineInfo '+rule.id);await click('routineToggle '+rule.id);
+      assert.equal((await read()).routines.at(-1).enabled,false);
+      await click('page guide');await click('demo council');await send();
+      await p.reload();await click('panel');await click('detail log');
+      await click('example interrupt');await click('nowSend');await has('.feed','已立即同步');
+      await click('runAction skip');await has('.parallel','已跳过');await click('runAction wrap');
+      assert.equal(await count('.risk-matrix>div'),2);
+      await send('council');await click('runAction stop');await has('.feed','已停止');
+      await click('group assistant-zhou');await p.fill('#draft','个人想法只对我可见');await switchTo('lin');
+      assert.equal(await p.inputValue('#draft'),'');await switchTo('zhou');assert.equal(await p.inputValue('#draft'),'个人想法只对我可见');
+      await switchTo('lin');await click('group shop');await send('quick');const stopped=task(await read(),'quick');
+      await click('task '+stopped.id);await click('control '+stopped.id);await click('stop '+stopped.id);await click('applyControl');
+      assert.equal(task(await read(),'quick').state,'cancel');assert.equal(await count('.control-strip'),0);
+      await click('group shop');assert.equal(await count('.control-strip'),0);
+      assert.deepEqual(errors,[]);
+      console.log('OK · pause, revoke, cancel, retry, revision, rejection notes, memory opt-out, discussion, recheck, rollback, privacy and rule controls');
+      return;
+    }
+    await has('.counter','2');assert.equal(await count('.attention-row'),2);
+    await check('01-agenda');
+    await click('brief');await has('.feed','灰度');assert.equal(await count('.panel'),0);
+    await check('02-brief');await click('page agenda');
+    await switchTo('zhou');await has('.counter','3');assert.equal(await count('.attention-row [data-act^="buildOpen "]'),3);
+    await check('03-dev');await switchTo('chen');await has('.counter','1');
+    await has('.rollup','小需求');await has('.agenda-column','延期');
+    await check('04-leader');await switchTo('lin');
+    await focus(pending(await read(),'merge').id);await has('.decision','支付渠道');
+    await check('05-seeded-review');
+    await click('page agenda');await focus(pending(await read(),'consent').id);await has('.decision','首批灰度');
+    await click('group shop');
+    const before=(await read()).groups.length;
+    await send('quick');await has('.control-strip','Probe');await has('.handoff','completed');
+    assert.equal(await count('.side [data-act^="task "]'),0);
+    assert.equal((await read()).groups.length,before);
+    const quick=task(await read(),'quick');
+    const reply=p.locator('.msg').filter({has:p.locator('[data-act="task '+quick.id+'"]')}).last();
+    assert.deepEqual(await reply.locator('.msg-content > .process,.msg-content > .body,.msg-content > .handoff').evaluateAll(nodes=>nodes.map(n=>n.className)),['process','body','handoff']);
+    await reply.locator('summary').click();await has('.process[open]','export_service.go');
+    await check('06-pulse');await reply.locator('summary').click();
+    await switchTo('zhou');await send('empty');
+    assert.ok(group(await read()).messages.some(m=>m.steer==='checkpoint'&&m.from==='zhou'));
+    await switchTo('lin');
+    if(width===1440&&theme==='light')await p.waitForSelector('.decision');
+    else await click('runAction wrap');
+    await has('.diff-preview','16 / 16');await has('.decision','验收并合入');
+    assert.equal(await count('#draft'),0);await check('07-inline-diff');
+    await click('detail log');await has('.panel-body','温和补充');await check('08-trace');
+    await click('detail context');await has('.panel-body','L2');await click('detail summary');
+    await action('devYes');assert.equal(task(await read(),'quick').archived,true);
+    assert.equal((await read()).groups.length,before);await has('.counter','2');
+    await click('group assistant-lin');
+    await send('coupon');await send('ceiling');await send('settle');await check('09-private');
+    await action('shareProposal',true);
+    assert.ok(!JSON.stringify(group(await read())).includes('担心资损'));
+    await check('10-proposal');await action('derive',true);
+    const team=group(await read(),task(await read(),'coupon').team);
+    assert.equal(team.owner,'lin');assert.equal(team.parent,'shop');
+    assert.ok(!JSON.stringify(team).includes('支付渠道'));
+    await send('atlas');await has('.feed','PricingPipeline');
+    await action('collect');await has('.decision','60%');await check('11-consensus');
+    await switchTo('zhou');assert.equal(await count('.decision'),0);
+    await switchTo('lin');await action('devYes');await has('.pulse','80%');await check('12-dispatch');
+    await switchTo('zhou');await action('buildOpen');await has('.dock-body','feat/coupon-stacking');
+    await action('takeLocal');await has('.dock-body','128 / 128');await check('13-build');
+    assert.equal(await p.isChecked('[name=experience]'),true);
+    await action('returnCloud');await switchTo('lin');await has('.diff-preview','128 / 128');
+    await check('14-return');await action('devYes');
+    if(width===1440&&theme==='dark')await p.waitForSelector('[name=promoteTopic]');
+    else await click('runAction wrap');
+    assert.equal(await count('[name=promoteTopic]'),2);
+    assert.ok(!projectTopic(await read(),'stack'));await check('15-promotion');await action('devYes');
+    let data=await read();
+    assert.equal(group(data,team.id).archived,true);
+    assert.equal(await count('.rooms [data-act="group '+team.id+'"]'),0);
+    assert.equal(projectTopic(data,'snapshot').authority,'verified');
+    assert.equal(projectTopic(data,'stack').status,'pending');assert.ok(!projectTopic(data,'single').status);
+    await check('16-archive');
+    await switchTo('zhou');await search('担心资损');await has('#found','未找到相关内容');await p.keyboard.press('Escape');
+    await click('group council-zhou');await send('council');await has('.control-strip','PerfBot');
+    assert.equal(await count('.parallel .row'),3);
+    await click('example interrupt');await check('17-council');await send('',theme==='dark'?'Control+Enter':'Meta+Enter');
+    await has('.feed','已立即同步至 3 路');
+    await click('runAction wrap');await has('.risk-matrix','20:1');
+    assert.equal(await count('.risk-matrix>div'),3);await check('18-matrix');await action('shareProposal',true);
+    await has('.feed','订单状态机 · 架构评审建议');
+    await click('page agenda');await switchTo('chen');await click('group assistant-chen');await send('risk');
+    await has('.decision','09:00');await action('routineTest');
+    await has('.decision','0 tokens');await check('19-rule');await action('routineEnable');
+    await click('page agenda');await has('.schedule-block:last-of-type','风险晨报');await check('20-timeline');
+    await click('night');data=await read();await focus(pending(data,'resolve').id);
+    await has('.decision','记忆冲突待确认卡');await has('.comparison','60%');await has('.comparison','T-'+task(data,'coupon').id);
+    await check('21-conflict');await click('topicEvidence single');await has('.detail-dock','结算引擎一期');await p.keyboard.press('Escape');await decide('new');data=await read();
+    assert.equal(projectTopic(data,'single').status,'superseded');assert.equal(projectTopic(data,'stack').status,'');
+    await check('22-resolved');await p.reload();
+    assert.equal(await p.locator('html').getAttribute('data-theme'),theme);
+    data=await read();assert.equal(data.routines.filter(r=>r.title==='风险晨报'&&r.enabled).length,1);
+    assert.equal(data.tasks.filter(t=>t.dev==='range').length,1);
+    await click('page agenda');await switchTo('lin');await click('page artifacts');await check('23-artifacts');
+    await search('资源库','page library');await has('main','trade-core');await check('24-library');
+    for(const key of ['teams','hub','lab','ops','pack']){
+      await click('govern');await click('page '+key);await check('25-'+key);
+    }
+    await click('govern');await click('audit');await has('#sheetTitle','项目审计记录');await check('26-audit');await p.keyboard.press('Escape');
+    await click('group sales');await click('roomMore');await click('teamConfig sales');await has('.team-page','团队');await check('27-team');
+    await click('group sales');await click('flow sales');await has('.studio','编排');await check('28-flow');await p.keyboard.press('Escape');
+    await click('task 108');await click('control 108');await has('.detail-dock','任务管理');await check('29-manage');
+    assert.deepEqual(errors,[]);
+    console.log(label,'OK · 5 scenarios, role privacy, one decision slot, persistence, governance and legacy entry points');
+  }finally{await p.close()}
+}
+async function main(){
+  if(shots)mkdirSync(shots,{recursive:true});
+  const headless=process.env.CIMI_HEADED!=='1';
+  const browser=await chromium.launch({headless,channel:process.env.BROWSER_CHANNEL||(process.platform==='win32'?'msedge':undefined)});
+  try{
+    console.log(process.env.BROWSER_CHANNEL||'chromium',browser.version(),headless?'headless':'headed',file);
+    await acceptance(browser,1280,'dark',true);
+    for(const w of [1440,1280])for(const theme of ['light','dark'])await acceptance(browser,w,theme);
+  }finally{await browser.close()}
+}
+main().catch(e=>{console.error(e);process.exitCode=1});

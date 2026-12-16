@@ -26,7 +26,7 @@ function paintSheet(){
   const {kind,k,extra,painted,form}=ui.sheet;
   const t=T(k),management=taskTools.includes(kind);
   if(management&&(!t||!owned(t)||kind!=='control'&&!canRead(t)))return closeAll();
-  const v=discussionSheet(kind,k)||refineSheet(kind,k,extra)||journeySheet(kind,k,extra)||operationSheet(kind,k,extra)||details(kind,k,extra)||forms(kind,k,extra)||moreForms(kind,k,extra);
+  const v=buildSheet(kind,k)||memorySheet(kind,k)||routineSheet(kind,k)||discussionSheet(kind,k)||refineSheet(kind,k,extra)||journeySheet(kind,k,extra)||operationSheet(kind,k,extra)||details(kind,k,extra)||forms(kind,k,extra)||moreForms(kind,k,extra);
   if(!v)return closeAll();
   const previous=$('.dock-body'),scroll=previous?.scrollTop||0;
   const title=management?'任务管理':v.title;
@@ -47,7 +47,7 @@ function paintSheet(){
 }
 const chosenUsers=ids=>ids.map(k=>[k,nameOf(k)+' · '+people[k].role]);
 const profiles=Object.keys(people).filter(human);
-const catalog=Object.keys(people).filter(k=>k!=='guest'&&k!=='cimi');
+const catalog=Object.keys(people).filter(k=>k!=='guest'&&k!=='cimi'&&k!=='assistant');
 const area=(title,key,value='',placeholder='',rows=3)=>field(title,`<textarea id="${key}" rows="${rows}" placeholder="${esc(placeholder)}" maxlength="6000">${esc(value)}</textarea>`);
 const field=(title,html)=>`<label class="field"><span>${esc(title)}</span>${html}</label>`;
 const pair=(...a)=>'<div class="pair">'+a.join('')+'</div>';
@@ -60,30 +60,36 @@ const prose=s=>'<p class="prose">'+esc(s)+'</p>';
 const sep='<hr>';
 const versionBy=(t,n)=>t.versions.find(v=>v.n===Number(n));
 const summary=t=>row(dot(t),'<b class="fill cut">T-'+t.id+'　'+esc(t.name)+'</b>',state(t));
-const chooseId=k=>btn('switch '+k,av(k,34)+'<b>'+nameOf(k)+'</b><small>'+people[k].role+'</small>'+spacer+(me()===k?icon('Check',18,'violet'):counter(D.todos.filter(a=>!a.answer&&a.handler===k).length)),'record');
+const chooseId=k=>btn('switch '+k,av(k,34)+'<b>'+nameOf(k)+'</b><small>'+people[k].role+'</small>'+spacer+(me()===k?icon('Check',18,'accent'):''),'record');
 const historyRows=(t,n)=>timeline(t.decisions.filter(a=>a.version===n));
 function details(kind,k,x){
   const t=T(k),r=anyRoom(k);
+  if(kind==='personalBot'){
+    const choices=chosenUsers(catalog.filter(k=>bot(k)&&!people[k].locked));
+    return dialog('添加个人 Bot',select('选择协作者','partnerBot',choices,'nova')+
+      input('会话名称（选填）','partnerName','','默认使用 Bot 名称')+
+      tip('仅当前身份可见。添加已有的 Bot 会重新打开原会话。'),confirmBar('addPartner','进入对话'));
+  }
   if(kind==='identity')return dialog('切换演示身份',tip('切换视角可体验成员的处理权限。每个人都在团队和任务会话中协作。')+profiles.map(chooseId).join(''));
   if(kind==='reset')return dialog('恢复初始样例',prose('将重置本浏览器内所有演示身份的设置、任务、消息和附件。已保存的反馈会保留。'),confirmBar('resetNow','恢复初始数据'));
   if(kind==='chart')return dialog('经营分析 · 第 49 周退货率',trend(true),'',true);
   if(kind==='search'){
     const here=k==='here';
-    return dialog(here?'搜索当前会话':'搜索团队、任务、消息与文件',
-      `<label class="search big">${icon('Search')}<input id="finder" aria-label="搜索内容" placeholder="输入关键词或任务编号" autofocus></label><div id="found">${results('',here)}</div>`,'',true);
+    return dialog(here?'搜索当前会话':'搜索与召唤',
+      `<label class="search big">${icon('Search')}<input id="finder" aria-label="搜索内容" placeholder="搜索命令、团队、任务、消息与文件" autofocus></label><div id="found">${results('',here)}</div>`,'',true);
   }
   if(kind==='profile'){
     const room=anyRoom(x),p=people[k];
     return dialog(bot(k)?'Agent 资料':'成员资料',row(av(k,54),'<div><h2>'+p.name+'</h2><small>'+esc(roles(room,k))+'</small></div>',spacer,label(bot(k)?'Agent Hub':'项目成员','active'))+sep+
-      line(room.team?'所属任务':'所属团队',esc(room.name))+line('可见范围',room.team?'本任务参与者':'团队公共讨论')+
+      line(room.team?'所属任务':'所属团队',esc(room.name))+line('可见范围',room.personal?'仅自己可见':room.team?'本任务参与者':'团队公共讨论')+
       (room.team?room.steps.filter(s=>s.who===k||s.helpers.includes(k)).map(s=>stepLine(room,s)).join(''):'')+
       (bot(k)?tip('通过 Harness 调用。执行范围取决于任务授权、可用资料和剩余预算。'):''),
-      ui.page==='chat'&&context()===room&&ui.tab==='chat'&&el('draft')&&room.members.includes(k)&&owned(room)?spacer+prime('mention '+k,'在'+(room.team?'任务会话':'公共讨论')+'中提及','AtSign'):'');
+      ui.page==='chat'&&context()===room&&ui.tab==='chat'&&el('draft')&&room.members.includes(k)&&owned(room)?spacer+prime('mention '+k,'在'+(room.personal?'个人会话':room.team?'任务会话':'公共讨论')+'中提及','AtSign'):'');
   }
   if(kind==='members'&&discussionOnly(t))return dialog('讨论成员 · '+t.members.length,t.members.map(z=>teamMember(t,z)).join(''),spacer+(canStart(t)?action('inviteDiscussion '+k,'邀请成员','UserRoundPlus'):''));
   if(kind==='members')return dialog((t?'任务成员':'团队成员')+' · '+r.members.length,r.members.map(z=>teamMember(r,z)).join('')+sep+line('协调方式',r.config.lead?nameOf(r.config.lead)+' 负责调度':esc(r.config.mode))+line('响应策略',esc(r.config.policy)),
     (t?link('snapshot '+k,'查看任务编排','Workflow'):link('flow '+k,'编辑协作编排','Workflow'))+spacer+(owned(r)?prime((t?'manage ':'teamConfig ')+k,'管理成员','UsersRound'):''));
-  if(kind==='audit')return dialog('项目审计记录',timeline(D.audit.filter(a=>!T(a.room)||canRead(T(a.room))).map(a=>({...a,kind:nameOf(a.by)+' · '+anyRoom(a.room).name+' · '+a.kind}))));
+  if(kind==='audit')return dialog('项目审计记录',timeline(D.audit.filter(a=>T(a.room)?canRead(T(a.room)):G(a.room)&&projectAccess(G(a.room))).map(a=>({...a,kind:nameOf(a.by)+' · '+anyRoom(a.room).name+' · '+a.kind}))));
   if(kind==='snapshot'){
     const c=t.config;
     return dialog('任务协作编排',summary(t)+sep+line('团队版本','v'+t.ver)+line('编排版本',esc(c.label)+' v'+c.rev)+line('协作模式',esc(c.mode))+line('消息响应',esc(c.policy))+line('运行中调整',esc(adjustOptions.find(o=>o[0]===(c.adjust||'confirm'))[1]))+line('并发 / 预算',c.parallel+' 路 · '+c.limit.toLocaleString()+' tokens')+tip(c.rule)+c.stages.map((s,i)=>heading(row(label('N'+(i+1),!discussionOnly(t)&&t.stage===i?'active':''),esc(s.name),spacer,members(s.actors)),line('协作方式',esc(s.mode))+line('产物',esc(s.goal))+line('放行条件',esc(s.gate))+line('未通过',esc(s.fail)))).join(''),
@@ -102,13 +108,13 @@ function details(kind,k,x){
       (v.input?line('输入依据',esc(v.input)):'')+sep+(v.chart?trend():prose(v.body))+
       (v.data?.startsWith('data:image/')?'<img alt="附件预览" class="preview" src="'+esc(v.data)+'">':'')+
       (is?heading('本版验收依据',prose(v.criteria||t.criteria))+(check?heading('独立验证 · v'+v.n,prose(check.evidence||'正在执行')+line('触发来源',esc(check.sources.join('、')))):'')+heading('验收记录',historyRows(t,v.n)):''),
-      action('download '+k+' '+v.id,'下载','Download')+(!is&&t&&actionable(t)&&!v.data?link('merge '+k+' '+v.id,'模拟并发合并'):'')+spacer+(t?action('task '+k,'任务会话','MessageCircle'):'')+(is&&v===version(t)?mainAction(t):''));
+      action('download '+k+' '+v.id,'下载','Download')+(!is&&t&&actionable(t)&&!v.data?link('merge '+k+' '+v.id,'模拟并发合并'):'')+spacer+(t?action('task '+k,'任务会话','MessageCircle'):'')+(is&&v===version(t)&&!decisionFor(t)&&!t.dev?mainAction(t):''));
   }
   if(kind==='resources'){
     const g=t?G(t.team):r;
     return dialog('团队资料与记忆',tip(t?'明确选择要引用的资料，保留当前版本。':'在团队内共享。引用至任务时保留版本和出处。')+
       heading('共享文件',g.files.map(f=>row(fileLink(g,f),spacer,canReference(t)?link('cite '+k+' '+f.id,'引用'):'')).join('')||'<small>暂无共享文件</small>')+
-      heading('团队记忆',g.memory.map((m,i)=>'<div class="memo">'+row('<b>'+esc(m.title)+'</b>',spacer,canReference(t)?link('remember '+k+' '+i,'引用'):'')+prose(m.body)+'<small>'+esc(m.source)+'</small></div>').join('')||'<small>暂无共享记忆</small>'),
+      heading('团队记忆',referenceTopics(g).map((m,i)=>'<div class="memo">'+row('<b>'+esc(m.title)+'</b>',spacer,canReference(t)?link('remember '+k+' '+i,'引用'):'')+prose(m.body)+'<small>'+esc(m.source)+'</small></div>').join('')||'<small>暂无共享记忆</small>'),
       owned(g)?spacer+action('newMemo '+g.id,'添加记忆','BrainCircuit')+prime('newFile '+g.id,'新建文档','Plus'):'');
   }
 }

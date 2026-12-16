@@ -15,7 +15,7 @@ async function main(){
     const errors=[];
     p.on('pageerror',e=>errors.push(e.stack||e.message));
     const url=pathToFileURL(file).href;
-    const act=key=>p.locator('[data-act="'+key+'"]:visible').first().click();
+    const act=require('./browser-actions.cjs').navigation(p);
     const choose=(id,v)=>p.selectOption('#'+id,v);
     const read=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('cimi.teams.workspace.v5')));
     const task=async id=>(await read()).tasks.find(t=>t.id===id);
@@ -58,7 +58,7 @@ async function main(){
     await act('group sales');
     const shared=await create('核对双十二各渠道销售数据和售后情况，给我一份复盘报告');
     assert.deepEqual(plan(shared),[{who:'atlas',depends:[]},{who:'pico',depends:[]},{who:'echo',depends:[0,1]}]);
-    await act('tab work');await finish(shared,0);
+    await act('detail summary');await finish(shared,0);
     assert.equal((await last()).steps[2].state,'open');
     await finish(shared,1);
     assert.equal((await last()).steps[2].state,'running');

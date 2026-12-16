@@ -44,7 +44,7 @@ function forms(kind,k,x){
       (ready&&!s.who&&qualified(t,s)?prime('take '+sk(t,s),'确认认领'):ready&&s.test?mainAction(t):can?prime('finish '+sk(t,s),bot(s.who)?'模拟完成':'提交完成'):s.handoff?mainAction(t):ready&&human(s.who)?prime('switch '+s.who,'切换为'+nameOf(s.who)):''));
   }
   if(kind==='handoff')return dialog('交接工作项',summary(t)+select('接手人','recipient',chosenUsers(t.members.filter(z=>human(z)&&z!==s.who)))+area('交接内容','note','','列出已完成的工作和剩余部分')+tip('接手人同意后更换工作项执行人，业务负责人和验收人不变。'),confirmBar('requestHand','发起交接'));
-  if(kind==='addWork')return dialog('新增工作项',summary(t)+input('工作内容','subject',t.messages.find(m=>m.id===x)?.body||'')+
+  if(kind==='addWork')return dialog('新增工作项',summary(t)+input('工作内容','subject',findMessage(t,x)?.body||'')+
       select('工作项执行人','worker',[['','开放认领'],...chosenUsers(t.members)])+heading('依赖工作项',boxes(t.steps.map((s,i)=>box('deps',i,esc(s.name)))))+
       heading('完成通知',select('订阅此工作结果的 Agent','notify',[['','无'],...chosenUsers(t.members.filter(bot))])),confirmBar('saveWork','添加工作项'));
   if(kind==='publish'){

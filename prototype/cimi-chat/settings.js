@@ -4,7 +4,7 @@ const checked=k=>$$('input[name="'+k+'"]:checked').map(e=>e.value);
 const projects=(pack=false)=>D.groups.filter(g=>g.enabled&&!g.archived&&owned(g)&&(!pack||g.pack));
 function issueDraftKey(){
   if(ui.page==='desk')return 'desk';
-  if(ui.page==='chat'&&!T())return ui.g;
+  if(ui.page==='chat'&&!T()&&!G()?.personal)return ui.g;
   return '';
 }
 function issueFields(g,m,isPack,adding=false){
@@ -32,12 +32,13 @@ function moreForms(kind,k,x){
   if(['issue','delegate','addToTask'].includes(kind)){
     const pack=kind==='delegate',adding=kind==='addToTask',gs=projects(pack);
     const group=ui.page==='desk'?ui.deskTeam:ui.g;
-    const current=gs.find(z=>z.id===group)||(ui.page==='chat'?null:gs[0]);
+    const chooseTeam=ui.page!=='chat'||G()?.personal;
+    const current=gs.find(z=>z.id===group)||(chooseTeam?gs[0]:null);
     if(!current)return dialog('暂无可用团队',tip('请确认已加入团队，且团队已启用。'),spacer+action('page teams','团队管理'));
     const m=k&&current.messages.find(z=>z.id===k);
     if(adding&&!taskList(current).some(t=>live(t)&&canRead(t)))return dialog('补充到已有任务',tip('当前团队没有你可以补充的任务。'),spacer+action('close','返回'));
     return dialog(pack?'Cimi Pack · 发起委托':adding?'补充到已有任务':'创建任务',
-      (!m&&ui.page!=='chat'?select('接收团队','groupKey',gs.map(z=>[z.id,z.name]),current.id):row(groupMark(current),'<b>'+esc(current.name)+'</b>',spacer,label('公共讨论','active')))+
+      (!m&&chooseTeam?select('接收团队','groupKey',gs.map(z=>[z.id,z.name]),current.id):row(groupMark(current),'<b>'+esc(current.name)+'</b>',spacer,label('公共讨论','active')))+
       '<div id="issueFields">'+issueFields(current,m,pack,adding)+'</div>',confirmBar('doIssue',pack?'确认委托':adding?'确认补充':'创建任务'),true);
   }
   if(kind==='supplement')return dialog('补充信息',summary(t)+area('补充内容','body','','补充信息会同步到公共讨论和任务会话。')+tip('如需更改正式验收条件，请进入任务设置并确认受影响范围。'),confirmBar('sendMore','补充到任务'));

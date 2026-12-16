@@ -58,7 +58,7 @@ function journeyCard(t){
   const title=a?.title||(t.state==='done'?'已完成 · 最终报告 v'+v?.n:t.revise?'按意见修订':stateOf(t));
   const auto=actionable(t)&&t.owner===me()?link('autoPlay '+t.id,t.story.auto?'关闭自动推进':'自动推进',t.story.auto?'Pause':'Play'):'';
   const tools=canRead(t)&&actionable(t)&&!v&&!a&&t.story.phase==='research'?link('quickDraft goods','试填商品要求','PencilLine'):'';
-  return '<div class="next">'+row(icon(a?'Inbox':'SquareCheckBig',18,'violet'),'<b class="fill">'+esc(title)+'</b>',state(t))+
+  return '<div class="next">'+row(icon(a?'Inbox':'SquareCheckBig',18,'accent'),'<b class="fill">'+esc(title)+'</b>',state(t))+
     prose(!t.grant?'相关材料已隔离。':a?.detail||currentTip(t))+'<div class="button-row">'+mainAction(t)+tools+auto+
     (v?link('version '+t.id+' '+v.n,'查看报告 v'+v.n,'FileText'):'')+'</div></div>';
 }
@@ -202,7 +202,7 @@ function journeySheet(kind,k,x){
   if(kind==='acceptReport'&&can)return dialog('确认验收 · v'+v.n,summary(t)+prose(v.criteria)+tip('以这一版作为最终报告，保留尚未证实的事项。通过后关闭待办并完成任务。'),action('version '+id,'返回报告')+spacer+prime('finishReport '+id,'确认通过 v'+v.n));
   return dialog(v.name+' · v'+v.n,reviewBody(t,v),
     action('download '+t.id+' '+v.id,'下载','Download')+spacer+
-    (can?action('editReview '+id,'退回修改')+prime('acceptReport '+id,'验收通过 v'+v.n):v!==version(t)?soft('version '+t.id+' '+version(t).n,'查看最新版本'):current?soft('switch '+current.handler,'切换为'+nameOf(current.handler)):link('task '+t.id,'回到任务')),true);
+    (can?'':v!==version(t)?soft('version '+t.id+' '+version(t).n,'查看最新版本'):current?soft('switch '+current.handler,'切换为'+nameOf(current.handler)):link('task '+t.id,'回到任务')),true);
 }
 function journeyDispatch(cmd,k,x){
   const t=T(k);

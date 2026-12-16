@@ -16,7 +16,7 @@ async function main(){
     p.on('pageerror',e=>errors.push(e.stack||e.message));
     const see=()=>p.locator('body').innerText();
     const has=async text=>assert.ok((await see()).includes(text),'missing '+text);
-    const act=key=>p.locator('[data-act="'+key+'"]:visible').first().click();
+    const act=require('./browser-actions.cjs').navigation(p);
     const dock=key=>p.locator('.detail-dock [data-act="'+key+'"]:visible').first().click();
     const send=()=>p.press('#draft','Enter');
     const fill=(k,v)=>p.fill('#'+k,v);
@@ -42,7 +42,7 @@ async function main(){
       assert.ok(main&&tools&&main.x+main.width<=tools.x+1);
       await noModal();
     };
-    await noModal();
+    await noModal();await act('page desk');
     const input=await p.locator('#desk-text').boundingBox(),rail=await p.locator('.desk-rail').boundingBox();
     assert.ok(input.x+input.width<rail.x);
     assert.match(await p.innerText('.desk-rail'),/我的待办[\s\S]*我参与的任务/);
@@ -51,17 +51,19 @@ async function main(){
     assert.equal(await p.inputValue('#desk-text'),'先留在草稿');
     await act('page tasks mine');assert.equal(await p.innerText('.toolbar .on'),'我参与');await act('page desk');
     await act('checkpoint');await act('acceptReport 001 1');await sideBySide();await dock('finishReport 001 1');
-    await act('task 001');await act('detail people');await act('control 001');await sideBySide();
+    await act('task 001');await act('detail summary');await act('control 001');await sideBySide();
     assert.match(await p.innerText('#dock'),/已完成/);
     await dock('manage 001');assert.equal(await p.locator('#dock [data-act="updateTask"]').count(),0);await has('只供回看');
-    await dock('close');assert.ok(await p.isVisible('.panel [data-act="detail people"].on'));
+    await dock('close');assert.ok(await p.isVisible('.panel [data-act="detail summary"].on'));
     console.log('minimal desk, right rail, saved draft, completed task controls OK');
 
     await act('task 042');
-    for(const tab of ['summary','people','files','context','log']){
+    for(const tab of ['summary','context','log']){
       await act('detail '+tab);
       assert.equal(await p.locator('.panel [data-act^="manage "],.panel [data-act^="control "],.panel [data-act^="snapshot "]').count(),0);
-      assert.equal(await p.locator('.head .task-admin').count(),1);
+      assert.equal(await p.locator('.head [data-act="roomMore"]').count(),1);
+      assert.equal(await p.locator('.panel-top .tabs button').count(),3);
+      assert.equal(await p.locator('.room-main>.tabs').count(),0);
     }
     await act('control 042');await sideBySide();await dock('manage 042');
     await fill('reason','我还在核对');await fill('draft','查一下进度');await send();
@@ -80,7 +82,7 @@ async function main(){
     await act('teamSection resources');assert.match(p.url(),/#team\/sales\/resources/);
     await p.reload();assert.ok(await p.isVisible('#searchResources'));
     await choose('resourceKind','代码库');
-    assert.equal(await p.locator('.team-resources .choice:visible').count(),1);
+    assert.equal(await p.locator('.team-resources .choice:visible').count(),2);
     await check('resource','trade');await act('unbind weekly');
     await act('teamSection basic');await fill('teamName','待核对的团队名');await act('teamSection resources');
     await act('addResource');await sideBySide();await choose('resourceType','文档');

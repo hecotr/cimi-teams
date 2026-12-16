@@ -6,14 +6,14 @@
 .desk{width:min(100%,750px);margin:auto;padding:48px 0 clamp(48px,10vh,125px)}
 .greet{justify-content:center;text-align:center}
 .greet h2{font-size:clamp(22px,2vw,32px);font-weight:600;letter-spacing:-.7px}
-.askbox{margin:25px 0 17px;padding:19px;border-color:#dcdfea;box-shadow:0 3px 6px #20274b04,0 9px 28px #3735680a}
-.desk-send .link{font-size:12px;color:#707790}
+.askbox{margin:25px 0 17px;padding:19px;border-color:var(--stroke);box-shadow:0 3px 6px #00000004,0 9px 28px #0000000a}
+.desk-send .link{font-size:12px;color:var(--subtle)}
 .deskLinks{justify-content:center;gap:10px 23px}
-.deskLinks .link{color:#646b80}
+.deskLinks .link{color:var(--subtle)}
 .desk-bottom{display:flex;justify-content:center;gap:20px;padding:18px;flex-wrap:wrap}
 .desk-bottom .link{font-size:12px;color:var(--muted)}
-.desk-main .link:hover{color:var(--deep)}
-.desk-rail{background:#fcfcfe;border-left:1px solid var(--line);padding:26px clamp(16px,1.7vw,32px)}
+.desk-main .link:hover{color:var(--emphasis)}
+.desk-rail{background:var(--soft);border-left:1px solid var(--line);padding:26px clamp(16px,1.7vw,32px)}
 .desk-rail section+section{border-top:1px solid var(--line);padding-top:23px;margin-top:18px}
 .desk-rail .sect{margin:0 0 9px}
 .desk-rail h3{font-size:15px}
@@ -24,12 +24,12 @@
 .rail-row b{display:block;font-size:13.5px;font-weight:500}
 .rail-row small{margin-top:4px;font-size:12px}
 .rail-row .tag{font-size:11px;padding-inline:5px}
-.rail-row>.ico:last-child{color:#a1a6b3}
+.rail-row>.ico:last-child{color:var(--sub)}
 .rail-row .status{align-self:flex-start;margin-top:3px}
-.resume-review{color:var(--deep);font-weight:500;font-size:12px}
+.resume-review{color:var(--emphasis);font-weight:500;font-size:12px}
 .rail-row:has(.resume-review){background:var(--wash);margin-block:6px}
-.rail-row:has(.resume-review):hover{background:#e6e4ff}
-.home-page>.head .link{font-size:13px;color:#60677c}
+.rail-row:has(.resume-review):hover{background:var(--wash)}
+.home-page>.head .link{font-size:13px;color:var(--subtle)}
 @media(max-width:1110px){
  .desk-main{padding-inline:22px}
  .askbox{padding:15px}
@@ -80,13 +80,13 @@
 
 /* 独立的团队创建与设置页面 */
 .team-page .head h1,.team-page .head .btn{flex-shrink:0}
-.team-body{background:#f9fafe;padding-top:27px}
+.team-body{background:var(--soft);padding-top:27px}
 .team-body .inside{max-width:925px}
 .team-tabs{border-bottom:1px solid var(--line);padding-inline:var(--pad)}
 .team-tabs button{height:49px}
 .team-tabs button span{border-radius:6px;background:var(--soft);padding:0 6px;min-width:19px;font-size:12px;line-height:20px}
-.team-tabs button.on span{color:var(--deep);background:var(--wash)}
-.team-block{padding:24px 28px;background:white;border-radius:15px;border:1px solid #e6e8f1;margin-bottom:19px;overflow-wrap:anywhere}
+.team-tabs button.on span{color:var(--emphasis);background:var(--wash)}
+.team-block{padding:24px 28px;background:var(--paper);border-radius:15px;border:1px solid var(--line);margin-bottom:19px;overflow-wrap:anywhere}
 .team-block h3{font-size:16px}
 .team-block>.sect,.team-resources>.sect{margin-bottom:12px}
 .team-block>.choice{padding:18px 0 0}
@@ -102,14 +102,14 @@
 .team-resources .choice-list .choice{min-height:76px;gap:13px;padding:13px 16px}
 .team-resources .choice-list .choice b{font-size:14px;line-height:1.8}
 .team-resources .choice-list .choice small{font-size:12px}
-.team-resources .choice-list .ico{color:var(--violet)}
+.team-resources .choice-list .ico{color:var(--accent)}
 .resource-search{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 16px}
 .resource-search .search{flex:1;margin:0}
 .resource-search .no-results{width:100%}
 #selectedResources{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:16px 0 22px}
-.picked{color:var(--deep);padding:5px 9px;background:var(--wash);border-radius:7px;font-size:12.5px;overflow-wrap:anywhere}
-.tile>.link[data-act^="bind "]{margin:0 0 15px;color:#626980;font-size:12.5px}
-.tile>.link[data-act^="bind "]:hover{color:var(--deep)}
+.picked{color:var(--emphasis);padding:5px 9px;background:var(--wash);border-radius:7px;font-size:12.5px;overflow-wrap:anywhere}
+.tile>.link[data-act^="bind "]{margin:0 0 15px;color:var(--subtle);font-size:12.5px}
+.tile>.link[data-act^="bind "]:hover{color:var(--emphasis)}
 @media(max-width:700px){
  .team-block{padding:17px}
  .team-tabs{padding-inline:16px}
@@ -132,7 +132,7 @@
 #dock:empty{display:none}
 body:has(#dock:not(:empty)){display:grid;grid-template-columns:minmax(0,1fr) clamp(376px,32vw,500px);grid-template-rows:100dvh}
 body:has(.detail-dock.wide){grid-template-columns:minmax(0,1fr) clamp(416px,36vw,570px)}
-#dock{min-height:0;overflow:hidden;border-left:1px solid var(--line);background:white;--p:clamp(16px,1.6vw,26px)}
+#dock{min-height:0;overflow:hidden;border-left:1px solid var(--line);background:var(--paper);--p:clamp(16px,1.6vw,26px)}
 #dock:has(#feedbackBox) .detail-dock{display:none}
 .detail-dock{height:100%;display:flex;flex-direction:column;min-height:0}
 .dock-title{height:var(--bar);border-bottom:1px solid var(--line);padding:0 var(--p);flex:none}
@@ -158,31 +158,26 @@ body:has(.detail-dock.wide){grid-template-columns:minmax(0,1fr) clamp(416px,36vw
 
 .management-tabs{padding:0 var(--p);justify-content:space-between;border-bottom:1px solid var(--line);flex:none}
 .management-tabs button{font-size:13.5px}
-#feedbackBox{height:100%;padding:22px var(--p);background:white;overflow-wrap:anywhere}
+#feedbackBox{height:100%;padding:22px var(--p);background:var(--paper);overflow-wrap:anywhere}
 #feedbackBox h2{font-size:16px}
 #feedbackBox .endLinks{margin-top:16px}
 #feedbackBox textarea{line-height:1.7;min-height:170px}
 #feedbackBox #notesList{min-height:50vh}
 #feedbackBox #noteStatus{display:block;margin-top:10px}
 body:has(#dock:not(:empty)) #app.has-panel{grid-template-columns:var(--side) minmax(0,1fr)}
-body:has(#dock:not(:empty)) :is(.panel,.panel-veil,.desk-rail,.rail-toggle,.head-pile,.head .record-note span){display:none!important}
+body:has(#dock:not(:empty)) :is(.panel,.panel-veil,.desk-rail,.rail-toggle){display:none!important}
 body:has(#dock:not(:empty)) .desk-grid{grid-template-columns:1fr}
 body:has(#dock:not(:empty)) .head .tools{gap:3px}
-body:has(#dock:not(:empty)) .head .record-note{padding:6px}
 body:has(#dock:not(:empty)) .toolbar{flex-wrap:wrap}
 body:has(#dock:not(:empty)) .page-inner .toolbar .search:not(.preset){width:100%}
 body:has(#dock:not(:empty)) .task-board{grid-template-columns:repeat(2,minmax(0,1fr))}
 body:has(#dock:not(:empty)) .canvas{display:block}
 body:has(#dock:not(:empty)) .inspector{border:0;border-top:1px solid var(--line)}
-body:has(.management-tabs) .task-admin{background:var(--wash);color:var(--deep)}
-@media(max-width:1340px){
-  .task-admin{padding:6px}
-}
 @media(max-width:1250px){
  body:has(#dock:not(:empty)) #app,body:has(#dock:not(:empty)) #app.has-panel{grid-template-columns:minmax(0,1fr)}
  body:has(#dock:not(:empty)) .side{display:none;position:fixed;inset:0 auto 0 0;width:min(86vw,302px);z-index:11}
  body:has(#dock:not(:empty)) .show-nav .side{display:flex}
- body:has(#dock:not(:empty)) .nav-veil{display:block!important;position:fixed;inset:0;background:#1b1e3733;z-index:10}
+ body:has(#dock:not(:empty)) .nav-veil{display:block!important;position:fixed;inset:0;background:#00000033;z-index:10}
  body:has(#dock:not(:empty)) .mobile-nav{display:inline-flex!important}
  body:has(#dock:not(:empty)) .head .desktop{display:none}
 }
@@ -208,7 +203,7 @@ body:has(.management-tabs) .task-admin{background:var(--wash);color:var(--deep)}
 }
 @media(max-width:420px){.dock-body .pair{grid-template-columns:1fr}}
 
-@media(max-width:580px){.task-admin span{display:none}}
+
 @media(min-width:791px) and (max-width:1159px){
  #app.has-panel:not(.previewing){grid-template-columns:minmax(0,1fr) clamp(302px,34vw,347px)}
  .has-panel .panel-veil{display:none!important}
@@ -225,4 +220,120 @@ body:has(.management-tabs) .task-admin{background:var(--wash);color:var(--deep)}
 }
 @media(min-width:791px) and (max-width:1159px){
  body:has(#dock:not(:empty)) #app.has-panel:not(.previewing){grid-template-columns:minmax(0,1fr)}
+}
+
+/* 工作安排与协作者。协作观察窗和操作抽屉互占同一个位置。 */
+:root{--side:clamp(224px,17.6vw,248px);--right:clamp(370px,32.5vw,510px)}
+.side .room{height:41px;padding:0 10px;gap:10px;letter-spacing:0}
+.side .room .cut{flex:0 1 auto}
+.side .room.child{padding-left:26px;height:33px;font-size:13px}
+.side .room.more-rooms{padding-left:15px;color:var(--muted);gap:16px;font-size:13px}
+.side .lookup{margin:2px 0 7px}
+.side .side-label{margin-top:15px;padding-left:11px}
+.side .identity{padding:10px 0 14px 7px}
+.identity button:first-child span{text-align:left}
+.identity b,.identity small{display:block}
+.identity .ib{width:28px}
+.signal{display:inline-block;width:6px;height:6px;border-radius:100%;flex:none;background:var(--muted)}
+.signal.await{background:var(--blue)}
+.signal.risk{background:var(--red)}
+.signal.busy{height:10px;width:1.5px;box-shadow:-3px 2px 0 -0.1px currentColor,3px 2px 0 -0.1px currentColor;border-radius:1px;margin-right:3px;color:var(--muted)}
+.back-room{color:var(--muted);font-size:13px;max-width:142px}
+.head .back-room{flex-shrink:1}
+.back-room:after{content:"/";color:var(--sub);margin-left:4px}
+.back-room:hover{color:var(--ink)}
+.work-switch{display:flex;align-items:center;gap:24px;overflow:auto;flex:none;scrollbar-width:none;border-bottom:1px solid var(--line)}
+.page>.work-switch{padding:0 var(--pad)}
+.work-switch button{height:46px;color:var(--muted);position:relative;flex-shrink:0;font-size:13.5px}
+.work-switch button.on,.work-switch button:hover{color:var(--ink)}
+.work-switch button.on{font-weight:600}
+.work-switch button.on:after{content:'';position:absolute;inset:auto 0 0;height:2px;background:currentColor}
+.agenda-scroll{flex:1;padding:0 var(--pad) 48px}
+.agenda-column{width:min(100%,760px);margin:auto}
+.agenda-column>.sect{margin-top:30px}
+.panel .panel-top>.tabs{margin:0;padding:0;gap:clamp(12px,1.35vw,25px);border-bottom:none;flex-shrink:0}
+.panel-top .tabs button{font-size:13px;height:42px}
+.work-section .step.full{gap:7px}
+.work-section .step.full .tag{display:none}
+.work-section .pose{flex-wrap:wrap}
+.work-section .path{flex-wrap:wrap}
+.work-section .record{padding-inline:2px;gap:8px}
+.work-section .filelink{margin-top:6px}
+.summon{gap:14px;min-height:42px;padding-block:10px}
+@media(max-width:1159px) and (min-width:791px){
+ #app.has-panel:not(.previewing){grid-template-columns:minmax(0,1fr) clamp(325px,37vw,400px)}
+}
+@media(max-width:950px){
+ .panel .panel-top{padding:0 14px;gap:5px}
+ .panel .panel-top>.tabs{gap:14px}
+ .back-room .cut,.back-room:after{display:none}
+ .head .back-room{flex-shrink:0}
+}
+@media(max-width:420px){.panel-top .tabs button{font-size:12.5px}.work-switch{gap:17px}}
+
+/* 同纸窗口。右区展开时正文保留自然列宽。 */
+@media(min-width:791px){
+ :root{--bar:58px;--gap:23px}
+ #app{padding:8px 8px 8px 0}
+ .side{padding-inline:13px}
+ .brand{padding-left:9px;height:55px}
+ .side .identity{padding-bottom:9px}
+ #app>main,.panel{background:var(--paper)}
+ #app>main{border-radius:15px;overflow:hidden}
+ #app.has-panel>main{border-radius:15px 0 0 15px}
+ #app.has-panel>.panel{border-radius:0 15px 15px 0;overflow:hidden}
+ body:has(#dock:not(:empty)) #app{padding-right:0}
+ body:has(#dock:not(:empty)) #app>main{border-radius:15px 0 0 15px}
+ body:has(#dock:not(:empty)) #dock{margin:8px 8px 8px 0;border-radius:0 15px 15px 0}
+ .head{padding-inline:24px 17px}
+}
+.room-main,.page,.panel{background:var(--paper)}
+.side .navitem,.side .room,.side .lookup{border-radius:8px}
+.side .navitem{height:39px;justify-content:flex-start}
+.side .navitem .ico{color:var(--ink)}
+.side .room{color:var(--text);font-size:14px}
+.side .room.child{font-size:13px;color:var(--subtle)}
+.side .room.chosen{color:var(--ink)}
+.indent-icon{transform:rotate(180deg);color:var(--muted)}
+.side .navitem.chosen{font-weight:600}
+.side .side-label{font-size:12px;color:var(--muted);margin-top:18px;min-height:36px;height:37px}
+.side-label .ib,.more-rooms .ico{color:var(--muted)}
+.side-label .ib:hover,.identity .ib:hover{background:var(--current)}
+.side .identity{margin-top:8px}
+.side .identity b{font-size:13.5px;font-weight:550;line-height:20px}
+.side .identity small{font-size:12px;line-height:17px;white-space:nowrap}
+.identity button:first-child{flex:none;white-space:nowrap}
+.side .identity{gap:3px}
+.side .identity button:first-child{gap:7px;flex-shrink:0}
+.head,.panel-top{border-color:var(--line)}
+.head h1{font-size:16px;white-space:nowrap;font-weight:600;letter-spacing:-.15px}
+.head .sub{font-size:12.5px}
+.panel .panel-top>.tabs{align-self:stretch}
+.panel .panel-top>.tabs button{height:100%;font-size:13px}
+.panel .panel-top .ib{color:var(--muted)}
+.panel .line{font-size:13px}
+.panel section:last-child{border-bottom:0}
+.panel .member{height:42px}
+.head .tools{gap:3px}
+.head .link{color:var(--subtle)}
+.head .tools .ib{width:31px;height:31px}
+.dock-title h2{font-size:15px}
+.dock-body .choice span small{display:block;margin-top:3px;line-height:1.6}
+.dock-body .choice>span{min-width:0}
+@media(max-width:790px){
+ .side .brand{padding-left:9px}
+ .side{box-shadow:var(--float)}
+ .head h1{font-size:15px}
+ .panel .panel-top>.tabs{gap:13px}
+ .head .title-line{gap:6px}
+ .page>.work-switch{padding-inline:15px}
+ .scope-select,.agenda .head>.link{display:none}
+}
+@media(max-width:355px){.panel .panel-top>.tabs button{font-size:12px}.panel .panel-top>.tabs{gap:9px}}
+@media(prefers-reduced-motion:reduce){
+ *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
+@media(prefers-contrast:more){
+ :root{--muted:var(--text);--sub:var(--text);--line:var(--stroke)}
+ .avatar,.btn,.composer,.decision{outline:1px solid var(--muted)}
 }

@@ -20,7 +20,7 @@ function editorView(){
      input('退出时触发','hook',s.hook):'';
   return `<main class="page"><header class="head">${navBtn()}${ib('group '+g.id,'ArrowLeft','返回公共讨论')}<h1>协作编排</h1><span class="desktop muted cut">${esc(g.name)}</span>${spacer}<small id="draftStatus" class="desktop">${esc(e.status)}</small>${action('draftFlow','存草稿')}${prime('enableFlow '+g.id,'启用新版','Check')}</header>
     <div class="scroll page-inner studio"><div class="inside">
-      <div class="generate">${icon('Sparkles',20,'violet')}<input id="brief" placeholder="描述流程，例如「供应商资质并行核验，采购确认准入」" value="${esc(e.prompt)}">${soft('generate','生成草稿')}</div>
+      <div class="generate">${icon('Sparkles',20,'accent')}<input id="brief" placeholder="描述流程，例如「供应商资质并行核验，采购确认准入」" value="${esc(e.prompt)}">${soft('generate','生成草稿')}</div>
       <div class="flow-choices">
         <div>${select('协作模式 · 成员怎样配合','mode',Object.keys(collaborationModes),c.mode)}<small id="modeHint">${esc(collaborationModes[c.mode])}</small></div>
         <div>${select('流程编排 · 可选模板','preset',[['','选择模板替换阶段'],...presetsList()])}<small>可从空白流程添加阶段，逐项设置参与者和放行条件。</small></div>
@@ -75,7 +75,7 @@ function flowCommand(cmd,k){
   }else if(cmd==='enableFlow'){
     if(!c.label||!Number.isInteger(c.limit)||c.limit<320||!Number.isInteger(c.parallel)||c.parallel<1)return toast('请核对编排名称、并发数和预算');
     if(!c.lead&&(c.mode==='中心化'||c.policy==='Leader 响应'||c.adjust==='leader'))return toast('请在全局设置中指定协调成员');
-    if(c.mode==='自定义策略'&&!c.rule)return toast('请在全局设置中填写分工规则');
+    if(['自定义策略','Custom'].includes(c.mode)&&!c.rule)return toast('请在全局设置中填写分工规则');
     if(steps.some(s=>!s.name||!s.goal||!s.actors.length||!Number.isInteger(s.rounds)||s.rounds<1||s.actors.some(z=>!g.members.includes(z))))return toast('请补全每个阶段的名称、产物、可用成员和轮数');
     if(steps.some(s=>/部署|发布生产/.test(s.name)&&s.gate!=='人工确认'))return toast('部署阶段需设置人工确认');
     return openSheet(cmd,k);

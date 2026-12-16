@@ -1,12 +1,14 @@
 'use strict';
-const sideNames={summary:'概览',people:'成员与分工',files:'产物',context:'上下文',log:'动态'};
+const sideNames={summary:'任务与交付',log:'轨迹',context:'记忆与上下文'};
 const quickMessages={goods:'请加上退货笔数比前一周增加最多的前 3 款商品。',mixed:'进度如何？顺便把前 3 款改成前 5 款。',status:'现在进度怎么样？需要我做什么？',ask:topicText,order:orderText};
 const pageName=()=>ui.page==='settings'?'Teams 设置 / '+settingsTabs[settingTab(ui.settingsTab)][1]:ui.page==='team'?(ui.teamKey?'团队设置 · '+G(ui.teamKey).name:'创建团队')+' / '+teamSections[ui.teamSection]:ui.page==='chat'?context().name:navPages[ui.page]?.[1]||'协作编排';
 const homeStory=()=>D.tasks.find(t=>t.story&&t.id===D.lastStory&&canRead(t))||D.tasks.find(t=>t.story&&canRead(t));
 const taskOrder=(a,b)=>Number(!live(a))-Number(!live(b))||Number(discussing(a))-Number(discussing(b))||Number(!todos(a).some(z=>z.handler===me()))-Number(!todos(b).some(z=>z.handler===me()))||a.due.localeCompare(b.due)||priorities.indexOf(b.priority)-priorities.indexOf(a.priority);
 function seedWorkspace(){
   hydrateWorkspace();
-  if(D.initialized)return;
+  const needsProject=!G('shop')?.seeded||!D.spaces?.[me()];
+  ensureProject();
+  if(D.initialized){if(needsProject)save();return}
   if(!T('001')&&me()==='lin'&&isEastOrder(G('sales'),orderText)){
     const g=G('sales');
     const t=createJourney(g,post(g,me(),orderText),true);
@@ -38,9 +40,9 @@ function startProduct(){
   const [kind,key,tab]=location.hash.slice(1).split('/');
   if(kind==='team'&&key&&canConfigure(key==='new'?'':key)){
     ui.page='team';ui.teamKey=key==='new'?'':key;ui.teamSection=Object.hasOwn(teamSections,tab)?tab:'basic';ui.teamFrom='page/teams';
-  }else if(kind==='room'&&anyRoom(key)){
+  }else if(kind==='room'&&anyRoom(key)&&(!anyRoom(key).project||owned(anyRoom(key)))){
     const r=anyRoom(key);ui.t=r.team?key:'';ui.g=r.team||key;ui.fold[ui.g]=false;
-    if(ui.t&&['chat','work','files','events'].includes(tab))ui.tab=tab;
+    if(ui.t&&['work','files','events'].includes(tab)){ui.panel=true;ui.sideTab=tab==='events'?'log':'summary';ui.scrollTo=tab}
   }else ui.page=kind==='page'&&Object.hasOwn(navPages,key)?key:preferences().landing;
   if(ui.page==='settings')ui.settingsTab=settingTab(tab);
   if(ui.page==='desk')ui.deskTeam=preferredTeam();
@@ -60,41 +62,30 @@ function afterScreen(){
   if(ui.page==='team')teamCounts();
   if(ui.page==='desk'&&ui.deskTeam)refreshDesk();
   const arrival=el('arrival');
-  if(arrival&&(!preferences().notifyTodo||!mine().some(a=>a.id===arrival.dataset.todo)))arrival.remove();
+  if(arrival&&(!preferences().notifyTodo||ui.page==='chat'&&$('.decision')||!mine().some(a=>a.id===arrival.dataset.todo)))arrival.remove();
   const head=$('.head');
   if(head&&ui.page!=='chat'&&ui.page!=='flow'&&!head.querySelector('[data-act="feedback"]'))head.insertAdjacentHTML('beforeend',ib('feedback','MessageSquarePlus','记录反馈'));
   if(ui.page==='flow'&&head)head.insertAdjacentHTML('beforeend',ib('feedback','MessageSquarePlus','记录反馈',17,'flow-note'));
-  const header=$('.head .tools');
-  if(header)header.insertAdjacentHTML('afterbegin',btn('feedback',icon('MessageSquarePlus',17)+'<span>反馈</span>','ghost record-note','记录反馈'));
+  if(ui.scrollTo){const target=ui.scrollTo;ui.scrollTo='';
+    requestAnimationFrame(()=>$('.panel [data-section="'+target+'"]')?.scrollIntoView({block:'start'}));
+  }
   const chosen=$('.room.chosen');if(chosen&&!ui.showNav)chosen.scrollIntoView({block:'nearest'});
-}
-function attentionBar(t){
-  if(discussing(t)&&canRead(t))return discussionBar(t);
-  const a=todos(t).find(a=>a.handler===me());
-  const text=a?a.title:canRead(t)?currentTip(t):'工作区访问受限';
-  return '<div class="attention '+(a?'need':'')+'">'+icon(a?'BellRing':'CircleDot',15)+'<span class="cut fill" title="'+esc(text)+'">'+esc(text)+'</span>'+
-    (a?link('todo '+a.id,'去处理','ArrowRight'):link('watch '+t.id,t.watch?.includes(me())?'已关注':'关注',t.watch?.includes(me())?'BookmarkCheck':'Bookmark'))+'</div>';
 }
 function taskDetails(t){
   if(!canRead(t))return taskPanel(t);
-  const tab=ui.sideTab||'summary',a=todos(t).find(z=>z.handler===me()),v=version(t);
-  const urgent=a?btn('todo '+a.id,icon('Inbox',16)+'<span class="cut fill">'+esc(a.title)+'</span>'+icon('ChevronRight',15),'urgent'):'';
-  const bar='<section class="summaryStrip">'+row(state(t),spacer,discussionOnly(t)?'':t.due?'<small>'+when(t.due)+' '+esc(t.dueTime||'')+' 前提交</small>':'<small>未设期限</small>')+urgent+'</section>'+tabs(Object.entries(discussionOnly(t)?{...sideNames,people:'成员',files:'资料'}:sideNames),tab,'detail');
-  if(discussionOnly(t))return bar+discussionDetails(t,tab);
-  let body='';
-  if(tab==='summary')body='<section class="meta">'+sect('任务目标')+prose(t.goal)+sect('交付与标准')+prose(t.criteria)+
-    line('承接团队',esc(G(t.team).name))+line('协作模式',esc(t.config.mode))+
-    (currentStage(t)&&currentStage(t).mode!==t.config.mode?line('当前阶段',esc(currentStage(t).name+' · '+currentStage(t).mode)):'')+
-    line('业务负责人',personBtn(t.owner,t))+line('团队协调',esc(coordination(t)))+line('协作验收',personBtn(t.reviewer,t))+line('工作项',link('detail people',t.steps.filter(s=>s.state==='done').length+' / '+t.steps.length+' 已完成','ListChecks'))+
-    line('交付物',v?link('version '+t.id+' '+v.n,v.name+' v'+v.n):'尚未提交')+line('来源',link('source '+t.id,G(t.team).name,'CornerUpLeft'))+'</section>'+
-    (t.story&&actionable(t)?'<section>'+sect('试着发消息')+['status','goods','mixed'].map(k=>btn('quickDraft '+k,icon('PencilLine',14)+esc(quickMessages[k]),'draft-pick')).join('')+'</section>':'');
-  if(tab==='people')body='<section>'+sect('工作项',link('tab work','查看全部'))+t.steps.map(s=>stepLine(t,s)).join('')+'</section><section>'+sect('本任务成员',link('members '+t.team,'团队名册'))+
-    t.members.map(k=>teamMember(t,k)).join('')+(t.story?.matched?tip('Lane 的一次性只读授权已结束。'):'')+'</section>';
-  if(tab==='files')body='<section>'+sect('正式交付',link('tab files','工作区'))+([...t.versions].reverse().map(v=>versionRow(t,v)).join('')||'<small>尚未提交</small>')+'</section><section>'+sect('工作材料')+
-    (t.files.map(f=>fileLink(t,f)).join('')||'<small>暂无工作材料</small>')+'</section>';
-  if(tab==='context')body=contextPanel(t);
-  if(tab==='log')body='<section>'+sect('关键动态',link('tab events','全部记录'))+timeline(t.log.slice(0,10))+'</section>';
-  return bar+body;
+  if(ui.sideTab==='log')return workspace(t,'events');
+  if(ui.sideTab==='context')return contextPanel(t)+groupMemory(G(t.team));
+  if(discussionOnly(t))return discussionDetails(t,'summary')+discussionDetails(t,'people')+workspace(t,'files');
+  const meta=sect('任务目标')+prose(t.goal)+line('负责 / 验收',personBtn(t.owner,t)+' / '+personBtn(t.reviewer,t))+
+    line('截止时间',when(t.due)+' '+esc(t.dueTime||''))+line('交付标准',esc(t.criteria))+
+    line('团队协调',esc(coordination(t)))+line('协作模式',esc(t.config.mode))+
+    (currentStage(t)?line('阶段',esc(currentStage(t).name+' · '+currentStage(t).mode)):'')+
+    line('来源',link('source '+t.id,G(t.team).name,'CornerUpLeft'));
+  return '<section class="meta">'+meta+'</section>'+
+    (t.story&&actionable(t)?'<section>'+sect('试着发消息')+['status','goods','mixed'].map(k=>btn('quickDraft '+k,icon('PencilLine',14)+esc(quickMessages[k]),'draft-pick')).join('')+'</section>':'')+
+    workspace(t,'work')+workspace(t,'files')+
+    '<section>'+sect('本任务成员',link('members '+t.team,'团队名册'))+t.members.map(k=>teamMember(t,k)).join('')+
+    (t.story?.matched?tip('Lane 的一次性只读授权已结束。'):'')+'</section>';
 }
 function messageDetails(m,r){
   if(!m.metric)return '';
@@ -127,7 +118,15 @@ const routes=[
 ];
 const toolRow=(act,i,title,desc,more='')=>btn(act,'<span class="tool-icon">'+icon(i,20)+'</span><span class="fill"><b>'+esc(title)+'</b><small>'+esc(desc)+'</small></span>'+more+icon('ChevronRight',16),'toolRow');
 function guidePage(){
-  return '<div class="intro"><h2>从一条消息开始，或直接进入某项工作</h2><p>操作保存在本机。标有「模拟」的按钮让团队推进一步，你可以先离开，再从任务中心或待办回来。</p></div>'+
+  const demos=[
+    ['morning','晨间简报','切换林越、周航和陈明，从工作安排进入待办。','CalendarDays'],
+    ['quick','订单导出加字段','发送预填需求，补充空值检查，原地验收 Diff。','CodeXml'],
+    ['coupon','优惠券叠加重构','私下推演，带入团队，派生专项并接管、验收和沉淀记忆。','Layers'],
+    ['council','架构并发会诊','周航带三位 Bot 评估订单状态机，补充约束后收口。','MessagesSquare'],
+    ['risk','风险晨报与夜梦','陈明试运行规则并启用，再模拟触发夜梦。','Moon']
+  ];
+  return sect('电商交易平台 · 研发演示')+'<div class="toolGrid">'+demos.map(([key,title,desc,i])=>toolRow('demo '+key,i,title,desc)).join('')+'</div>'+sep+
+    '<div class="intro"><h2>从一条消息开始，或直接进入某项工作</h2><p>操作保存在本机。标有「模拟」的按钮让团队推进一步，你可以先离开，再从任务中心或待办回来。</p></div>'+
     '<div class="toolGrid">'+routes.map(([title,desc,act,i])=>toolRow(act,i,title,desc)).join('')+'</div>'+
     '<div class="button-row endLinks">'+link('identity','切换演示身份','UsersRound')+link('feedback list','查看与导出反馈','MessageSquareText')+spacer+link('reset','恢复初始样例','RotateCcw')+'</div>';
 }
@@ -169,7 +168,7 @@ function productAction(act,node){
     else{ui.route=k;render();el('draft')?.focus()}
     return true
   }
-  if(cmd==='detail'){ui.preview=null;ui.sideTab=k;render();return true}
+  if(cmd==='detail'){closePop();ui.preview=null;ui.sideTab=k;ui.panel=true;render();return true}
   if(cmd==='watch'){
     const t=T(k);t.watch??=[];t.watch=t.watch.includes(me())?t.watch.filter(z=>z!==me()):[...t.watch,me()];refresh();return true
   }
@@ -249,10 +248,11 @@ function downloadText(name,body){
 
 function notifyUser(a){
   if(!D.initialized||!a||a.handler!==me()||a.answer||!preferences().notifyTodo)return;
+  if(ui.page==='chat'&&[context()?.id,focusedWork(context())?.id].includes(a.tid))return;
   el('arrival')?.remove();
   const elNotice=document.createElement('aside');
   elNotice.id='arrival';elNotice.dataset.todo=a.id;elNotice.setAttribute('role','status');
-  elNotice.innerHTML=icon('BellRing',19,'violet')+btn('jumpNotice '+a.id,'<span class="fill"><b class="cut">'+esc(a.title)+'</b><small class="cut">T-'+a.tid+' · 点击处理</small></span>','arrival-link')+ib('dismissNotice','X','暂时关闭通知',16);
+  elNotice.innerHTML=icon('BellRing',19,'accent')+btn('jumpNotice '+a.id,'<span class="fill"><b class="cut">'+esc(a.title)+'</b><small class="cut">T-'+a.tid+' · 点击处理</small></span>','arrival-link')+ib('dismissNotice','X','暂时关闭通知',16);
   document.body.append(elNotice);setTimeout(()=>elNotice.remove(),8500)
 }
 // An opt-in local clock only advances scripted member work. It never answers a todo.
@@ -270,8 +270,8 @@ window.addEventListener('storage',e=>{
   if(e.key!==storeKey||!e.newValue)return;
   let next;try{next=JSON.parse(e.newValue)}catch{return}
   if(!next?.initialized||!Array.isArray(next.tasks))return;
-  D=next;hydrateWorkspace();
-  if(!G()||ui.t&&!T()){ui.t='';ui.g='sales';ui.page='desk'}
+  D=next;hydrateWorkspace();ensureProject();
+  if(!G()||ui.t&&!T()){ui.t='';ui.g='sales';ui.page='agenda'}
   const a=ui.sheet;
   if(a&&taskTools.includes(a.kind)){ui.sheet.form=null;paintSheet()}
   if(a&&['todo','version','editReview','acceptReport'].includes(a.kind)){

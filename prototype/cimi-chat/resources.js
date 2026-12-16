@@ -25,30 +25,32 @@ function resourceChoice(g){
     '<div id="selectedResources"></div>'+
     '<div class="resource-search"><label class="pick-line">'+icon('Filter',15)+'<select id="resourceKind" aria-label="资源类型">'+opt(['全部类型',...Object.keys(resourceIcons)])+'</select></label>'+
       searchField('searchResources','搜索代码库、知识库或文档')+'</div>'+
-    '<div class="choice-list">'+D.library.map(r=>teamResourceOption(r,g?.resources?.some(z=>z.id===r.id))).join('')+'</div></section>';
+    '<div class="choice-list">'+D.library.filter(resourceVisible).map(r=>teamResourceOption(r,g?.resources?.some(z=>z.id===r.id))).join('')+'</div></section>';
 }
 function groupResources(g){
   return '<section>'+sect('团队资源 <small>'+g.resources.length+'</small>',owned(g)?link('bind '+g.id,'配置','Settings2'):'')+
     (owned(g)?g.resources.map(r=>btn('resourceInfo '+r.id,icon(resourceIcons[r.type],16)+'<span class="cut fill">'+esc(r.name)+'</span>'+label(r.version),'resources')).join('')||'<small>尚未绑定资源</small>':'<small>仅团队成员可查看</small>')+'</section>';
 }
+const resourceVisible=r=>!['trade-core','trade-api'].includes(r.id)||owned(G('shop'));
 function referencingTeams(r){
-  return D.groups.filter(g=>g.resources.some(z=>z.id===r.id));
+  return D.groups.filter(g=>projectAccess(g)&&g.resources.some(z=>z.id===r.id));
 }
 function libraryRecords(filter,has){
   if(!canEdit())return blank('当前身份无权查看项目资源');
-  const list=D.library.filter(r=>(filter==='全部'||filter===r.type)&&has(r.type,r.name,r.source,r.version,...referencingTeams(r).map(g=>g.name)));
+  const list=D.library.filter(r=>resourceVisible(r)&&(filter==='全部'||filter===r.type)&&has(r.type,r.name,r.source,r.version,...referencingTeams(r).map(g=>g.name)));
   return '<div class="list-box">'+(list.map(r=>{
     const names=referencingTeams(r).map(g=>g.name);
     return btn('resourceInfo '+r.id,'<span class="docicon">'+icon(resourceIcons[r.type],20)+'</span><div class="fill"><b class="cut">'+esc(r.name)+'</b><small class="cut">'+esc(r.source+' · '+r.version)+'</small></div><span class="desktop cut usage">'+esc(names.join('、')||'尚未绑定')+'</span>'+label(r.type)+icon('ChevronRight',16),'record');
   }).join('')||blank('没有匹配的资源'))+'</div>';
 }
 
-function contextPanel(t){
+function contextPanel(t,origin=''){
   if(!canRead(t))return '';
   const g=G(t.team);
   const fact=(title,body,by,status='已引用',more='')=>'<article class="fact">'+row('<b class="fill">'+esc(title)+'</b>',label(status,status==='待确认'?'waiting':'done'))+prose(body)+'<small>'+esc(by)+'</small>'+more+'</article>';
   const fileFact=(f,status)=>fact(f.name,f.body,nameOf(f.author)+' · v'+f.n+' · '+f.time,status,link('file '+t.id+' '+f.id,'查看原件','FileText'));
-  const facts=[];
+  const facts=(t.observations||[]).map(o=>fact(o.source+' · '+o.authority,o.statement,nameOf(o.by)+' · '+o.at,'已确认'));
+  if(t.dev&&g.parent)for(const memo of g.memory)facts.push(fact(memo.title,memo.body,memo.source,'专项记忆'));
   if(t.id==='042'){
     const chart=t.files.find(f=>f.chart&&f.n===1);
     if(chart)facts.push(fileFact(chart,'已采纳'));
@@ -60,15 +62,16 @@ function contextPanel(t){
     facts.push(fact('华东经营周报 · 两期对比',metricText,'Atlas · 已签收订单 · 两个自然周'+(weekly?' · '+weekly.version:''),'已采纳',input?link('jump '+input.id,'定位核对消息','CornerUpLeft'):''));
   }
   for(const f of t.files){
-    if(f.ref||f.name==='渠道与配送交叉抽样')facts.push(fileFact(f,'已引用'));
+    if(t.dev||f.ref||f.name==='渠道与配送交叉抽样')facts.push(fileFact(f,'已引用'));
     else if(!f.chart&&t.steps.some(s=>s.state==='done'&&s.output===f.body&&s.name===f.name)&&!(t.story&&f.author==='echo'))facts.push(fileFact(f,'核对结果'));
   }
   for(const m of t.memory)facts.push(fact(m.title,m.body,m.source||'团队记忆'));
   for(const r of t.references)facts.push(fact(r.name,r.body,r.type+' · '+r.source+' · '+r.version+' · '+nameOf(r.by)+' '+r.time));
   const messages=t.sources.map(mid=>g.messages.find(m=>m.id===mid)).filter(Boolean);
   const available=t.resources.filter(r=>owned(g)&&g.resources.some(z=>z.id===r.id)&&!(t.story&&r.id==='weekly')&&!t.references.some(x=>x.id===r.id));
-  return '<section>'+sect('检索与核对依据',label(facts.length+' 条'))+
-    (facts.join('')||'<small>暂无已引用的资料或核对结果</small>')+'</section>'+
+  return '<section>'+sect(t.dev?'L1 · 局部引用':'L1 · 检索与核对依据',origin||label(facts.length+' 条'))+
+    (facts.join('')||'<small>'+(g.parent?'仅引用源提案与项目目录，不带入群聊历史。':'暂无已引用的资料或核对结果')+'</small>')+
+    (t.dev&&canReference(t)?link('resources '+t.id,'引用资料','Paperclip'):'')+'</section>'+
     (messages.length?'<section>'+sect('来源消息')+messages.map(m=>btn('source '+t.id+' '+m.id,'<div class="fill"><b class="cut">'+esc(m.body||'附件')+'</b><small>'+esc(nameOf(m.from)+' · '+m.time+' · '+g.name)+'</small></div>'+icon('CornerUpLeft',15),'record')).join('')+'</section>':'')+
     (available.length?'<section>'+sect('尚未引用的团队资源')+'<small>按本任务获准使用的资源范围展示。</small>'+available.map(r=>'<details class="fact"><summary>'+esc(r.name+' · '+r.version)+'</summary>'+prose(r.body)+'<small>'+esc(r.source)+'</small>'+(canReference(t)?link('reference '+t.id+' '+r.id,'引用到本任务','Link2'):'')+'</details>').join('')+'</section>':'');
 }

@@ -13,8 +13,8 @@ const teamDuties=[
 ];
 function assignmentHint(g,cfg){
   const first=cfg.stages[0],lead=cfg.mode==='中心化'&&cfg.lead;
-  const action=lead?'由 '+nameOf(lead)+' 协调分工':cfg.mode==='圆桌讨论'?'成员分别提出意见，再汇总':
-    cfg.mode==='自定义策略'?'按已配置的团队规则分工':'按成员职责分工或开放认领';
+  const action=lead?'由 '+nameOf(lead)+' 协调分工':['圆桌讨论','Council'].includes(cfg.mode)?'成员分别提出意见，再汇总':
+    ['自定义策略','Custom'].includes(cfg.mode)?'按已配置的团队规则分工':'按成员职责分工或开放认领';
   return g.name+'承接任务，'+action+'。'+(first?'「'+first.name+'」阶段采用'+first.mode+'。':'');
 }
 function assignTeamWork(t){
@@ -39,9 +39,10 @@ function assignTeamWork(t){
     post(t,'cimi','当前阶段没有可分工的成员，请检查参与者和授权。');
     log(t,'缺少可用的阶段参与者，已停止派工','分工');return;
   }
-  const split=mode==='圆桌讨论'||mode==='并行协作'||mode==='交叉评审';
+  const council=['圆桌讨论','Council'].includes(mode);
+  const split=council||mode==='并行协作'||mode==='交叉评审';
   if(split){
-    const verb=mode==='圆桌讨论'?'提出意见':mode==='交叉评审'?'独立评审':'提交材料';
+    const verb=council?'提出意见':mode==='交叉评审'?'独立评审':'提交材料';
     // 有明确阶段时以该阶段参与者为准。直接开圆桌时，发起人可在会话中补充意见。
     const members=stage||pool.length===1?pool:pool.filter(k=>k!==t.owner);
     for(const k of members)add((stage?.goal||t.name)+' · '+role(k)+' · '+verb,k);
@@ -49,7 +50,12 @@ function assignTeamWork(t){
       const writer=members.filter(k=>/汇总|报告|撰写/.test(role(k)));
       add('汇总各方意见和分歧',writer.length===1?writer[0]:'',parts.map((_,i)=>start+i),pool);
     }
-  }else if(mode==='自定义策略'){
+  }else if(mode==='BuildReview'&&!stage){
+    const author=pool.find(z=>/开发|实现/.test(role(z)));
+    const reviewer=pool.find(z=>z!==author&&/评审|验证|测试/.test(role(z)));
+    add('实现 · '+t.name,author);
+    add('独立审阅 · '+t.name,reviewer,[start],pool.filter(z=>z!==author));
+  }else if(['自定义策略','Custom'].includes(mode)){
     // 不把自由文本当成已获授权的派工指令。
     add('按团队规则确认分工 · '+t.name,'',[],pool);
   }else{

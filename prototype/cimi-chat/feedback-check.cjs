@@ -16,7 +16,7 @@ async function main(){
     p.on('pageerror',e=>errors.push(e.stack||e.message));
     const see=()=>p.locator('body').innerText();
     const has=async text=>assert.ok((await see()).includes(text),'missing '+text);
-    const act=key=>p.locator('[data-act="'+key+'"]:visible').first().click();
+    const act=require('./browser-actions.cjs').navigation(p);
     const dock=key=>p.locator('.detail-dock [data-act="'+key+'"]:visible').first().click();
     const send=()=>p.press('#draft','Enter');
     const fill=(k,v)=>p.fill('#'+k,v);
@@ -54,7 +54,7 @@ async function main(){
     await p.click('#noteToggle');await p.click('#noteToggle');
     assert.equal(await p.inputValue('#noteText'),'反馈的半句话');await p.click('#noteClose');
 
-    await act('hint ask');const query=await p.inputValue('#desk-text');
+    await act('page desk');await act('hint ask');const query=await p.inputValue('#desk-text');
     await choose('deskTeam','dev');await choose('deskTeam','sales');
     assert.equal(await p.inputValue('#desk-text'),query);
     assert.equal((await team('sales')).messages.length,before.groups.find(g=>g.id==='sales').messages.length);
@@ -63,7 +63,7 @@ async function main(){
     assert.equal(await p.inputValue('#draft'),'原有讨论草稿');
     assert.equal((await read()).tasks.length,before.tasks.length);
     assert.equal((await team('sales')).messages.at(-2).body,query);
-    await p.locator('.group-heading [data-act="switchGroup"]').click();await p.locator('#pop [data-act="group dev"]').click();
+    await p.locator('.side [data-act="switchGroup"]').click();await p.locator('#pop [data-act="group dev"]').click();
     assert.match(p.url(),/#room\/dev/);await fill('draft','开发讨论草稿');
     await p.locator('.head [data-act="switchGroup"]').click();await p.locator('#pop [data-act="group sales"]').click();
     assert.equal(await p.inputValue('#draft'),'原有讨论草稿');
@@ -77,11 +77,15 @@ async function main(){
     }
     console.log('workspace upgrade, feedback drafts, direct public chat, switcher and invitations OK');
 
-    await act('task 001');await act('detail files');await fill('draft','当前进展如何？');
+    await act('task 001');await act('detail summary');
+    assert.equal(await p.locator('#draft').count(),0);
+    await fill('decisionNote','请补充改善建议');await p.locator('.decision .reject-note').click();
+    assert.equal(await p.inputValue('#reason'),'请补充改善建议');
+    await dock('returnReport 001 1');await fill('draft','当前进展如何？');
     await p.locator('.panel .filelink',{hasText:'汇总一页报告'}).first().click();await noDialog();
     assert.match(await panel(),/5% 升至 8%/);assert.ok(await p.isEditable('#draft'));
     await send();assert.match(await p.innerText('.feed'),/最近记录/);assert.match(await panel(),/汇总一页报告/);
-    await act('endPreview');assert.ok(await p.isVisible('.panel [data-act="detail files"].on'));
+    await act('endPreview');assert.ok(await p.isVisible('.panel [data-act="detail summary"].on'));
     await p.locator('.panel [data-act="version 001 1"]').click();await noDialog();
     await p.locator('.preview-scroll details summary').first().click();await fill('draft','任务进度如何？');await send();
     assert.ok(await p.isVisible('.preview-scroll details[open]'));

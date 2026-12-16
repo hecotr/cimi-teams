@@ -15,7 +15,7 @@ async function main(){
     const errors=[];
     p.on('pageerror',e=>errors.push(e.stack||e.message));
     const url=pathToFileURL(file).href;
-    const act=key=>p.locator('[data-act="'+key+'"]:visible').first().click();
+    const act=require('./browser-actions.cjs').navigation(p);
     const choose=(id,v)=>p.selectOption('#'+id,v);
     const read=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('cimi.teams.workspace.v5')));
     const sales=async()=>(await read()).groups.find(g=>g.id==='sales').messages;
@@ -63,7 +63,7 @@ async function main(){
     await act('identity');await act('switch lin');
     assert.equal(await p.inputValue('#shortcut'),'ctrl');await p.check('#suggestions');
     await choose('shortcut','enter');await act('group sales');
-    assert.deepEqual((await read()).groups[0].config,original.groups[0].config);
+    assert.deepEqual((await read()).groups.find(g=>g.id==='sales').config,original.groups.find(g=>g.id==='sales').config);
     console.log('Teams settings, responsive sections, persistence, views, toggles and identities OK');
 
     const replies=(await sales()).filter(m=>m.metric);

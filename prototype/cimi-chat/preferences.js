@@ -5,7 +5,7 @@ function preferences(){
   const legacy=D.prefs??={};
   legacy.users??={};
   return legacy.users[me()]??={
-    landing:'desk',deskTeam:'',showRail:!legacy.deskFold,panel:legacy.panel!==false,
+    landing:'agenda',deskTeam:'',showRail:!legacy.deskFold,panel:legacy.panel===true,
     messageSide:legacy.messageSide?.[me()]||'right',shortcut:legacy.ctrl?'ctrl':'enter',suggestions:true,
     tasks:'list',artifacts:'list',notifyTodo:true,badges:true
   };
@@ -25,7 +25,7 @@ function settingsPage(){
   const jump=(act,name,help,i)=>btn(act,icon(i,19)+'<span class="fill"><b>'+name+'</b><small>'+help+'</small></span>'+icon('ChevronRight',16),'pref-row pref-link');
   const group=(title,body)=>'<section class="pref-group"><h3>'+title+'</h3>'+body+'</section>';
   const content={
-    general:()=>group('打开 Teams',inputRow('landing','默认首页','从指定链接进入时，直接打开对应页面。',[['desk','工作台'],['todo','我的待办'],['tasks','任务中心']])+
+    general:()=>group('打开 Teams',inputRow('landing','默认首页','从指定链接进入时，直接打开对应页面。',[['agenda','工作安排'],['desk','工作台'],['todo','我的待办'],['tasks','任务中心']])+
       inputRow('deskTeam','工作台默认团队','在工作台发送前，仍可切换团队。',[['','自动推荐团队'],...projects().map(g=>[g.id,g.name])]))+
       group('桌面布局',inputRow('showRail','工作台显示「我的工作」','在输入框右侧查看待办和参与的任务。')+
         inputRow('panel','默认展开会话侧栏','查看团队空间或当前任务的详情。'))+
@@ -33,12 +33,12 @@ function settingsPage(){
     chat:()=>group('消息显示',inputRow('messageSide','我的消息位置','适用于公共讨论和任务会话。',[['right','右侧（默认）'],['left','左侧（全部靠左）']])+
       '<div class="pref-example" aria-label="消息位置预览"><div>'+av('atlas',25)+'<span>上周退货率为 8%。</span></div>'+
       '<div class="sample-mine">'+av(me(),25)+'<span>和前一周比怎么样？</span></div></div>')+
-      group('输入与发送',inputRow('shortcut','发送快捷键','Shift + Enter 始终可以换行。',[['enter','Enter'],['ctrl','Ctrl / ⌘ + Enter']])+
+      group('输入与发送',inputRow('shortcut','发送快捷键','运行中 Enter 温和补充，⌘ / Ctrl + Enter 立即插话。Shift + Enter 换行。',[['enter','Enter'],['ctrl','Ctrl / ⌘ + Enter']])+
         inputRow('suggestions','显示下一步建议','在查询结果下方推荐后续操作，点选后填入草稿。')),
     tasks:()=>group('默认视图',inputRow('tasks','任务中心','每次进入时使用此视图。',[['list','列表'],['board','看板'],['teams','按团队']])+
         inputRow('artifacts','交付物','选择如何浏览报告、文件和版本。',[['list','列表'],['teams','按团队']]))+
       group('待办通知',inputRow('notifyTodo','显示站内提醒','收到新待办时在页面上方提醒。关闭后仍可在「我的待办」处理。')+
-        inputRow('badges','显示侧栏待办标记','在左侧导航显示待办数量和任务旁的圆点。')),
+        inputRow('badges','显示侧栏待办标记','在工作安排旁显示计数，在协作者旁显示状态点。')),
     account:()=>group('当前账号',btn('identity',av(me(),37)+'<span class="fill"><b>'+esc(nameOf(me()))+'</b><small>'+esc(people[me()].role)+'</small></span>切换演示身份'+icon('ChevronRight',16),'pref-row pref-link'))+
       group('我的内容',jump('page saved','我的收藏','查看收藏的会话消息。','Bookmark')+
         jump('feedback list','我的反馈','查看、复制或导出本浏览器内的反馈。','MessageSquarePlus'))+
@@ -54,12 +54,13 @@ function settingsPage(){
 }
 function preferencesAction(cmd,k){
   if(cmd==='settings'){
+    closePop();
     if(ui.page!=='settings')goPage('settings');
     else if(ui.showNav){ui.showNav=false;render()}
     return true;
   }
   if(cmd==='settingsBack'){
-    if(history.state?.fromTeams)history.back();else goPage('desk');
+    if(history.state?.fromTeams)history.back();else goPage('agenda');
     return true;
   }
   if(cmd==='settingsTab'){

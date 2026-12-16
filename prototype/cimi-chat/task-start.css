@@ -1,21 +1,21 @@
 .start-options{display:grid;grid-template-columns:1fr 1fr;gap:10px;border:0;margin:18px 0 0;padding:0}
-.start-options legend{padding:0;margin-bottom:8px;font-size:13px;color:#555b6e;font-weight:500}
+.start-options legend{padding:0;margin-bottom:8px;font-size:13px;color:var(--text);font-weight:500}
 .start-options label{position:relative;cursor:pointer}
 .start-options input{position:absolute;top:13px;right:12px;margin:0;cursor:pointer}
-.start-options label>span{display:grid;grid-template-columns:16px 1fr;gap:5px 8px;align-items:center;padding:11px 12px;border:1px solid #e1e3ec;border-radius:11px;height:100%}
+.start-options label>span{display:grid;grid-template-columns:16px 1fr;gap:5px 8px;align-items:center;padding:11px 12px;border:1px solid var(--line);border-radius:11px;height:100%}
 .start-options b{padding-right:14px;font-size:14px}
 .start-options small{grid-column:1/-1;font-size:12px}
-.start-options label:hover>span{border-color:#b9b5ed}
-.start-options input:checked+span{border-color:#8780f3;background:#f5f4ff;color:var(--deep)}
-.start-options input:focus-visible+span{outline:2px solid var(--violet);outline-offset:2px}
-.assignment-hint,.start-note{color:#71778c;font-size:12px;line-height:1.65;margin-top:8px}
-.start-note{margin-top:14px;background:#f6f7fc;border-radius:9px;font-size:13px;padding:12px 14px;color:#59627c}
-.tag.pending{color:#4b5eb9;background:#edf1ff}
-.status.pending{color:#6373c2}
-.discussion-bar{background:#f3f5ff;color:#515d89;gap:14px;padding-block:7px}
+.start-options label:hover>span{border-color:var(--stroke)}
+.start-options input:checked+span{border-color:var(--sub);background:var(--soft);color:var(--emphasis)}
+.start-options input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
+.assignment-hint,.start-note{color:var(--subtle);font-size:12px;line-height:1.65;margin-top:8px}
+.start-note{margin-top:14px;background:var(--soft);border-radius:9px;font-size:13px;padding:12px 14px;color:var(--subtle)}
+.tag.pending{color:var(--accent);background:var(--soft)}
+.status.pending{color:var(--accent)}
+.discussion-bar{background:var(--soft);color:var(--subtle);gap:14px;padding-block:7px}
 .discussion-bar .btn{min-height:29px;padding:3px 11px;font-size:12px}
-.discussion-bar .link{color:#626783}
-.discussion-bar .link:hover{color:var(--deep)}
+.discussion-bar .link{color:var(--subtle)}
+.discussion-bar .link:hover{color:var(--emphasis)}
 @media(max-width:520px){
  .discussion-bar{gap:9px}
  .discussion-bar .btn{padding:3px 9px;flex:none}

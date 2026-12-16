@@ -31,6 +31,7 @@ function sendDesk(k){
   const g=projects().find(g=>g.id===k),body=val('desk-text');
   if(!g)return toast('请重新选择可用团队');
   if(!body)return goRoom(k);
+  if(decisionFor(g))return toast('团队有等待确认的决定，已保留工作台草稿');
   // 不带入该会话暂存的引用、附件或草稿。
   const draft=D.drafts[k]||'',pending=context()===g&&{attachments:ui.attachments,reply:ui.reply};
   ui.attachments=[];ui.reply=null;ui.route='';ui.deskTeam='';D.drafts.desk='';
@@ -42,7 +43,7 @@ function sendDesk(k){
 }
 function switchMenu(node){
   if(ui.pop==='team-menu')return closePop();
-  const groups=D.groups.filter(g=>g.enabled&&!g.archived);
+  const groups=D.groups.filter(visibleGroup);
   pop(node,'<div class="picker-title">切换到公共讨论</div>'+groups.map(g=>btn('group '+g.id,groupMark(g,26)+'<span class="cut">'+esc(g.name)+'</span>'+spacer+(g===G()&&!T()&&ui.page==='chat'?icon('Check',16):''),'option')).join('')+item('page teams','团队管理','Settings2'),'team-menu');
 }
 
@@ -59,7 +60,7 @@ function showPreview(kind,k,x){
   if(!same)goRoom(k);
   const origin=ui.preview?.origin||{tab:ui.tab,panel:ui.panel,scroll:$('.panel-body')?.scrollTop||0};
   ui.preview={kind,k,x,origin};ui.panel=true;ui.tab='chat';ui.showNav=false;
-  if(!same&&r.team)ui.sideTab='files';
+  if(!same&&r.team)ui.sideTab='summary';
   render(origin.tab!=='chat');
 }
 function previewPanel(){
@@ -87,7 +88,7 @@ function endPreview(){
 // 列表、分组、看板共享相同的团队范围、搜索与状态筛选。
 function viewTools(k){
   const list=[['list','列表','List'],...(k==='tasks'?[['board','看板','LayoutGrid']]:[]),['teams','按团队','UsersRound']];
-  const teams=D.groups.filter(g=>k!=='artifacts'||D.tasks.some(t=>t.team===g.id&&canRead(t)&&t.versions.length));
+  const teams=D.groups.filter(projectAccess).filter(g=>k!=='artifacts'||D.tasks.some(t=>t.team===g.id&&canRead(t)&&t.versions.length));
   return '<div class="view-controls"><div class="segments">'+list.map(([id,title,i])=>btn('view '+id,icon(i,15)+title,id===ui.view?'selected':'')).join('')+'</div>'+
     '<label class="pick-line">'+icon('Filter',14)+'<select id="teamFilter" aria-label="按团队筛选">'+opt([['','全部团队'],...teams.map(g=>[g.id,g.name])],ui.teamFilter)+'</select></label>'+
     spacer+(k==='tasks'?link('page todo','我的待办','Inbox'):'')+'</div>';
@@ -136,6 +137,7 @@ document.addEventListener('change',e=>{
 });
 
 const collaborationModes={
+  Smart:'按目标匹配成员，日常讨论以真人为主。',BuildReview:'实现后交给独立成员验证。',Council:'成员并发审阅后汇总意见。',Custom:'使用团队自定义流程。',
   '去中心化':'成员按职责匹配或自主认领，按依赖协作。',
   '中心化':'由协调成员拆分工作、分派任务并汇总。',
   '圆桌讨论':'成员独立给出意见，再汇总分歧和结论。',
@@ -168,6 +170,6 @@ document.addEventListener('change',e=>{
   }
   if(el('coordinator')){
     el('coordinator').hidden=mode!=='中心化';
-    el('customRules').hidden=mode!=='自定义策略';
+    el('customRules').hidden=!['自定义策略','Custom'].includes(mode);
   }
 });

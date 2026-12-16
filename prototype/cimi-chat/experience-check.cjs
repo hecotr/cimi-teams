@@ -15,9 +15,9 @@ async function main(){
     p.on('pageerror',e=>errors.push(e.stack||e.message));
     const see=()=>p.locator('body').innerText();
     const has=async text=>assert.ok((await see()).includes(text),'missing '+text);
-    const act=key=>p.locator('[data-act="'+key+'"]:visible').first().click();
+    const act=require('./browser-actions.cjs').navigation(p);
     const first=prefix=>p.locator('[data-act^="'+prefix+'"]:visible').first().click();
-    const primary=()=>p.locator('.next .primary:visible').first().click();
+    const primary=()=>require('./browser-actions.cjs').nextWork(p);
     const dock=key=>p.locator('.detail-dock [data-act="'+key+'"]:visible').first().click();
     const send=()=>p.press('#draft','Enter');
     const fill=(k,v)=>p.fill('#'+k,v);
@@ -31,18 +31,20 @@ async function main(){
       }
     };
     await p.goto(pathToFileURL(file).href);
-    await has('继续验收');await sizes('home');
+    await has('需要我拍板');await sizes('agenda');
     if(process.env.CIMI_CAPTURE==='1'){
       await set(1440,900);await p.waitForTimeout(250);
       await p.screenshot({path:path.join(__dirname,'shots/desk.png')});
     }
+    await act('page desk');await has('继续验收');await sizes('home');
     await act('checkpoint');await sizes('report');await has('退回修改');
-    await act('editReview 001 1');await dock('feedback');
+    await p.locator('.decision .reject-note').click();await dock('feedback');
     await fill('noteText','希望对着报告改');await p.click('#noteSave');
     await act('returnReport 001 1');await has('返工中');await next(2);await has('退回意见');
     const preview=key=>p.locator('.preview-panel [data-act="'+key+'"]').first().click();
-    await preview('version 001 1');assert.equal(await p.locator('.preview-panel [data-act^="acceptReport"]').count(),0);
-    await preview('version 001 2');await preview('acceptReport 001 2');await dock('finishReport 001 2');
+    await preview('version 001 1');assert.equal(await p.locator('[data-act^="acceptReport"]').count(),0);
+    await has('查看待验收 v2');
+    await p.locator('.decision [data-act="version 001 2"]').click();await act('acceptReport 001 2');await dock('finishReport 001 2');
     await p.reload();await has('任务已结束');await sizes('room');
     await act('page guide');await act('feedback list');await has('我的反馈 · 1');
     assert.match(await p.inputValue('#notesList'),/T-001.*退回修改/);
@@ -53,13 +55,14 @@ async function main(){
     assert.equal(await p.locator('.modal').count(),0);
     await act('quickDraft order');
     assert.match(await p.inputValue('#draft'),/查清华东/);
-    await send();await act('task 306');await next();await first('storyYes ');
+    await send();await p.locator('.receipt .open-room').last().click();await next();await first('storyYes ');
     await act('quickDraft goods');await send();await next();await first('storyYes ');
     await act('policy');await act('setPolicy 3');await act('quickDraft mixed');await send();
     await has('最近记录');await has('调整为前 5 款');
     await next();await first('storyYes ');await next(2);await first('storyYes ');await next(2);
     await p.reload();await next();await has('折叠伞');await preview('endPreview');
-    await act('detail log');await act('detail people');await act('detail files');
+    await act('detail log');await act('detail summary');
+    for(const section of ['work','files'])assert.ok(await p.isVisible('.panel [data-section='+section+']'));
     await act('page tasks');await p.goBack();await has('华东退货分析报告');
     console.log('query, group handoff, mixed messages, expert, navigation OK');
 
@@ -84,9 +87,9 @@ async function main(){
     await act('doRelease dev');await act('service dev');await act('doService dev');await has('受理');await dock('close');
     await act('page lab');await act('evaluation');await act('compare');await has('23 分钟');await dock('close');
     await act('policyTest');await act('simulatePolicy');await has('Atlas');await dock('close');
-    await act('task 042');await act('tab work');await act('adapt 042');await act('doAdapt 042');
+    await act('task 042');await act('detail summary');await act('adapt 042');await act('doAdapt 042');
     await act('commitAdapt 042');await has('物流抽样');
-    await act('tab files');await first('file 042 ');await first('merge 042 ');await first('mergeFile 042 ');await has('v2');
+    await act('detail summary');await first('file 042 ');await first('merge 042 ');await first('mergeFile 042 ');await has('v2');
     for(const k of ['teams','lab','hub','todo','tasks','artifacts','library']){await act('page '+k);await sizes(k)}
     await act('group sales');await sizes('group');await act('flow sales');await sizes('flow');
     await act('trial sales');await sizes('trial');await dock('close');

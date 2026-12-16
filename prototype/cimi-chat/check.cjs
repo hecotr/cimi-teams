@@ -16,9 +16,9 @@ async function main(){
     const view=(width,height)=>p.setViewportSize({width,height});
     await p.goto(url+'#room/sales');
     const assert=require('assert').strict;
-    const v=act=>click('[data-act="'+act+'"]:visible');
+    const v=require('./browser-actions.cjs').navigation(p);
     const dock=act=>click('.detail-dock [data-act="'+act+'"]:visible');
-    const next=()=>click('.next .primary');
+    const next=()=>require('./browser-actions.cjs').nextWork(p);
     const fill=(id,value)=>p.fill('#'+id,value);
     const read=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('cimi.teams.workspace.v5')));
     const extract=async key=>(await read()).tasks.find(t=>t.id===key);
@@ -32,13 +32,15 @@ async function main(){
     const approve=async()=>click('.detail-dock [data-act^="approve "]');
     const deny=async()=>click('.detail-dock [data-act^="deny "]');
 
+    const baseline=await read(),freshId=String(baseline.serial+1);
     // Sales analysis and public message routing
     await click('.receipt [data-act^="claim "]');
     await click('.detail-dock [data-act^="take "]');
     assert.equal((await extract("042")).steps[2].who,"lin");
     await click('.open-room[data-act="task 042"]');
-    await v("tab work");
-    await v("tab chat");
+    await v('detail summary');
+    assert.ok(await p.locator('.panel [data-section=work]').isVisible());
+    await v('panel');
     for(let i=0;i<2;i++){await next();await click('.detail-dock [data-act^="finish "]')}
     assert.equal((await extract("042")).dispute,'open');
     await next();
@@ -63,24 +65,24 @@ async function main(){
     console.log('sales OK');
     await reset();
     await enter("先了解一下项目背景");
-    assert.equal((await read()).groups[0].messages.length,7);
+    assert.equal((await read()).groups.find(g=>g.id==='sales').messages.length,7);
     await enter("T-042 进度如何？");
-    assert.equal((await read()).groups[0].messages.at(-1).fast,true);
+    assert.equal((await read()).groups.find(g=>g.id==='sales').messages.at(-1).fast,true);
     await enter("@Atlas 查清物流投诉，提交一份分析报告。");
-    assert.equal((await read()).tasks.length,10);
-    await enter("补充到 T-306 按实际签收日计算");
-    assert.equal((await extract("306")).sources.length,2);
-    await v('task 306');
-    await v('source 306');
+    assert.equal((await read()).tasks.length,baseline.tasks.length+1);
+    await enter("补充到 T-"+freshId+" 按实际签收日计算");
+    assert.equal((await extract(freshId)).sources.length,2);
+    await v('task '+freshId);
+    await v('source '+freshId);
     await v('issue');
     await fill('subject','漏斗复核');
     await dock('doIssue');
-    assert.equal((await read()).tasks.length,11);
+    assert.equal((await read()).tasks.length,baseline.tasks.length+2);
     console.log('messaging OK');
     await reset();
 
     // Verification by version, collaboration review and Pack acceptance
-    await v('toggle dev');
+    await v('group dev');
     await v('task 108');
     const run = async n=>{
     await next();
@@ -153,19 +155,19 @@ async function main(){
     await p.check('[name="roster"][value="sage"]');
     await dock('updateTask');
     assert((await extract('042')).members.includes('sage'));
-    assert(!(await read()).groups[0].members.includes('sage'));
-    await v('tab files');
+    assert(!(await read()).groups.find(g=>g.id==='sales').members.includes('sage'));
+    await v('detail summary');
     await v('newFile 042');
     await fill('subject','内部文件');
     await fill('body','华东仓');
     await dock('writeDoc');
-    await match('.work-area','内部文件');
+    await match('.panel [data-section=files]','内部文件');
     await v('resources 042');
     await click('.detail-dock [data-act^="cite "]');
-    await match('.work-area','经营指标');
+    await match('.panel [data-section=files]','经营指标');
     await v('task 043');
-    await v('tab files');
-    assert(!(await p.innerText('.work-area')).includes('内部文件'));
+    await v('detail summary');
+    assert(!(await p.innerText('.panel [data-section=files]')).includes('内部文件'));
     await v('page todo');
     await p.locator('#pageContent .record').filter({hasText:'周报模板'}).first().click();
     await dock('close');
@@ -184,14 +186,14 @@ async function main(){
     await v('draftFlow');
     await v('enableFlow sales');
     await dock('activate');
-    assert.equal((await read()).groups[0].config.stages[1].name,'资质复核');
+    assert.equal((await read()).groups.find(g=>g.id==='sales').config.stages[1].name,'资质复核');
     assert.equal((await extract('042')).config.stages.length,0);
     await v('issue');
     await fill('subject','新供应商核对');
     await dock('doIssue');
-    assert.equal((await extract('306')).config.stages[1].name,'资质复核');
+    assert.equal((await extract(freshId)).config.stages[1].name,'资质复核');
     await v('page lab');await v('page pack');for(let i=0;i<2;i++){await v('delegate');await fill('packID','PK-DEMO');await fill('delegation','DL-DEMO');await fill('subject','测试交付委托');await dock('doIssue');await v('page lab');await v('page pack')}
-    assert.equal((await read()).tasks.length,11);
+    assert.equal((await read()).tasks.length,baseline.tasks.length+2);
     await v('page teams');
     await click('main [data-act=createGroup]');
     await fill("teamName","数据核对组");
@@ -205,7 +207,7 @@ async function main(){
     await reset();
 
     // Revalidation, role changes, public mentions and mobile navigation
-    await v("toggle buy");
+    await v("group buy");
     await v("task 201");
     await next();
     await click('.detail-dock [data-act^="finish "]');
@@ -248,7 +250,7 @@ async function main(){
     await dock("mention lan");
     await p.keyboard.insertText('进度如何？');
     await p.press('#draft','Enter');
-    assert.equal((await read()).groups[0].messages.at(-1).from,"lin");
+    assert.equal((await read()).groups.find(g=>g.id==='sales').messages.at(-1).from,"lin");
     await v("search");
     await fill("finder","T-108");
     await click("#found .record");
