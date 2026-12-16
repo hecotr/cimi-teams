@@ -114,7 +114,7 @@ function updateDraft(){
 }
 function menus(cmd,k,node){
   const r=context(),t=T(),m=r.messages.find(m=>m.id===k);
-  if(cmd==='newMenu')return pop(node,item('issue','创建任务','SquareCheckBig')+item('createGroup','创建团队','UsersRound')+item('page saved','我的收藏','Bookmark'));
+  if(cmd==='newMenu')return pop(node,item('issue','创建任务','SquareCheckBig')+item('createGroup','创建团队','UsersRound')+item('page hub','浏览团队服务','Globe')+item('page guide','体验指南','BookOpen'));
   if(cmd==='msgMenu')return pop(node,(el('draft')?item('reply '+k,'引用回复','Reply')+item('react '+k,'点赞','SmilePlus')+
     (t?discussionOnly(t)?'':item('addWork '+t.id+' '+k,'转为工作项','ListPlus'):item('issue '+k,'创建任务','SquareCheckBig')+item('addToTask '+k,'补充到已有任务','ListPlus'))+
     item('pin '+k,r.pin===k?'取消置顶':'置顶消息','Pin'):'')+

@@ -40,7 +40,6 @@ function attentionAction(a){
 function attentionCard(a){
   const t=T(a.tid);if(!t)return '';
   return `<article class="attention-card" data-kind="${esc(a.kind)}">
-    <div class="glass-card-slot" aria-hidden="true"></div>
     <div class="ac-body">
       <div class="ac-top">${label(attentionKind(a),'active')}${spacer}<small>${esc(a.due)} 前</small></div>
       <b class="ac-title cut">${esc(a.title)}${a.version?' v'+a.version:''}</b>
@@ -133,7 +132,7 @@ function deskFilters(){
       ${D.groups.filter(g=>g.enabled&&!g.archived).map(g=>`<option value="${esc(g.id)}" ${ui.deskTeamFilter===g.id?'selected':''}>${esc(g.name)}</option>`).join('')}
     </select></label>
     ${spacer}
-    <div id="workViewTabs"></div>
+    <div class="segments desk-view-seg">${[['list','列表','List'],['board','看板','LayoutGrid'],['teams','按团队','UsersRound']].map(([id,title,i])=>btn('view '+id,icon(i,15)+title,id===ui.view?'selected':'')).join('')}</div>
   </div>`;
 }
 function dashboard(){
@@ -142,7 +141,6 @@ function dashboard(){
   const date=new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'});
   const teams=homeTeams();
   if(!teams.some(g=>g.id===ui.deskTeam))ui.deskTeam='';
-  const teamOptions=JSON.stringify([{value:'',label:'自动推荐团队'},...teams.map(g=>({value:g.id,label:g.name}))]);
   return `<main class="page home-page">
     <header class="head desk-head">${navBtn()}
       <div class="desk-title"><h1>工作台</h1><small>${date}</small></div>${spacer}
@@ -158,15 +156,15 @@ function dashboard(){
           <div class="askbox">
             <textarea id="desk-text" maxlength="500" rows="2" aria-label="输入问题或描述任务" placeholder="想交给团队什么事？输入问题或描述期望的结果…">${esc(D.drafts.desk||'')}</textarea>
             <div class="desk-send">
-              <div id="deskTeamMount" data-value="${esc(ui.deskTeam)}" data-options="${esc(teamOptions)}"></div>
-              <div id="deskNewMount"></div>
+              ${deskPicker()}
+              ${btn('newMenu',icon('Plus',16)+'新建','btn ghost desk-new-btn','新建任务、团队或浏览服务')}
               ${link('hint ask','试填退货率问题','Sparkles')}
               ${spacer}
-              <span id="deskAction"></span>
+              <span id="deskAction">${deskAction()}</span>
             </div>
             <div id="suggested" aria-live="polite"></div>
           </div>
-          <div id="deskQuick" class="deskQuick"></div>
+          <div class="deskLinks">${link('issue','创建任务','SquareCheckBig')}${link('createGroup','创建团队','UsersRound')}${link('page hub','浏览团队服务','Globe')}${link('page guide','体验指南','BookOpen')}</div>
         </section>
         ${deskAttention()}
         <section class="desk-section desk-work" aria-label="我的工作">

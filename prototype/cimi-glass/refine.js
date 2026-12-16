@@ -1,13 +1,15 @@
 'use strict';
 
 // 工作台与群聊走同一消息路由，用户确认目标团队后才发出。
-function setDeskTeam(v){ui.deskTeam=v||'';const tm=el('deskTeamMount');if(tm)tm.dataset.value=ui.deskTeam;refreshDesk()}
-function setWorkView(v){if(!['list','board','teams'].includes(v))return;ui.view=v;render()}
 function deskPicker(){
   const teams=projects();
   if(!teams.some(g=>g.id===ui.deskTeam))ui.deskTeam='';
   return '<label class="pick-line">'+icon('UsersRound',16)+'<select id="deskTeam" aria-label="选择团队">'+
     opt([['','自动推荐团队'],...teams.map(g=>[g.id,g.name])],ui.deskTeam)+'</select></label>';
+}
+function deskAction(){
+  if(!ui.deskTeam)return prime('recommend','找合适的团队','ArrowRight');
+  return (D.drafts.desk||'').trim()?prime('sendDesk '+ui.deskTeam,'发送到公共讨论','SendHorizontal'):prime('sendDesk '+ui.deskTeam,'进入公共讨论','ArrowRight');
 }
 function deskHint(group,q){
   const type=q?messageRoute(group,q).type:'';
@@ -15,8 +17,7 @@ function deskHint(group,q){
   return esc(group.name)+'的成员可见。'+effect;
 }
 function refreshDesk(recommend=false){
-  const tm=el('deskTeamMount');if(tm)tm.dataset.value=ui.deskTeam||'';
-  window.mountAction();
+  if(el('deskAction'))el('deskAction').innerHTML=deskAction();
   const q=val('desk-text'),out=el('suggested');if(!out)return;
   out.innerHTML=ui.deskTeam?'<small>'+deskHint(G(ui.deskTeam),q)+'</small>':'';
   if(!recommend)return;
@@ -130,6 +131,7 @@ function refineAction(act,node){
 }
 document.addEventListener('change',e=>{
   const d=e.target;
+  if(d.id==='deskTeam'&&ui.page==='desk'){ui.deskTeam=d.value;refreshDesk()}
   if(d.id==='teamFilter'){ui.teamFilter=d.value;el('pageContent').innerHTML=pageContents()}
 });
 
