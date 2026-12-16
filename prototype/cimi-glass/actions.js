@@ -183,3 +183,4 @@ window.addEventListener('resize',()=>{
 if(!G().enabled)ui.g=D.groups.find(g=>g.enabled)?.id||'sales';
 ui.panel=panelDefault();
 startProduct();
+if(!D.prefs?.onboarded)setTimeout(()=>{if(!D.prefs?.onboarded)startOnboarding()},420);

@@ -129,7 +129,7 @@ const toolRow=(act,i,title,desc,more='')=>btn(act,'<span class="tool-icon">'+ico
 function guidePage(){
   return '<div class="intro"><h2>从一条消息开始，或直接进入某项工作</h2><p>操作保存在本机。标有「模拟」的按钮让团队推进一步，你可以先离开，再从任务中心或待办回来。</p></div>'+
     '<div class="toolGrid">'+routes.map(([title,desc,act,i])=>toolRow(act,i,title,desc)).join('')+'</div>'+
-    '<div class="button-row endLinks">'+link('identity','切换演示身份','UsersRound')+link('feedback list','查看与导出反馈','MessageSquareText')+spacer+link('reset','恢复初始样例','RotateCcw')+'</div>';
+    '<div class="button-row endLinks">'+action('onboard','使用引导','Route')+link('identity','切换演示身份','UsersRound')+link('feedback list','查看与导出反馈','MessageSquareText')+spacer+link('reset','恢复初始样例','RotateCcw')+'</div>';
 }
 function productPage(){
   if(ui.page==='desk')return dashboard();
@@ -142,6 +142,7 @@ function productPage(){
 function productAction(act,node){
   const [cmd,k,x]=act.split(' ');
   if(cmd==='feedback'){feedback(k);return true}
+  if(cmd==='onboard'){startOnboarding();return true}
   if(cmd==='deskFold'){
     const page=$('.home-page'),folded=page.classList.toggle('compact');
     preferences().showRail=!folded;save();
