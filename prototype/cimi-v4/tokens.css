@@ -1,0 +1,162 @@
+:root {
+  --space-3xs: 2px;
+  --space-2xs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 40px;
+  --space-2xl: 64px;
+  --space-3xl: 96px;
+  --space-4xl: 144px;
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.2rem;
+  --text-xl: 1.44rem;
+  --text-2xl: 1.728rem;
+  --text-3xl: 2.074rem;
+  --text-display-s: 1.44rem;
+  --text-display: 1.728rem;
+  --text-section: 1.2rem;
+  --text-title: 1rem;
+  --text-lead: 1rem;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms;
+  --dur-short: 220ms;
+  --dur-long: 420ms;
+  --color-error: oklch(52% 0.19 27);
+  --color-success: oklch(50% 0.12 150);
+  --container: 1440px;
+  --gutter: 64px;
+  --gap-columns: 32px;
+  --section-gap-s: 120px;
+  --section-gap: 144px;
+  --section-gap-l: 176px;
+  --z-base: 1;
+  --z-raised: 10;
+  --z-dropdown: 100;
+  --z-sticky: 200;
+  --z-sticky-nav: 300;
+  --z-modal: 400;
+  --z-toast: 500;
+  --z-tooltip: 600;
+  --color-paper: #fff;
+  --color-ink: #192133;
+  --color-muted: #737f95;
+  --color-focus: #376cf6;
+  --color-accent: #376cf6;
+  --color-accent-ink: #fff;
+  --glow: #2859b011;
+  --glow2: #2859b008;
+  --wash: #f3f7ff;
+  --font-body: Inter, 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+  --font-display: var(--font-body);
+  --bot-night: #080c68;
+  --input-edge: #768ccb;
+  --bot-blue: #497dff;
+  --bot-purple: #8b65f3;
+  --bot-mint: #1fb697;
+  --bot-rose: #f26e98;
+  --bot-sky: #4085ef;
+  --bot-slate: #7083a2;
+  --bot-teal: #119d9b;
+  --bot-indigo: #585cd5;
+  --bot-orange: #fa9634;
+  --paper: var(--color-paper);
+  --ink: var(--color-ink);
+  --muted: #5d6980;
+  --text: #3c475c;
+  --faint: #6e7a8f;
+  --line: #e6eaf1;
+  --line2: #dce2ec;
+  --soft: #f6f8fc;
+  --hover: #eef2f9;
+  --bg: #f7f9fc;
+  --blue: var(--color-accent);
+  --link: #255de6;
+  --primary-hover: #285de1;
+  --sky: #eaf1ff;
+  --blueline: #c8d9ff;
+  --green: #078267;
+  --mint: #e3f7ef;
+  --red: #bb3c4d;
+  --blush: #fff0f1;
+  --orange: #995704;
+  --peach: #fff4df;
+  --purple: #7351d8;
+  --lav: #f1edff;
+  --glass: #435579;
+  --night: #101932;
+  --visor: #28345d;
+  --eye: #c3fcff;
+  --shade: #1a315318;
+  --fade: #1b2f4f0b;
+  --mask: #0b1e404d;
+  --shadow: 0 10px 40px var(--shade), 0 2px 8px var(--fade);
+  --light: 0 2px 5px var(--fade);
+  --nav: 244px;
+  --bar: 66px;
+  --gutter: clamp(22px, 3.2vw, 56px);
+  --container: 1180px;
+}
+.blue {
+  --hue: var(--bot-blue);
+}
+.purple {
+  --hue: var(--bot-purple);
+}
+.mint {
+  --hue: var(--bot-mint);
+}
+.rose {
+  --hue: var(--bot-rose);
+}
+.sky {
+  --hue: var(--bot-sky);
+}
+.slate {
+  --hue: var(--bot-slate);
+}
+.teal {
+  --hue: var(--bot-teal);
+  --fg: var(--green);
+  --tint: var(--mint);
+}
+.indigo {
+  --hue: var(--bot-indigo);
+}
+.orange {
+  --hue: var(--bot-orange);
+}
+.robot {
+  --bright: color-mix(in srgb, var(--hue), white 34%);
+  --deep: color-mix(in srgb, var(--hue), var(--bot-night) 38%);
+  --glint: color-mix(in srgb, var(--hue), white 72%);
+}
+.azure {
+  --fg: var(--link);
+  --tint: var(--sky);
+}
+.amber {
+  --fg: var(--orange);
+  --tint: var(--peach);
+}
+.violet {
+  --fg: var(--purple);
+  --tint: var(--lav);
+}
+.red {
+  --fg: var(--red);
+  --tint: var(--blush);
+}
+.green {
+  --fg: var(--green);
+  --tint: var(--mint);
+}
+.gray {
+  --fg: var(--muted);
+  --tint: var(--hover);
+}

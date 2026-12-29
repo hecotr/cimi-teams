@@ -1,0 +1,21 @@
+{
+  "name": "cimi-teams-v4",
+  "private": true,
+  "version": "4.0.0",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node verify.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "6.0.0",
+    "@radix-ui/react-dropdown-menu": "2.3.2",
+    "lucide-react": "0.468.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "playwright-core": "1.55.0",
+    "puppeteer-core": "24.22.3"
+  }
+}

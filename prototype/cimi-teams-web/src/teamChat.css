@@ -1,0 +1,262 @@
+.team-threads {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--text);
+  font-size: 13px;
+}
+.team-threads .public-link,
+.team-picker > summary {
+  padding: 0 10px;
+  height: 33px;
+  border-radius: 8px;
+  gap: 7px;
+  font-weight: 500;
+}
+.team-threads .public-link {
+  flex: none;
+}
+.team-threads .public-link:hover,
+.team-picker > summary:hover {
+  background: var(--soft);
+}
+.team-threads [aria-current='page'],
+.team-threads .selected > summary {
+  background: var(--tint);
+  color: var(--active);
+}
+.team-picker {
+  min-width: 0;
+}
+.team-picker > summary .truncate {
+  max-width: 22vw;
+}
+.team-picker .popover {
+  width: min(345px, calc(100vw - 36px));
+}
+.team-picker p {
+  padding: 12px 10px;
+}
+.thread-count {
+  font-size: 11px;
+  min-width: 16px;
+  line-height: 16px;
+  border-radius: 5px;
+  background: #53648712;
+  text-align: center;
+}
+.chat-actions {
+  flex: none;
+}
+.chat-actions .room-people:hover {
+  background: var(--soft);
+  border-radius: 7px;
+}
+.team-task-link {
+  max-width: 100%;
+  width: 448px;
+  padding: 13px 15px;
+  background: #fbfcff;
+  border: 1px solid #dbe4f8;
+  border-radius: 12px;
+  text-align: left;
+  gap: 12px;
+  color: var(--ink);
+  align-self: center;
+  flex: none;
+}
+.team-task-link:hover {
+  border-color: #aac3fb;
+  background: #f5f8ff;
+}
+.team-task-link small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.team-task-link strong {
+  display: block;
+  margin-top: 3px;
+}
+.team-task-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--tint);
+  color: var(--active);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.message.mine {
+  flex-direction: row-reverse;
+}
+.message.mine > .grow {
+  flex: 0 1 auto;
+  max-width: min(80%, 610px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.message.mine .message-meta {
+  flex-direction: row-reverse;
+}
+.message.mine .message-text {
+  padding: 8px 14px;
+  border-radius: 14px 2px 14px 14px;
+  background: var(--tint);
+  max-width: 100%;
+}
+.message.mine .message-tools {
+  justify-content: flex-end;
+}
+.thread-inner .message-tools {
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.thread-inner .message:hover .message-tools,
+.thread-inner .message:focus-within .message-tools {
+  opacity: 1;
+}
+.task-intro {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 18px 20px;
+  overflow-wrap: anywhere;
+}
+.task-intro > .between {
+  font-size: 13px;
+  color: var(--active);
+}
+.task-intro h2 {
+  margin: 10px 0;
+  font-size: 19px;
+}
+.context-excerpt {
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--text);
+  margin-bottom: 12px;
+  max-height: 8em;
+  white-space: pre-wrap;
+  overflow: auto;
+}
+.task-intro .link {
+  margin-left: auto;
+}
+.team-start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+}
+.team-start .tabs {
+  gap: 14px;
+}
+.team-task-panel.expanded {
+  width: min(54%, 565px);
+}
+@media (max-width: 1220px) {
+  .team-task-panel.expanded {
+    width: min(100%, 565px);
+    max-width: 100%;
+  }
+}
+.team-task-panel .wk-chart {
+  border-radius: 12px;
+}
+.team-task-panel .wk-node {
+  padding: 10px;
+  gap: 5px;
+  font-size: 13px;
+}
+.team-task-panel .wk-node .row {
+  gap: 5px;
+}
+.team-task-panel .wk-node .row.subtle {
+  flex-wrap: wrap;
+  font-size: 11px;
+}
+.team-task-panel .wk-node-status {
+  width: 100%;
+  padding-left: 25px;
+}
+.team-task-panel .wk-graph > .row.subtle {
+  line-height: 1.8;
+}
+.task-criteria h3 {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.task-criteria {
+  gap: 8px;
+  font-size: 13px;
+}
+@media (hover: none) {
+  .thread-inner .message-tools {
+    opacity: 1;
+  }
+}
+@media (max-width: 1020px) {
+  .chat-toolbar {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .team-threads {
+    max-width: 100%;
+  }
+  .team-picker > summary .truncate {
+    max-width: 36vw;
+  }
+}
+@media (max-width: 740px) {
+  .team-threads {
+    position: relative;
+    width: 100%;
+  }
+  .team-picker {
+    position: static;
+  }
+  .team-picker .popover {
+    left: 0;
+    width: 100%;
+  }
+  .team-picker > summary .truncate {
+    max-width: 45vw;
+  }
+  .chat-toolbar:has(.team-threads) .chat-actions {
+    flex: 1;
+    justify-content: flex-end;
+  }
+  .team-threads .public-link,
+  .team-picker > summary {
+    padding: 0 7px;
+    gap: 5px;
+  }
+  .team-task-link {
+    gap: 7px;
+    padding: 11px 10px;
+  }
+  .message.mine > .grow {
+    max-width: 84%;
+  }
+  .thread-inner .message-tools {
+    opacity: 1;
+  }
+  .conversation .chat-actions .room-people {
+    display: inline-flex;
+    margin-right: auto;
+  }
+  .task-intro {
+    padding: 12px;
+  }
+}
+@media (max-width: 370px) {
+  .conversation .chat-actions .room-people {
+    display: none;
+  }
+  .team-picker > summary .truncate {
+    max-width: 38vw;
+  }
+}

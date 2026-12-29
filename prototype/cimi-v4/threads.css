@@ -1,0 +1,340 @@
+.branchHead,
+.threadNav,
+.taskBar,
+.taskSubject,
+.briefBottom,
+.threadEvent {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+.branchHead {
+  gap: 0;
+}
+.branchHead .navrow {
+  flex: 1;
+}
+.branchHead .btn,
+.threadTree .navhead {
+  color: var(--muted);
+}
+.threadTree {
+  margin: var(--space-2xs) 0 var(--space-xs) var(--space-md);
+  padding-left: var(--space-xs);
+  border-left: 1px solid var(--line2);
+}
+.threadNav {
+  width: 100%;
+  font-size: 13px;
+  min-height: 34px;
+  text-align: left;
+  color: var(--text);
+  border-radius: 8px;
+  padding: 6px var(--space-xs);
+}
+.threadNav:hover {
+  background: var(--hover);
+}
+.threadNav.active {
+  color: var(--link);
+  font-weight: 600;
+  background: var(--sky);
+}
+.threadTree .navhead {
+  font-size: 12px;
+  padding: 6px 0 var(--space-2xs) var(--space-xs);
+}
+.threadNav small {
+  flex: none;
+  font-size: 11px;
+  font-weight: 400;
+}
+.threadNav .workingState {
+  color: var(--link);
+}
+.noThreads {
+  padding: var(--space-xs);
+}
+.bar .backRoom {
+  padding-inline: var(--space-xs);
+}
+.taskTitle {
+  flex-shrink: 1;
+}
+.taskTitle small {
+  display: block;
+}
+.taskThread {
+  flex: 1;
+  container-type: inline-size;
+}
+.taskBar {
+  flex: none;
+  border-bottom: 1px solid var(--line);
+  padding: 10px 20px;
+  gap: 6px;
+  min-height: 54px;
+}
+.taskBarName {
+  font-size: 13px;
+  color: var(--muted);
+}
+.taskBar .btn {
+  min-height: 32px;
+  padding: var(--space-2xs) 10px;
+}
+.taskBar .iconOnly {
+  padding: 0;
+  width: 30px;
+}
+.taskThread .feed {
+  padding: var(--space-lg) 0;
+}
+.taskThread .measure {
+  width: min(798px, 92%);
+}
+.taskBrief {
+  padding: 18px 20px;
+  border: 1px solid var(--line2);
+  border-radius: 16px;
+  box-shadow: var(--light);
+  background: var(--paper);
+  margin-bottom: var(--space-lg);
+}
+.taskSubject {
+  font-size: 13px;
+  color: var(--link);
+  font-weight: 600;
+}
+.taskBrief h3 {
+  font-size: 18px;
+  margin: 10px 0 var(--space-2xs);
+}
+.taskBrief p {
+  font-size: 14px;
+  color: var(--text);
+}
+.briefBottom {
+  margin-top: var(--space-md);
+  gap: var(--space-sm);
+}
+.threadEvent {
+  margin: var(--space-sm) auto var(--space-md);
+  justify-content: center;
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.threadEvent time {
+  flex: none;
+}
+.taskThread .bubble > .btn {
+  margin: var(--space-xs) 0;
+}
+.taskThread .message {
+  margin-bottom: var(--space-2xs);
+}
+.taskSide {
+  width: clamp(370px, 28vw, 440px);
+}
+.taskSide.expanded {
+  width: min(54%, 760px);
+}
+.taskSide .tabs {
+  gap: var(--space-xs);
+  margin-inline: var(--space-md);
+}
+.taskSide .tabs button {
+  font-size: 13px;
+}
+.taskSide .scroll {
+  padding-inline: var(--space-md);
+}
+.taskSide .statusline {
+  margin: var(--space-sm) 0 var(--space-md);
+  gap: var(--space-sm);
+}
+.graphTab {
+  padding-top: 18px;
+}
+.graphTab .flow {
+  padding: var(--space-lg) 10px;
+  border-radius: 14px;
+  margin: 0 0 var(--space-sm);
+}
+.graphTab .rank {
+  gap: var(--space-xs);
+}
+.graphTab .node {
+  flex: 1 1 138px;
+  max-width: 204px;
+  padding: var(--space-sm);
+  gap: var(--space-xs);
+}
+.graphTab .node h3 {
+  font-size: 13px;
+}
+.graphTab .node small {
+  font-size: 11.5px;
+}
+.graphTab .node .tag {
+  font-size: 11px;
+  gap: 3px;
+  padding: 2px 6px;
+}
+.graphTab .node .sectionhead {
+  flex-wrap: nowrap;
+  gap: var(--space-2xs);
+}
+.graphTab .connector {
+  height: 32px;
+}
+.graphHint {
+  display: block;
+  text-align: center;
+}
+.taskSide.expanded .graphTab .node {
+  max-width: 245px;
+  flex-basis: 165px;
+  padding: var(--space-md);
+}
+.taskSide.expanded .graphTab .node h3 {
+  font-size: 15px;
+}
+.taskSide.expanded .tabs {
+  justify-content: flex-start;
+  gap: var(--space-lg);
+}
+@container (max-width:546px) {
+  .taskBar {
+    padding: var(--space-xs) var(--space-sm);
+    gap: var(--space-2xs);
+    flex-wrap: wrap;
+  }
+  .taskBar .btn {
+    padding-inline: var(--space-xs);
+    font-size: 12px;
+  }
+  .taskBar .btn:not(.iconOnly) > svg,
+  .taskBarName {
+    display: none;
+  }
+  .taskBar .iconOnly {
+    width: 25px;
+  }
+  .taskBrief {
+    padding: var(--space-md);
+  }
+  .taskBrief h3 {
+    font-size: 16px;
+  }
+  .taskThread .measure {
+    width: 93%;
+  }
+}
+@container (max-width:425px) {
+  .taskBar {
+    padding: var(--space-xs);
+    gap: 3px;
+  }
+  .taskBar .btn {
+    padding-inline: 5px;
+    gap: 3px;
+  }
+  .taskBar .tag {
+    font-size: 11px;
+    padding-inline: 5px;
+  }
+  .taskBar .tag svg {
+    display: none;
+  }
+  .taskBar .fill {
+    min-width: 0;
+  }
+  .briefBottom {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 1039px) {
+  .taskSide,
+  .taskSide.expanded {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: min(100%, 400px);
+    box-shadow: var(--shadow);
+  }
+  .taskSide.expanded {
+    width: min(100%, 610px);
+  }
+}
+@media (max-width: 600px) {
+  .bar .backRoom {
+    padding-inline: 0;
+    width: 30px;
+  }
+  .bar .backRoom span,
+  .taskSide [title='展开面板'],
+  .taskSide [title='还原面板'] {
+    display: none;
+  }
+  .taskSide .tabs {
+    gap: var(--space-xs);
+    margin-inline: var(--space-sm);
+  }
+  .taskSide .tabs button {
+    font-size: 12px;
+  }
+  .taskSide .scroll {
+    padding-inline: var(--space-sm);
+  }
+  .taskTitle small {
+    display: block;
+  }
+  .topicHome {
+    display: none;
+  }
+  .chatline .btn:first-child {
+    max-width: 48%;
+  }
+  .taskSide.expanded .tabs {
+    justify-content: space-between;
+    gap: var(--space-xs);
+  }
+  .threadNav {
+    min-height: 39px;
+  }
+}
+
+@container (max-width:480px) {
+  .taskThread .feed {
+    padding: var(--space-md) 0;
+  }
+  .taskThread .prose {
+    font-size: 14px;
+    line-height: 1.65;
+  }
+  .taskThread .msgtools .btn.small.iconOnly {
+    min-height: 22px;
+  }
+  .taskBrief {
+    margin-bottom: var(--space-md);
+    padding: var(--space-sm);
+  }
+  .taskBrief h3 {
+    margin-top: var(--space-xs);
+  }
+  .taskBrief p {
+    font-size: 13px;
+  }
+  .briefBottom {
+    gap: var(--space-xs);
+    margin-top: var(--space-sm);
+  }
+  .taskThread .message {
+    gap: var(--space-xs);
+  }
+  .taskThread .bubble {
+    max-width: 87%;
+  }
+}
