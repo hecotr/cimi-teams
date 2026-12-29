@@ -1,0 +1,169 @@
+.av5-page .page-body {
+  container-type: inline-size;
+}
+.av5-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
+}
+.av5-open {
+  grid-template-columns: minmax(0, 1.18fr) minmax(340px, 1fr);
+}
+.av5-library {
+  min-width: 0;
+}
+.av5-pane {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--panel, #fff);
+  position: sticky;
+  top: 16px;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 6px 20px #20345108;
+  max-height: calc(100dvh - 114px);
+}
+.av5-pane:focus {
+  outline: 0;
+}
+.av5-pane header {
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.av5-pane h2 {
+  font-size: 16px;
+  line-height: 1.45;
+}
+.av5-pane footer {
+  padding: 14px 20px;
+  border-top: 1px solid var(--line);
+  justify-content: flex-end;
+}
+.av5-pane footer:empty {
+  display: none;
+}
+.av5-body {
+  overflow: auto;
+  padding: 18px 20px;
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.av5-body .grid2 {
+  grid-template-columns: minmax(0, 1fr);
+}
+.av5-body select {
+  min-width: 0;
+  max-width: 100%;
+}
+.av5-section {
+  padding: 16px 0;
+  border-block: 1px solid var(--line);
+}
+.av5-section .btn-link {
+  white-space: normal;
+  text-align: left;
+  align-self: flex-start;
+}
+.av5-filters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.av5-filters .row {
+  gap: 4px;
+}
+.av5-filters button {
+  padding: 7px 10px;
+  color: var(--text);
+  font-size: 13px;
+  border-radius: 8px;
+}
+.av5-filters button span {
+  font-size: 11px;
+  opacity: 0.7;
+  margin-left: 3px;
+}
+.av5-filters button:hover {
+  background: var(--soft);
+}
+.av5-filters button[aria-pressed='true'] {
+  color: var(--active);
+  background: var(--blue-soft, #eff4ff);
+  font-weight: 550;
+}
+.av5-filters select,
+.av5-room select {
+  width: auto;
+  min-height: 32px;
+  max-width: 100%;
+  font-size: 13px;
+}
+.av5-room,
+.av5-memory {
+  gap: 14px;
+}
+.av5-page button.rs-row[aria-pressed='true'] {
+  background: var(--blue-soft, #eff4ff);
+  border-radius: 9px;
+}
+.av5-page .rs-sigil {
+  color: #365ed3;
+  background: #eef3ff;
+  border: 0;
+}
+.av5-page .rs-sigil:is([data-kind='代码库'], [data-kind='本地目录']) {
+  color: #7850bf;
+  background: #f3effd;
+}
+.av5-page .rs-sigil:is([data-kind='文档'], [data-kind='技能']) {
+  color: #098674;
+  background: #e7f8f2;
+}
+.av5-page .rs-sigil:is([data-kind='经验'], [data-kind='数据连接']) {
+  color: #b36d17;
+  background: #fff5e4;
+}
+.av5-memory-form {
+  padding: 20px;
+  border-radius: 14px;
+  background: var(--soft);
+}
+.av5-memory {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  padding: 19px 0;
+  border-bottom: 1px solid var(--line);
+}
+.av5-memory .stack {
+  gap: 8px;
+  flex: 1 1 300px;
+  min-width: 0;
+}
+.av5-memory strong {
+  font-size: 14px;
+  line-height: 1.65;
+  font-weight: 550;
+}
+@container (max-width:790px) {
+  .av5-open {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .av5-pane {
+    grid-row: 1;
+    position: static;
+    max-height: none;
+  }
+  .av5-body {
+    overflow: visible;
+  }
+  .av5-open .av5-library {
+    display: none;
+  }
+}
