@@ -1,0 +1,738 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Cimi Teams · 第一次使用</title>
+<style>
+  * { box-sizing:border-box }
+  body { margin:0; color-scheme:light dark; background:light-dark(#fff,#161c20) }
+  html body #cm-walk .cw-shell { min-height:100dvh; border:0; border-radius:0 }
+  html body #cm-walk .cw-menu { margin-right:0 }
+  @media(min-width:1100px){
+    html body #cm-walk .cw-shell { grid-template-columns:232px minmax(0,1fr) }
+    html body #cm-walk .cw-work { padding-top:clamp(46px,10vh,134px) }
+    html body #cm-walk .cw-core { max-width:752px }
+    html body #cm-walk .cw-horizon { min-height:150px }
+    html body #cm-walk .cw-horizon h1 { font-size:36px }
+    html body #cm-walk .cw-horizon p { font-size:17px }
+    html body #cm-walk .cw-land { width:305px }
+    html body #cm-walk .cw-field textarea { font-size:18px }
+  }
+</style>
+<script>
+/* Lucide · offline icon subset
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+*/
+(function () {
+  const symbols = {"menu":[["path",{"d":"M4 5h16"}],["path",{"d":"M4 12h16"}],["path",{"d":"M4 19h16"}]],"house":[["path",{"d":"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"}],["path",{"d":"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"}]],"square-check-big":[["path",{"d":"M21 10.656V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12.344"}],["path",{"d":"m9 11 3 3L22 4"}]],"inbox":[["polyline",{"points":"22 12 16 12 14 15 10 15 8 12 2 12"}],["path",{"d":"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"}]],"compass":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z"}]],"chart-no-axes-combined":[["path",{"d":"M12 16v5"}],["path",{"d":"M16 14v7"}],["path",{"d":"M20 10v11"}],["path",{"d":"m22 3-8.646 8.646a.5.5 0 0 1-.708 0L9.354 8.354a.5.5 0 0 0-.707 0L2 15"}],["path",{"d":"M4 18v3"}],["path",{"d":"M8 14v7"}]],"messages-square":[["path",{"d":"M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"}],["path",{"d":"M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1"}]],"plus":[["path",{"d":"M5 12h14"}],["path",{"d":"M12 5v14"}]],"message-square":[["path",{"d":"M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"}]],"arrow-left":[["path",{"d":"m12 19-7-7 7-7"}],["path",{"d":"M19 12H5"}]],"arrow-right":[["path",{"d":"M5 12h14"}],["path",{"d":"m12 5 7 7-7 7"}]],"chevron-right":[["path",{"d":"m9 18 6-6-6-6"}]],"chevron-down":[["path",{"d":"m6 9 6 6 6-6"}]],"chevron-up":[["path",{"d":"m18 15-6-6-6 6"}]],"x":[["path",{"d":"M18 6 6 18"}],["path",{"d":"m6 6 12 12"}]],"lock-keyhole":[["circle",{"cx":"12","cy":"16","r":"1"}],["rect",{"x":"3","y":"10","width":"18","height":"12","rx":"2"}],["path",{"d":"M7 10V7a5 5 0 0 1 10 0v3"}]],"arrow-left-right":[["path",{"d":"M8 3 4 7l4 4"}],["path",{"d":"M4 7h16"}],["path",{"d":"m16 21 4-4-4-4"}],["path",{"d":"M20 17H4"}]],"arrow-up-right":[["path",{"d":"M7 7h10v10"}],["path",{"d":"M7 17 17 7"}]],"send-horizontal":[["path",{"d":"M3.714 3.048a.498.498 0 0 0-.683.627l2.843 7.627a2 2 0 0 1 0 1.396l-2.842 7.627a.498.498 0 0 0 .682.627l18-8.5a.5.5 0 0 0 0-.904z"}],["path",{"d":"M6 12h16"}]],"bot":[["path",{"d":"M12 8V4H8"}],["rect",{"width":"16","height":"12","x":"4","y":"8","rx":"2"}],["path",{"d":"M2 14h2"}],["path",{"d":"M20 14h2"}],["path",{"d":"M15 13v2"}],["path",{"d":"M9 13v2"}]],"chart-pie":[["path",{"d":"M21 12c.552 0 1.005-.449.95-.998a10 10 0 0 0-8.953-8.951c-.55-.055-.998.398-.998.95v8a1 1 0 0 0 1 1z"}],["path",{"d":"M21.21 15.89A10 10 0 1 1 8 2.83"}]],"chart-column":[["path",{"d":"M3 3v16a2 2 0 0 0 2 2h16"}],["path",{"d":"M18 17V9"}],["path",{"d":"M13 17V5"}],["path",{"d":"M8 17v-3"}]],"file-text":[["path",{"d":"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"}],["path",{"d":"M14 2v5a1 1 0 0 0 1 1h5"}],["path",{"d":"M10 9H8"}],["path",{"d":"M16 13H8"}],["path",{"d":"M16 17H8"}]],"file-chart-column":[["path",{"d":"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"}],["path",{"d":"M14 2v5a1 1 0 0 0 1 1h5"}],["path",{"d":"M8 18v-1"}],["path",{"d":"M12 18v-6"}],["path",{"d":"M16 18v-3"}]],"circle-check":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"m9 12 2 2 4-4"}]],"check":[["path",{"d":"M20 6 9 17l-5-5"}]],"info":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"M12 16v-4"}],["path",{"d":"M12 8h.01"}]],"clipboard-list":[["rect",{"width":"8","height":"4","x":"8","y":"2","rx":"1","ry":"1"}],["path",{"d":"M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"}],["path",{"d":"M12 11h4"}],["path",{"d":"M12 16h4"}],["path",{"d":"M8 11h.01"}],["path",{"d":"M8 16h.01"}]],"shield-check":[["path",{"d":"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"}],["path",{"d":"m9 12 2 2 4-4"}]],"file-check-2":[["path",{"d":"M10.5 22H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v6"}],["path",{"d":"M14 2v5a1 1 0 0 0 1 1h5"}],["path",{"d":"m14 20 2 2 4-4"}]],"lightbulb":[["path",{"d":"M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"}],["path",{"d":"M9 18h6"}],["path",{"d":"M10 22h4"}]],"building-2":[["path",{"d":"M10 12h4"}],["path",{"d":"M10 8h4"}],["path",{"d":"M14 21v-3a2 2 0 0 0-4 0v3"}],["path",{"d":"M6 10H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-2"}],["path",{"d":"M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"}]],"file-spreadsheet":[["path",{"d":"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"}],["path",{"d":"M14 2v5a1 1 0 0 0 1 1h5"}],["path",{"d":"M8 13h2"}],["path",{"d":"M14 13h2"}],["path",{"d":"M8 17h2"}],["path",{"d":"M14 17h2"}]]}
+  window.lucide = {
+    createIcons() {
+      document.querySelectorAll('i[data-lucide]').forEach(el => {
+        const name=el.dataset.lucide
+        const nodes=symbols[name]
+        if(!nodes)return
+        const ns='http://www.w3.org/2000/svg'
+        const svg=document.createElementNS(ns,'svg')
+        const attrs={viewBox:'0 0 24 24',stroke:'currentColor',fill:'none','stroke-linecap':'round','stroke-linejoin':'round','stroke-width':'2',class:'lucide lucide-'+name,'aria-hidden':'true',width:16,height:16}
+        for(const [k,v] of Object.entries(attrs))svg.setAttribute(k,v)
+        for(const [type,props] of nodes){
+          const part=document.createElementNS(ns,type)
+          for(const [k,v] of Object.entries(props))part.setAttribute(k,v)
+          svg.append(part)
+        }
+        el.replaceWith(svg)
+      })
+    }
+  }
+})()
+</script>
+</head>
+<body>
+<!-- BEGIN_SCENE -->
+<div id="cm-walk" lang="zh-CN" aria-label="Cimi Teams 首次使用体验">
+  <div class="cw-shell">
+    <aside class="cw-side">
+      <div class="cw-logo"><span class="cw-brandmark" aria-hidden="true"><i></i><i></i><i></i></span><span>Cimi <b>Teams</b></span></div>
+      <button class="cw-iconbtn cw-menu" data-do="menu" aria-label="展开导航" aria-controls="cw-side-items" aria-expanded="false"><i data-lucide="menu" aria-hidden="true"></i></button>
+      <div id="cw-side-items">
+        <nav class="cw-rows" aria-label="主导航">
+          <button data-do="home"><i data-lucide="house" aria-hidden="true"></i>首页</button>
+          <button data-do="tasks"><i data-lucide="square-check-big" aria-hidden="true"></i>任务中心<span class="cw-count" hidden>1</span></button>
+          <button data-do="inbox"><i data-lucide="inbox" aria-hidden="true"></i>我的待办</button>
+          <button data-do="teams"><i data-lucide="compass" aria-hidden="true"></i>团队广场</button>
+        </nav>
+        <div class="cw-teamlist">
+          <div class="cw-minihead">我的团队</div>
+          <div class="cw-rows">
+            <button data-do="team-main"><span class="cw-teamicon"><i data-lucide="chart-no-axes-combined" aria-hidden="true"></i></span>经营分析团队</button>
+            <button data-do="team-service"><span class="cw-teamicon cw-apricot"><i data-lucide="messages-square" aria-hidden="true"></i></span>客户体验团队</button>
+            <button data-do="create" class="cw-create"><i data-lucide="plus" aria-hidden="true"></i>创建团队</button>
+          </div>
+        </div>
+        <div id="cw-recent" hidden>
+          <div class="cw-minihead">最近会话</div>
+          <div class="cw-rows"><button data-do="answer"><i data-lucide="message-square" aria-hidden="true"></i>华东退货率</button></div>
+        </div>
+        <div class="cw-user"><span class="cw-profile">林</span><span><b>林越</b><small>运营负责人</small></span></div>
+      </div>
+    </aside>
+    <main class="cw-main">
+      <div class="cw-bar"><button class="cw-link" id="cw-back" data-do="back" hidden><i data-lucide="arrow-left" aria-hidden="true"></i><span>返回</span></button><span class="cw-demo">模拟体验</span></div>
+      <div class="cw-work">
+        <div class="cw-core" id="cw-core"></div>
+        <div class="cw-sronly" role="status" aria-live="polite" id="cw-live"></div>
+      </div>
+    </main>
+  </div>
+</div>
+<style>
+#cm-walk {
+  --paper:light-dark(#fff,#161c20); --side:light-dark(#f5f8f8,#11171a);
+  --ink:light-dark(#142b30,#e9f2f2); --copy:light-dark(#34474d,#d1dcdf);
+  --quiet:light-dark(#62737b,#a0b0b6); --hair:light-dark(#e1e8e8,#303d43);
+  --soft:light-dark(#f5f9f8,#1e2a2e); --tint:light-dark(#e4f4ef,#193c37);
+  --mint:light-dark(#027b6a,#66d6bc); --strong:light-dark(#086c5c,#87deca);
+  --action:light-dark(#047d6a,#70dbc1); --onaction:light-dark(#fff,#062e26);
+  --amber:light-dark(#af6216,#ffc480); --honey:light-dark(#fff1db,#423326);
+  --iris:light-dark(#546bb3,#a8bffe); --lav:light-dark(#e9edfe,#283151);
+  --coral:light-dark(#ba4d2f,#ffab8a); --peach:light-dark(#fff0eb,#452e28);
+  --shadow:light-dark(#224b4520,#0003); --hover:light-dark(#edf3f2,#233238);
+  --measure:26px; --round:18px; --cw-font:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;
+  container:cw-tour/inline-size; color:var(--ink); font:400 14px/1.57 var(--cw-font);
+  text-align:left; -webkit-font-smoothing:antialiased; overflow-wrap:anywhere; width:100%;
+}
+#cm-walk *,#cm-walk *:before,#cm-walk *:after{box-sizing:border-box}
+#cm-walk [hidden]{display:none!important}
+#cm-walk :is(h1,h2,h3,p,ul,li,small,summary,details){margin:0;padding:0;font:inherit;color:inherit;letter-spacing:normal}
+#cm-walk :is(button,textarea,input,select){font:inherit;color:inherit;letter-spacing:inherit;margin:0;max-width:100%;min-width:0}
+#cm-walk button{border:0;background:transparent;box-shadow:none;padding:0;display:inline-flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;white-space:normal;text-align:inherit;transition:background .16s,color .16s,box-shadow .16s}
+#cm-walk button:disabled{cursor:default;opacity:.55}
+#cm-walk button:focus-visible,#cm-walk summary:focus-visible,#cm-walk :is(textarea,input,select):focus-visible{outline:2px solid var(--mint);outline-offset:3px}
+#cm-walk :is(b,strong){font-weight:600}
+#cm-walk :is(svg.lucide,i[data-lucide]){display:inline-block;width:17px;height:17px;flex:none;vertical-align:middle;stroke-width:1.8}
+#cm-walk .cw-shell{display:grid;grid-template-columns:192px minmax(0,1fr);min-height:626px;background:var(--paper);overflow:hidden;border:1px solid var(--hair);border-radius:18px}
+#cm-walk .cw-side{display:flex;flex-direction:column;min-width:0;padding:23px 13px 15px;background:var(--side);border-right:1px solid var(--hair)}
+#cm-walk .cw-logo{display:flex;align-items:center;gap:9px;padding:0 9px;white-space:nowrap;font-size:19px;line-height:30px;font-weight:700;letter-spacing:-.8px}
+#cm-walk .cw-logo b{font-weight:500;letter-spacing:-.65px}
+#cm-walk .cw-brandmark{width:28px;height:28px;display:inline-block;position:relative;transform:rotate(-7deg)}
+#cm-walk .cw-brandmark i{position:absolute;border-radius:35% 60% 35% 60%;width:17px;height:17px;left:0;top:1px;background:var(--mint)}
+#cm-walk .cw-brandmark i:nth-child(2){left:12px;top:0;background:light-dark(#54c6ac,#4ca790);transform:rotate(90deg)}
+#cm-walk .cw-brandmark i:nth-child(3){top:12px;left:6px;background:light-dark(#125f56,#a5e8d8);box-shadow:0 0 0 2px var(--side);transform:rotate(43deg)}
+#cm-walk #cw-side-items{display:flex;flex-direction:column;flex:1;gap:22px;padding-top:30px}
+#cm-walk .cw-rows{display:grid;gap:4px}
+#cm-walk .cw-rows button{min-height:40px;border-radius:9px;justify-content:flex-start;padding:8px 11px;gap:12px;color:var(--copy);font-weight:500}
+#cm-walk .cw-rows button:hover,#cm-walk .cw-iconbtn:hover,#cm-walk .cw-choice:hover{background:var(--hover)}
+#cm-walk .cw-rows button[aria-current="page"]{background:var(--tint);color:var(--strong);font-weight:600}
+#cm-walk .cw-minihead{font-weight:500;color:var(--quiet);font-size:12px;padding:0 12px 7px}
+#cm-walk .cw-teamlist{border-top:1px solid var(--hair);padding-top:21px}
+#cm-walk .cw-teamlist .cw-rows button{gap:9px;font-size:13px}
+#cm-walk .cw-rows .cw-create{color:var(--quiet);padding-left:13px}
+#cm-walk .cw-count{margin-left:auto;font-size:12px;font-weight:600;color:var(--strong);font-variant-numeric:tabular-nums}
+#cm-walk .cw-user{margin-top:auto;display:flex;gap:10px;align-items:center;padding:16px 10px 3px;border-top:1px solid var(--hair)}
+#cm-walk .cw-user small{display:block;color:var(--quiet);font-size:12px}
+#cm-walk .cw-profile{width:34px;height:34px;background:light-dark(#dce8e7,#2c4448);color:var(--copy);border-radius:50%;display:grid;place-items:center;font-weight:600}
+#cm-walk .cw-teamicon{background:var(--tint);color:var(--mint);display:inline-grid;place-items:center;flex:none;width:21px;height:21px;border-radius:6px}
+#cm-walk .cw-teamicon svg.lucide{width:15px;height:15px;stroke-width:2.1}
+#cm-walk .cw-teamicon.cw-apricot{background:var(--honey);color:var(--amber)}
+#cm-walk .cw-teamicon.cw-big{height:44px;width:44px;border-radius:13px}
+#cm-walk .cw-big svg.lucide{height:25px;width:25px;stroke-width:1.85}
+#cm-walk .cw-menu{display:none}
+#cm-walk .cw-main{min-width:0;position:relative}
+#cm-walk .cw-bar{min-height:54px;padding:12px 28px 0;display:flex;align-items:center;gap:18px}
+#cm-walk .cw-demo{font-size:12px;color:var(--quiet);display:inline-flex;align-items:center;gap:7px}
+#cm-walk .cw-demo:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--mint)}
+#cm-walk .cw-bar .cw-link:not([hidden])+.cw-demo{padding-left:16px;border-left:1px solid var(--hair)}
+#cm-walk .cw-work{padding:21px clamp(26px,6cqw,76px) 42px}
+#cm-walk .cw-core{margin:0 auto;max-width:682px;min-width:0}
+#cm-walk .cw-sronly{position:absolute;overflow:hidden;width:1px;height:1px;clip-path:inset(50%)}
+#cm-walk h1{font-size:31px;letter-spacing:-1.1px;line-height:1.32;font-weight:650}
+#cm-walk h2{font-size:22px;font-weight:600;letter-spacing:-.5px;line-height:1.38}
+#cm-walk h3{font-size:16px;line-height:1.45;font-weight:600;letter-spacing:-.1px}
+#cm-walk p{color:var(--copy);line-height:1.7}
+#cm-walk .cw-flex{display:flex;align-items:center;gap:9px;flex-wrap:wrap;min-width:0}
+#cm-walk .cw-pair{display:flex;gap:13px;align-items:flex-start;min-width:0}
+#cm-walk .cw-between{justify-content:space-between}
+#cm-walk .cw-grow{flex:1;min-width:0}
+#cm-walk .cw-grid{display:grid;gap:16px;min-width:0}
+#cm-walk .cw-top{margin-top:var(--measure)}
+#cm-walk .cw-sub{font-size:13px;color:var(--quiet);line-height:1.65}
+#cm-walk .cw-small{color:var(--quiet);font-size:12px}
+#cm-walk .cw-regular{font-size:15px;color:var(--copy)}
+#cm-walk .cw-horizon{position:relative;display:flex;flex-direction:column;justify-content:center;gap:6px;min-height:125px;padding:0 0 14px;isolation:isolate}
+#cm-walk .cw-horizon p{font-size:16px;color:var(--quiet)}
+#cm-walk .cw-land{position:absolute;inset:auto 0 -3px auto;pointer-events:none;width:256px;height:136px;overflow:hidden;z-index:-1;mask-image:linear-gradient(90deg,transparent,#000 25%,#000 88%,transparent)}
+#cm-walk .cw-land>*{display:block;position:absolute}
+#cm-walk .cw-sky{inset:0;background:radial-gradient(ellipse 63% 74% at 56% 87%,light-dark(#acf0df65,#427f7436) 7%,transparent 100%)}
+#cm-walk .cw-sun{border-radius:50%;width:44px;height:44px;background:linear-gradient(164deg,light-dark(#ffcd72,#db9957),light-dark(#fff0c7,#694b34));top:52px;right:20%}
+#cm-walk .cw-hill{width:112%;height:66%;bottom:-39%;left:-27%;border-radius:52% 74% 0 0;background:linear-gradient(165deg,light-dark(#d1f2e7,#25483f),light-dark(#81c7ba,#112827));transform:rotate(-8deg)}
+#cm-walk .cw-hill:nth-of-type(4){width:67%;bottom:-27%;left:42%;background:linear-gradient(173deg,light-dark(#8bd9c7,#326b60),light-dark(#dff3e8,#24433d));transform:rotate(-9deg)}
+#cm-walk .cw-hill:nth-of-type(5){left:4%;bottom:-53%;transform:rotate(8deg);background:linear-gradient(170deg,light-dark(#50bfa7,#3f8976),light-dark(#b8eadb,#1d3532))}
+#cm-walk .cw-trail{top:46px;left:7%;width:37%;height:53px;border-bottom:1.8px dashed light-dark(#539e92,#89c4b3);border-radius:0 0 90% 54%;transform:rotate(-28deg)}
+#cm-walk .cw-fold{width:100px;height:72px;left:31%;top:7px;transform:rotate(-5deg);filter:drop-shadow(0 7px 7px light-dark(#067e6a22,#0004))}
+#cm-walk .cw-fold i{position:absolute;inset:0;clip-path:polygon(3% 30%,98% 3%,38% 54%);background:linear-gradient(150deg,light-dark(#b5f6e0,#96e3d0),light-dark(#1ca28d,#35b59b))}
+#cm-walk .cw-fold i:nth-child(2){clip-path:polygon(38% 53%,98% 3%,40% 85%);background:light-dark(#087967,#237b70)}
+#cm-walk .cw-fold i:nth-child(3){clip-path:polygon(40% 85%,52% 59%,98% 3%);background:light-dark(#155347,#0e554d)}
+#cm-walk .cw-fold i:nth-child(4){clip-path:polygon(44% 56%,98% 3%,79% 98%);background:linear-gradient(48deg,light-dark(#25b599,#7de5d6),light-dark(#007965,#279e8c))}
+#cm-walk .cw-iconbtn{width:30px;height:30px;color:var(--quiet);border-radius:8px;flex:none}
+#cm-walk .cw-link{color:var(--strong);font-size:13px;font-weight:500;min-height:30px}
+#cm-walk .cw-link:hover{text-decoration:underline;text-underline-offset:4px}
+#cm-walk .cw-bar .cw-link,#cm-walk .cw-subbtn{color:var(--quiet)}
+#cm-walk .cw-link svg.lucide{width:15px;height:15px}
+#cm-walk .cw-primary,#cm-walk .cw-ghost{min-height:40px;padding:9px 16px;border-radius:10px;font-size:14px;line-height:1.4;font-weight:500;white-space:normal;justify-content:center}
+#cm-walk .cw-primary{background:var(--action);color:var(--onaction);box-shadow:0 2px 4px light-dark(#0a675812,#0002)}
+#cm-walk .cw-ghost{background:var(--paper);color:var(--copy);border:1px solid var(--hair)}
+#cm-walk .cw-primary:not(:disabled):hover{background:color-mix(in srgb,var(--action),var(--ink) 18%)}
+#cm-walk .cw-ghost:hover{background:var(--soft);border-color:var(--quiet)}
+#cm-walk .cw-field{position:relative;z-index:1;border-radius:var(--round);border:1px solid light-dark(#b3d7ce,#365b55);box-shadow:0 7px 23px -8px var(--shadow),0 0 0 3px light-dark(#e1f5ef6e,#17373080);padding:17px 19px 11px;background:var(--paper)}
+#cm-walk .cw-field:focus-within{border-color:var(--mint)}
+#cm-walk .cw-field textarea{resize:none;display:block;width:100%;background:transparent;border:0;padding:0;color:var(--ink);font-size:16px;line-height:1.7;height:68px;min-height:68px;box-shadow:none;border-radius:0}
+#cm-walk .cw-field textarea:focus-visible{outline-offset:5px;border-radius:4px}
+#cm-walk textarea::placeholder{color:var(--quiet);opacity:.9}
+#cm-walk .cw-fieldfoot{display:flex;align-items:center;flex-wrap:wrap;gap:6px;justify-content:space-between;min-height:32px}
+#cm-walk .cw-fieldfoot .cw-small{display:inline-flex;gap:6px;align-items:center}
+#cm-walk .cw-fieldfoot .cw-small svg{width:13px;height:13px}
+#cm-walk .cw-examples{margin-top:14px}
+#cm-walk .cw-choice{display:flex;width:100%;gap:12px;padding:13px 12px;text-align:left;border-radius:10px;font-size:14px;color:var(--copy);justify-content:flex-start}
+#cm-walk .cw-choice>svg.lucide:last-child{margin-left:auto;color:var(--quiet)}
+#cm-walk .cw-choice>svg.lucide:first-child{color:var(--mint)}
+#cm-walk .cw-section-title{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+#cm-walk .cw-section-title h3{font-size:14px}
+#cm-walk .cw-block{background:var(--paper);border:1px solid var(--hair);border-radius:var(--round);padding:19px 21px;min-width:0}
+#cm-walk .cw-block>.cw-flex+.cw-flex{margin-top:12px}
+#cm-walk .cw-teamname{display:inline-flex;align-items:center;flex-wrap:wrap;gap:8px}
+#cm-walk .cw-good{color:var(--strong);display:inline-flex;gap:4px;align-items:center;font-size:12px;font-weight:500}
+#cm-walk .cw-good svg.lucide{height:15px;width:15px}
+#cm-walk .cw-teamcopy{margin-top:5px;font-size:14px;color:var(--copy);line-height:1.65}
+#cm-walk .cw-teamfooter{margin-top:17px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#cm-walk .cw-teamfooter .cw-primary{margin-left:auto}
+#cm-walk .cw-faces{display:flex;align-items:center;padding-left:4px}
+#cm-walk .cw-face{display:inline-grid;border-radius:50%;width:27px;height:27px;font-size:11px;font-weight:500;align-items:center;justify-items:center;background:var(--lav);color:var(--iris)}
+#cm-walk .cw-faces .cw-face{margin-left:-5px;border:2px solid var(--paper)}
+#cm-walk .cw-face svg.lucide{height:14px;width:14px}
+#cm-walk .cw-face:nth-child(2),#cm-walk .cw-face.cw-1{background:var(--honey);color:var(--amber)}
+#cm-walk .cw-face:nth-child(3),#cm-walk .cw-face.cw-2{background:var(--tint);color:var(--strong)}
+#cm-walk .cw-face:nth-child(4),#cm-walk .cw-face.cw-3{background:var(--peach);color:var(--coral)}
+#cm-walk .cw-face:nth-child(5),#cm-walk .cw-face.cw-4{background:var(--soft);color:var(--copy)}
+#cm-walk .cw-teaminfo{color:var(--quiet);font-size:13px}
+#cm-walk .cw-teaminfo:hover{color:var(--strong)}
+#cm-walk .cw-preview{background:var(--soft);padding:15px 16px;border-radius:12px;font-size:13px;color:var(--copy)}
+#cm-walk .cw-preview>p{margin-top:6px;font-size:13px}
+#cm-walk .cw-preview strong{color:var(--strong)}
+#cm-walk .cw-actions{display:flex;align-items:center;gap:9px;justify-content:flex-end;flex-wrap:wrap}
+#cm-walk .cw-rule{height:1px;background:var(--hair)}
+#cm-walk .cw-member{display:flex;align-items:center;gap:11px;padding:9px 0}
+#cm-walk .cw-member .cw-face{width:32px;height:32px;font-size:12px}
+#cm-walk .cw-member .cw-sub{margin-left:auto}
+#cm-walk .cw-ask{justify-self:end;padding:10px 15px;color:var(--ink);background:var(--tint);border-radius:15px 15px 4px 15px;max-width:92%;white-space:pre-wrap}
+#cm-walk .cw-reply{display:grid;gap:13px;min-width:0}
+#cm-walk .cw-result{border-top:1px solid var(--hair);border-bottom:1px solid var(--hair);padding:13px 0}
+#cm-walk .cw-percent{display:flex;flex-wrap:wrap;align-items:center;gap:13px;margin-top:3px}
+#cm-walk .cw-percent strong{font-size:34px;line-height:1.2;letter-spacing:-1px;font-weight:600}
+#cm-walk .cw-delta{display:inline-flex;align-items:center;background:var(--peach);color:var(--coral);font-weight:500;font-size:13px;padding:3px 7px;border-radius:6px;gap:4px}
+#cm-walk .cw-result table{width:100%;border:0;border-collapse:collapse;margin-top:12px;table-layout:fixed;font:inherit;font-size:13px;font-variant-numeric:tabular-nums;background:none;color:var(--copy)}
+#cm-walk :is(td,th){text-align:right;border:0;background:none;padding:5px 3px;font-weight:400}
+#cm-walk :is(td,th):first-child{text-align:left}
+#cm-walk th{color:var(--quiet);font-size:12px}
+#cm-walk thead th{border-bottom:1px solid var(--hair)}
+#cm-walk td:last-child{font-weight:600;color:var(--ink)}
+#cm-walk .cw-pick{display:grid;gap:6px;font-size:13px;font-weight:500;color:var(--copy);min-width:0}
+#cm-walk .cw-pick :is(textarea,input,select){display:block;border:1px solid var(--hair);border-radius:10px;width:100%;box-shadow:none;color:var(--ink);background:var(--paper);font-size:14px;padding:10px 12px;font-weight:400}
+#cm-walk .cw-pick textarea{resize:vertical;min-height:80px}
+#cm-walk .cw-columns{display:grid;grid-template-columns:1fr 1fr;gap:13px}
+#cm-walk .cw-blanks{text-align:center;display:grid;justify-items:center;gap:12px;margin:52px 0 30px}
+#cm-walk .cw-blanks .cw-teamicon{width:50px;height:50px}
+#cm-walk .cw-taskrow{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#cm-walk .cw-tags{display:flex;gap:6px;flex-wrap:wrap}
+#cm-walk .cw-tags span{background:var(--soft);color:var(--copy);padding:5px 9px;border-radius:6px;font-size:12px}
+#cm-walk .cw-warning{color:var(--coral);font-size:13px}
+#cm-walk .cw-chip{white-space:nowrap;font-size:12px;color:var(--strong);background:var(--tint);border-radius:6px;padding:3px 8px}
+#cm-walk .cw-status{display:flex;gap:8px;align-items:center;color:var(--quiet);font-size:12px}
+#cm-walk .cw-status svg.lucide{color:var(--mint);width:15px;height:15px}
+#cm-walk .cw-intro{display:flex;gap:12px;align-items:center}
+@container cw-tour (max-width:925px){
+  #cm-walk .cw-shell{grid-template-columns:174px minmax(0,1fr)}
+  #cm-walk .cw-side{padding-inline:11px}
+  #cm-walk .cw-work{padding-inline:28px}
+  #cm-walk .cw-land{width:220px}
+  #cm-walk .cw-teamfooter{gap:8px}
+  #cm-walk .cw-teaminfo{font-size:12px}
+  #cm-walk .cw-faces .cw-face{height:24px;width:24px}
+  #cm-walk .cw-primary,#cm-walk .cw-ghost{padding-inline:13px}
+}
+@container cw-tour (max-width:790px){
+  #cm-walk .cw-land{width:177px}
+  #cm-walk .cw-fold{transform:scale(.8);left:19%}
+  #cm-walk .cw-horizon h1{font-size:27px}
+  #cm-walk .cw-horizon p{font-size:14px}
+  #cm-walk .cw-teamfooter>.cw-teaminfo .cw-faces{display:none}
+}
+@container cw-tour (max-width:700px){
+  #cm-walk .cw-shell{display:block;min-height:0}
+  #cm-walk .cw-side{padding:13px 17px;border:0;border-bottom:1px solid var(--hair);flex-direction:row;align-items:center;justify-content:space-between;gap:0;flex-wrap:wrap}
+  #cm-walk .cw-menu{display:inline-flex;margin-right:72px}
+  #cm-walk .cw-logo{padding:0;font-size:18px}
+  #cm-walk #cw-side-items{display:none;width:100%;flex-basis:100%;gap:12px;padding-top:17px}
+  #cm-walk .cw-side.cw-open #cw-side-items{display:flex}
+  #cm-walk .cw-rows{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #cm-walk .cw-teamlist{padding-top:12px}
+  #cm-walk .cw-user{display:none}
+  #cm-walk .cw-bar{padding:9px 18px 0;min-height:36px}
+  #cm-walk .cw-work{padding:12px 19px 26px}
+  #cm-walk .cw-horizon{min-height:109px}
+  #cm-walk .cw-teamfooter>.cw-teaminfo .cw-faces{display:flex}
+}
+@container cw-tour (max-width:510px){
+  #cm-walk .cw-block{padding:15px}
+  #cm-walk .cw-teamfooter>.cw-teaminfo .cw-faces{display:none}
+  #cm-walk .cw-horizon p{max-width:64%;font-size:13px}
+  #cm-walk .cw-horizon h1{font-size:24px}
+  #cm-walk .cw-land{width:41%;height:106px}
+  #cm-walk .cw-fold{transform:scale(.68);transform-origin:left top;left:18%}
+  #cm-walk .cw-sun{width:30px;height:30px;top:44px}
+  #cm-walk .cw-trail{height:35px;top:27px}
+  #cm-walk .cw-field{padding:13px 13px 9px}
+  #cm-walk .cw-pair{gap:10px}
+  #cm-walk .cw-teamicon.cw-big{width:37px;height:37px;border-radius:11px}
+  #cm-walk .cw-teamcopy{font-size:13px}
+  #cm-walk .cw-columns{grid-template-columns:1fr}
+  #cm-walk .cw-actions .cw-primary{flex:1 0 auto}
+  #cm-walk .cw-fold i:nth-child(4){clip-path:polygon(44% 56%,98% 3%,79% 90%)}
+  #cm-walk .cw-result table{font-size:12px}
+  #cm-walk .cw-result td,#cm-walk .cw-result th{padding-inline:0}
+  #cm-walk .cw-primary,#cm-walk .cw-ghost{font-size:13px;padding-inline:11px}
+  #cm-walk .cw-menu{margin-right:65px}
+}
+@container cw-tour (max-width:400px){
+  #cm-walk .cw-side{padding-inline:13px}
+  #cm-walk .cw-horizon h1{font-size:22px}
+  #cm-walk .cw-work{padding-inline:14px}
+  #cm-walk .cw-bar{padding-left:14px}
+  #cm-walk .cw-rows button{font-size:13px;gap:7px;padding-inline:7px}
+  #cm-walk .cw-teamlist .cw-rows button{gap:6px}
+  #cm-walk .cw-teamfooter>.cw-primary{flex-grow:1}
+  #cm-walk .cw-member{gap:7px;flex-wrap:wrap}
+  #cm-walk .cw-fieldfoot .cw-small{font-size:12px}
+}
+@media(pointer:coarse){
+  #cm-walk button{min-height:44px}
+  #cm-walk .cw-rows button,#cm-walk .cw-iconbtn,#cm-walk .cw-primary,#cm-walk .cw-ghost,#cm-walk .cw-link{min-height:44px;min-width:44px}
+  #cm-walk .cw-pick :is(textarea,input,select){font-size:16px}
+}
+@media(prefers-reduced-motion:reduce){#cm-walk button{transition:none}}
+</style>
+<script>
+(function () {
+  'use strict'
+  const app = document.getElementById('cm-walk')
+  if (!app || app.dataset.ready) return
+  app.dataset.ready='yes'
+  const $ = selector => app.querySelector(selector)
+  const core = $('#cw-core')
+  const suggestions = [
+    '上周华东地区的退货率是多少？和前一周比怎么样？',
+    '明天上午 10 点前，查清华东退货率上升的原因，给我一份分析报告。',
+    '上周华南地区的退货率是多少？',
+    '帮我写一份新店开业活动方案。'
+  ]
+  const teamNames = ['经营分析团队','客户体验团队']
+  const owners = ['王敏','周岚']
+  const people = [
+    [['Atlas','分析订单和渠道数据'],['Pico','核对售后工单'],['Echo','整理报告与建议'],['王敏','经营分析部 · 团队负责人'],['周岚','财务 · 核对统计口径']],
+    [['Pico','识别售后问题'],['Luna','整理客户反馈'],['周岚','客户体验团队负责人']]
+  ]
+  const pages = ['home','pick','info','preview','answer','analysis','brief','receipt','tasks','inbox','create','saved']
+  const pageNames = ['首页','团队广场','团队详情','发送前预览','查询结果','进一步分析','交办前确认','任务详情','任务中心','我的待办','创建团队','团队草稿']
+  const standardGoal = '查清上周华东地区退货率上升的原因，按渠道、商品、物流和售后交叉核对，提交一页分析报告，附数据依据和改善建议。'
+  const times=['明天 10:00','明天 17:00','本周五 17:00']
+  const reviewers=['我来验收','独立 AI 助手验收']
+  const design={illustration:true, compact:false}
+  const esc = value => {
+    const el=document.createElement('span')
+    el.textContent=String(value)
+    return el.innerHTML
+  }
+  function init() {
+    return {
+      page:'home',draft:suggestions[0],examples:false,team:0,asked:'',source:false,task:null,
+      brief:standardGoal,due:0,review:0,custom:'',purpose:'',saved:false,trail:[]
+    }
+  }
+  let s=init()
+  let lastState=''
+  function restore(state) {
+    const v=state && state.privateContent
+    if (!v || v.version!==2 || !pages.includes(v.page) || JSON.stringify(v)===lastState) return false
+    lastState=JSON.stringify(v)
+    const i=init()
+    i.draft=Number.isInteger(v.example)?suggestions[v.example] || '':suggestions[0]
+    i.team=v.team===1 ? 1:0
+    i.asked=v.answered ? suggestions[0] : ''
+    i.page=v.page
+    i.source=!!v.source
+    i.due=Number.isInteger(v.due)&&times[v.due]?v.due:0
+    i.review=v.review===1?1:0
+    i.fromResult=!!v.origin&&!!i.asked
+    if(v.task)i.task={goal:v.customGoal?'自定义退货分析要求仅在原页面保留。':standardGoal, due:i.due, review:i.review, origin:i.fromResult}
+    if(v.page==='brief'&&v.customGoal)i.brief=''
+    if(['answer','analysis'].includes(i.page)&&!i.asked)i.page='home'
+    if(i.page==='saved'||(i.page==='receipt'&&!i.task)||(i.page==='preview'&&!i.draft))i.page='home'
+    i.trail=i.page==='home'?[]:[{page:'home',team:0}]
+    if(i.asked&&['analysis','brief','receipt'].includes(i.page))i.trail.push({page:'answer',team:0})
+    s=i
+    return true
+  }
+  function save() {
+    if(!window.openai || typeof window.openai.setWidgetState!=='function')return
+    const sample=suggestions.indexOf(s.draft)
+    const state={
+      modelContent:{体验场景:'首次使用 Cimi Teams',当前页面:pageNames[pages.indexOf(s.page)],查看团队:['preview','info'].includes(s.page)?teamNames[s.team]:null,已查询华东退货率:!!s.asked,已模拟交办分析:!!s.task,数据来源已展开:s.source&&s.page==='answer'},
+      privateContent:{version:2,page:s.page,example:sample,team:s.team,answered:!!s.asked,source:s.source,task:!!s.task,origin:s.task?s.task.origin:!!s.fromResult,due:s.due,review:s.review,customGoal:(s.task?s.task.goal:s.brief)!==standardGoal}
+    }
+    lastState=JSON.stringify(state.privateContent)
+    try{window.openai.setWidgetState(state).catch(()=>{})}catch(e){}
+  }
+  function icons() {
+    if(typeof lucide!=='undefined' && typeof lucide.createIcons==='function')lucide.createIcons({attrs:{width:16,height:16}})
+  }
+  const icon = name=>'<i data-lucide="'+name+'" aria-hidden="true"></i>'
+  const button = (action,label,cl='cw-link',more='')=>'<button type="button" data-do="'+action+'" class="'+cl+'" '+more+'>'+label+'</button>'
+  const primary = (action,label,name='arrow-right')=>button(action,label+icon(name),'cw-primary')
+  const ghost = (action,label)=>button(action,label,'cw-ghost')
+  const logo = id=>'<span class="cw-teamicon cw-big'+(id?' cw-apricot':'')+'">'+icon(id?'messages-square':'chart-no-axes-combined')+'</span>'
+  const ok = txt=>'<span class="cw-good">'+icon('shield-check')+txt+'</span>'
+  const status = txt=>'<div class="cw-status">'+icon('circle-check')+'<span>'+txt+'</span></div>'
+  const hiddenNotice = txt=>{$('#cw-live').textContent=txt}
+  const sky='<div class="cw-land" aria-hidden="true"><span class="cw-sky"></span><span class="cw-sun"></span><span class="cw-hill"></span><span class="cw-hill"></span><span class="cw-hill"></span><span class="cw-trail"></span><span class="cw-fold"><i></i><i></i><i></i><i></i></span></div>'
+  const head=(title,small='')=>'<div><h2>'+title+'</h2>'+(small?'<p class="cw-sub">'+small+'</p>':'')+'</div>'
+  function face(m,n){
+    return '<span class="cw-face cw-'+n+'" aria-hidden="true">'+(m[0].length>2?icon(['chart-column','bot','file-text'][n]):m[0][0])+'</span>'
+  }
+  function overview(t,detail=false){
+    return '<div class="cw-intro">'+logo(t)+'<div class="cw-grow"><div class="cw-teamname"><h3>'+teamNames[t]+'</h3>'+ok('已授权')+'</div><p class="cw-sub">'+(detail?'负责人 · '+owners[t]:'团队服务 · 本次问题不会发到公共群')+'</p></div></div>'
+  }
+  function teamBlock(t,match=false){
+    const subtitle=t?'汇总售后反馈与投诉原因，无权读取完整订单。':match?'可查华东经营周报，对比两周的退货率。':'查询订单、退货和售后数据，提供经营分析与报告。'
+    const summary=t?'2 位 AI 助手 · 1 位同事':'3 位 AI 助手 · 2 位同事'
+    return '<div class="cw-block"><div class="cw-pair">'+logo(t)+'<div class="cw-grow"><div class="cw-teamname"><h3>'+teamNames[t]+'</h3>'+ok('已授权')+'</div><div class="cw-teamcopy">'+subtitle+'</div></div></div>'+
+      '<div class="cw-teamfooter">'+button('info-'+t,'<span class="cw-faces">'+people[t].map(face).join('')+'</span><span>'+summary+'</span>'+icon('chevron-right'),'cw-teaminfo','aria-label="查看'+teamNames[t]+'详情"')+
+      primary('use-'+t,'使用该团队')+'</div></div>'
+  }
+  function intent(text){
+    const q=text.trim()
+    if(!q)return 'empty'
+    if(/华南|华北|西南|海外|华中|东北|西北|全国|全球/.test(q))return 'denied'
+    if(/先聊|等.*后|暂不|先不|如果|不要创建|不交办|只聊/.test(q))return 'discuss'
+    if(s.asked&&/为什么|为啥|怎么回事|什么原因|怎么查/.test(q)&&!/交办|查清|明天|报告/.test(q))return 'follow'
+    if(!/退货|退单/.test(q))return 'none'
+    if(/今年|下周|月|昨天|本周|今天|本季|去年|销量|利润|销售额|金额/.test(q))return 'other'
+    if(/原因|报告|明天|调查|改善|交办|建议|查清|任务/.test(q))return 'work'
+    if(/按渠道|哪个|为什么|为啥|怎么回事|明细/.test(q))return 'other'
+    return 'query'
+  }
+  function examples(){
+    const marks=['chart-pie','file-chart-column','lock-keyhole','building-2']
+    return '<div class="cw-examples"><div class="cw-section-title"><h3>试试这样问</h3>'+(s.draft?button('samples','收起'+icon('chevron-up'),'cw-link cw-subbtn'):'')+'</div>'+
+      suggestions.map((v,i)=>button('ex-'+i,icon(marks[i])+'<span>'+esc(v)+'</span>'+icon('arrow-up-right'),'cw-choice')).join('')+'</div>'
+  }
+  function composer(){
+    return '<div class="cw-field"><textarea maxlength="320" id="cw-text" rows="2" aria-label="描述你需要的结果" placeholder="想问个问题，或交办一件事…">'+esc(s.draft)+'</textarea>'+
+      '<div class="cw-fieldfoot"><span class="cw-small">'+icon('lock-keyhole')+'草稿 · 仅自己可见</span><div class="cw-flex">'+
+      button('samples',icon('lightbulb')+'换个示例','cw-link cw-subbtn','aria-controls="cw-match" aria-expanded="false"')+
+      button('clear',icon('x'),'cw-iconbtn','aria-label="清空问题"')+'</div></div></div><div id="cw-match" class="cw-top"></div>'
+  }
+  const feedback=(title,body,actions='')=>'<div class="cw-block cw-grid">'+head(title,body)+'<div class="cw-actions">'+actions+'</div></div>'
+  function match(){
+    const m=$('#cw-match')
+    if(!m)return
+    const kind=intent(s.draft)
+    const preview=s.page==='preview'
+    $('[data-do="samples"]').setAttribute('aria-expanded',String(s.examples||kind==='empty'))
+    $('[data-do="clear"]').hidden=!s.draft
+    if(kind==='empty'||s.examples)m.innerHTML=examples()
+    else if(kind==='denied'){
+      m.innerHTML=feedback('这次查询超出了可用范围','林越的示例账号只能查看华东数据。问题仍在草稿中，没有发送。',ghost('pick','换个团队')+primary('ex-0','改查华东'))
+    }else if(kind==='discuss'){
+      m.innerHTML=feedback('已保留草稿','这句话带有条件或只想先讨论。不会创建任务，也不会替你设置提醒。',ghost('edit','继续修改')+primary('ex-0','试试直接查询'))
+    }else if(kind==='none'||kind==='other'){
+      m.innerHTML=feedback(kind==='none'?'暂未匹配到合适的团队':'示例中没有这项数据','你的输入已保留。本次体验支持查询华东最近两周的退货率，或交办退货分析。',ghost('pick','找团队')+ghost('create','创建团队')+primary('ex-0','使用示例问题'))
+    }else if(!preview){
+      m.innerHTML='<div class="cw-section-title"><h3>推荐团队</h3>'+button('pick',icon('arrow-left-right')+'选择其他团队','cw-link cw-subbtn')+'</div>'+teamBlock(0,kind==='query')
+    }else if(s.team===1){
+      m.innerHTML=feedback('还缺少订单数据','客户体验团队可以查看售后反馈，但无法核对订单总数。换到经营分析团队后，问题会原样保留。',ghost('pick','查看其他团队')+primary('use-0','改用经营分析团队'))
+    }else if(kind==='follow'){
+      m.innerHTML=feedback('先看可以怎么查','周报能看到多了 300 笔退货。要确定原因，需要核对更多明细。查看思路不会创建任务。',ghost('edit','修改问题')+primary('analysis','查看分析思路'))
+    }else if(kind==='work'&&s.task){
+      m.innerHTML=feedback('已有一项退货分析任务','本次体验只模拟一次交办。可以打开 T-001 查看交付要求。',ghost('edit','修改问题')+primary('receipt','查看分析任务'))
+    }else{
+      const work=kind==='work'
+      m.innerHTML='<div class="cw-grid"><div class="cw-preview"><div class="cw-flex"><strong>'+icon(work?'clipboard-list':'file-check-2')+' '+(work?'需要持续跟进':'直接查询 · 不创建任务')+'</strong></div><p>'+
+        (work?'经营分析团队需要核对多份资料。下一步先确认报告要求，确认后才会创建任务。':'发送给经营分析团队，查询已有的华东经营周报。结果只在本次对话中显示。')+
+        '</p></div><div class="cw-actions">'+ghost('pick','更换团队')+primary(work?'brief':'send',work?'预览交办内容':'发送查询',work?'arrow-right':'send-horizontal')+'</div></div>'
+    }
+    icons()
+  }
+  const home=()=>'<div class="cw-horizon"><h1>早上好，林越</h1><p>今天想让团队帮你做点什么？</p>'+sky+'</div>'+composer()
+  const preview=()=>'<div class="cw-section-title">'+overview(s.team)+button('details','团队详情'+icon('chevron-right'))+'</div><div style="height:10px"></div>'+composer()
+  function pick(){
+    return '<div class="cw-grid">'+head('团队广场','选择你有权使用的团队，草稿会一起带过去。')+(s.draft?'<div class="cw-preview">'+esc(s.draft)+'</div>':'')+teamBlock(0)+teamBlock(1)+'<div class="cw-actions">'+ghost('create',icon('plus')+'创建团队')+'</div></div>'
+  }
+  function info(){
+    const roles=s.team?['客户投诉','工单摘要','服务反馈']:['订单数据','售后数据','经营周报']
+    return '<div class="cw-grid">'+overview(s.team,true)+'<p>'+(s.team?'擅长整理售后反馈与投诉工单。当前没有访问完整订单的权限。':'擅长经营指标分析、退货归因和运营报告。已获准使用本次查询所需的华东数据。')+'</p><div class="cw-tags">'+roles.map(v=>'<span>'+v+'</span>').join('')+'</div><div class="cw-rule"></div><div><h3>团队成员</h3>'+
+      people[s.team].map((entry,n)=>'<div class="cw-member">'+face(entry,n)+'<b>'+entry[0]+'</b><span class="cw-small">'+(entry[0].length>2?'AI 助手':'同事')+'</span><span class="cw-sub">'+entry[1]+'</span></div>').join('')+'</div>'+
+      '<p class="cw-sub">只查看详情不会给团队发送消息。</p><div class="cw-actions">'+ghost('pick','其他团队')+primary('use-'+s.team,'使用该团队')+'</div></div>'
+  }
+  function result(){
+    const source=s.source?'<div class="cw-preview"><strong>华东地区经营周报 · 模拟数据</strong><p>两个周期均按周一至周日统计。每周有退货的订单数除以当周纳入统计的订单数，每单只计一次。上周 800 ÷ 10,000 = 8%，前一周 500 ÷ 10,000 = 5%。</p><p>两周订单总数相同。周报只提供汇总数据，尚不能判断退货增加的原因。</p></div>':''
+    return '<div class="cw-grid">'+overview(0)+'<div class="cw-ask">'+esc(s.asked)+'</div><div class="cw-reply">'+
+      '<div class="cw-result"><div class="cw-sub">上周华东地区退货率</div><div class="cw-percent"><strong>8%</strong><span class="cw-delta">'+icon('arrow-up-right')+'较前一周上升 3 个百分点</span></div>'+
+      '<table aria-label="华东地区两周订单与退货对比"><thead><tr><th>统计周期</th><th>订单量</th><th>退货订单</th><th>退货率</th></tr></thead><tbody><tr><td>前一周</td><td>10,000</td><td>500</td><td>5%</td></tr><tr><td>上周</td><td>10,000</td><td>800</td><td>8%</td></tr></tbody></table></div>'+
+      '<p>订单量持平，退货多了 <b>300 笔</b>。原因待查。</p>'+
+      '<div class="cw-flex cw-between">'+button('source',icon('file-spreadsheet')+'华东地区经营周报'+icon(s.source?'chevron-up':'chevron-down'),'cw-link','aria-expanded="'+s.source+'"')+
+      button('source',s.source?'收起明细':'查看数据明细','cw-link cw-subbtn','aria-expanded="'+s.source+'"')+'</div>'+source+
+      (s.task&&s.task.origin?status('已关联分析任务 T-001'):status('已查询 · 本次没有创建任务'))+
+      '<div class="cw-actions">'+ghost('again','继续提问')+ghost('analysis','进一步分析原因')+taskAction()+'</div></div></div>'
+  }
+  const taskAction=()=>s.task?primary('receipt','查看分析任务'):primary('brief','交办分析任务')
+  function analysis(){
+    return '<div class="cw-grid">'+overview(0)+head('退货为什么增加？','当前周报能证实数量变化。要查清原因，还需要以下明细。')+
+      '<div class="cw-block cw-grid"><div><h3>商品和渠道</h3><p class="cw-sub">找出新增的 300 笔退货主要集中在哪些商品和销售渠道。</p></div><div class="cw-rule"></div><div><h3>物流和售后</h3><p class="cw-sub">交叉核对配送时长与退货理由，判断是物流、商品问题，还是其他原因。</p></div></div>'+
+      '<p class="cw-sub">'+(s.task?'已有一项分析任务，可以直接回访。':'目前只展示分析思路。确认交办后，团队才会开始调查。')+'</p><div class="cw-actions">'+ghost('answer','返回查询结果')+taskAction()+'</div></div>'
+  }
+  const options=(arr,n)=>arr.map((v,i)=>'<option value="'+i+'"'+(i===n?' selected':'')+'>'+v+'</option>').join('')
+  function brief(){
+    return '<div class="cw-grid">'+head('交办分析任务','经营分析团队 · 负责人王敏 · 确认后才会创建任务')+
+      (s.fromResult?'<div class="cw-status">'+icon('message-square')+'带入本次查询结果 · 华东退货率从 5% 升至 8%</div>':'')+
+      '<label class="cw-pick">需要团队交付什么<textarea id="cw-goal" rows="3" maxlength="320">'+esc(s.brief)+'</textarea></label>'+
+      '<div class="cw-columns"><label class="cw-pick">提交时间<select id="cw-when">'+options(times,s.due)+'</select></label><label class="cw-pick">谁来验收<select id="cw-review">'+options(reviewers,s.review)+'</select></label></div>'+
+      '<div class="cw-preview"><strong>交付标准</strong><p>提交一页报告，说明主要原因、数据来源和改进建议。证据不足的部分单独列明。</p><p>使用华东订单、售后和已授权的物流记录。缺少资料时再向你请求。</p></div>'+
+      '<div id="cw-error" class="cw-warning" role="alert" hidden></div><div class="cw-actions">'+ghost('back','暂不交办')+primary('submit','确认交办','circle-check')+'</div></div>'
+  }
+  function receipt(){
+    const job=s.task
+    return '<div class="cw-grid">'+status('模拟任务已创建 · T-001')+head('华东退货原因分析','经营分析团队已接收 · 负责人王敏')+
+      '<div class="cw-block cw-grid"><div><div class="cw-small">交付要求</div><p>'+esc(job.goal)+'</p></div><div class="cw-rule"></div>'+
+      '<div class="cw-columns"><div><div class="cw-small">提交时间</div><b>'+times[job.due]+'</b></div><div><div class="cw-small">验收方式</div><b>'+reviewers[job.review]+'</b></div></div></div>'+
+      '<div class="cw-preview"><strong>下一步 · 核对退货明细</strong><p>可以从任务中心回访。这里仅模拟接单，未连接真实团队，也不会在后台运行。</p></div><div class="cw-actions">'+
+      (job.origin?ghost('answer','回到原对话'):'')+primary('tasks','打开任务中心')+'</div></div>'
+  }
+  function empty(mark,title,note){
+    return '<div class="cw-blanks"><span class="cw-teamicon cw-big">'+icon(mark)+'</span><h3>'+title+'</h3><p class="cw-sub">'+note+'</p>'+button(s.asked?'answer':'home',s.asked?'回到查询结果':'回到首页','cw-ghost')+'</div>'
+  }
+  function tasks(){
+    return head('任务中心')+(s.task?'<div class="cw-top cw-block"><div class="cw-taskrow"><span class="cw-small">T-001</span><span class="cw-chip">已受理</span></div><div class="cw-top cw-taskrow"><div><h3>华东退货原因分析</h3><p class="cw-sub">经营分析团队 · '+times[s.task.due]+' 前提交</p></div>'+button('receipt','查看任务'+icon('chevron-right'))+'</div></div>':empty('clipboard-list','还没有任务','查一个数字不会创建任务。确认交办后，任务会出现在这里。'))
+  }
+  function create(){
+    return '<div class="cw-grid">'+head('创建团队','先保存组队想法，草稿仅保留在本次体验中。')+'<label class="cw-pick">团队名称<input id="cw-custom" maxlength="32" placeholder="例如，华东运营小组"></label><label class="cw-pick">想让团队做什么<textarea rows="3" maxlength="200" id="cw-purpose" placeholder="说明希望团队负责的工作">'+esc(s.purpose)+'</textarea></label><div id="cw-error" class="cw-warning" role="alert" hidden></div><div class="cw-actions">'+ghost('back','返回')+primary('save-team','保存团队草稿','check')+'</div></div>'
+  }
+  function saved(){
+    return '<div class="cw-grid">'+status('已保存为本次体验的草稿')+head(esc(s.custom))+'<p>'+esc(s.purpose)+'</p><div class="cw-preview">草稿尚未启用。还需选择成员、设定分工并确认资料权限。示例不会向任何人发出邀请。</div><div class="cw-actions">'+ghost('create','编辑草稿')+primary('home','回到首页')+'</div></div>'
+  }
+  const views={home,preview,info,pick,answer:result,analysis,brief,receipt,tasks,create,saved,inbox:()=>head('我的待办')+empty('inbox','暂时没有需要你处理的事','需要你补充资料、确认或验收时，相关事项会在这里出现。')}
+  function closeMenu(){
+    $('.cw-side').classList.remove('cw-open')
+    $('.cw-menu').setAttribute('aria-expanded','false')
+    $('.cw-menu').setAttribute('aria-label','展开导航')
+  }
+  function render(){
+    closeMenu()
+    const active={home:'home',pick:'teams',receipt:'tasks',tasks:'tasks',inbox:'inbox',answer:'answer',analysis:'answer',info:s.team?'team-service':'team-main',preview:s.team?'team-service':'team-main',create:'create',saved:'create'}[s.page]
+    app.querySelectorAll('.cw-rows button').forEach(b=>{
+      if(b.dataset.do===active)b.setAttribute('aria-current','page')
+      else b.removeAttribute('aria-current')
+    })
+    $('#cw-back').hidden=s.page==='home'
+    $('.cw-count').hidden=!s.task
+    $('#cw-recent').hidden=!s.asked
+    core.innerHTML=views[s.page]()
+    if($('#cw-custom'))$('#cw-custom').value=s.custom
+    if($('#cw-text')){resizeField();match()}
+    icons()
+    applyDesign()
+    hiddenNotice(pageNames[pages.indexOf(s.page)])
+  }
+  function resizeField(){
+    const field=$('#cw-text')
+    if(!field)return
+    field.style.height='auto'
+    field.style.height=Math.max(68,field.scrollHeight+1)+'px'
+  }
+  function go(page,replace=false,team=s.team){
+    if(!replace&&(page!==s.page||s.team!==team))s.trail=s.trail.concat({page:s.page,team:s.team}).slice(-12)
+    if(page==='home')s.trail=[]
+    s.team=team
+    s.page=page
+    s.examples=false
+    render()
+    save()
+  }
+  function back(){
+    const entry=s.trail.pop()||{page:'home',team:0}
+    go(entry.page,true,entry.team)
+  }
+  function notice(msg){
+    const field=$('#cw-error')
+    if(field){field.hidden=false;field.textContent=msg}
+  }
+  function action(key){
+    if(key==='menu'){
+      const open=$('.cw-side').classList.toggle('cw-open')
+      $('.cw-menu').setAttribute('aria-expanded',String(open))
+      $('.cw-menu').setAttribute('aria-label',open?'收起导航':'展开导航')
+      return
+    }
+    if(key==='back'){back();return}
+    if(key==='samples'){s.examples=!s.examples;match();return}
+    if(key==='clear'||key==='edit'){
+      if(key==='clear'){s.draft='';$('#cw-text').value=''}
+      s.examples=false;resizeField();match();$('#cw-text').focus();save();return
+    }
+    if(key.startsWith('ex-')){
+      s.draft=suggestions[Number(key.slice(3))]
+      s.examples=false
+      $('#cw-text').value=s.draft;resizeField();match();save();hiddenNotice('示例已填入，尚未发送');return
+    }
+    if(key==='teams')key='pick'
+    if(key==='team-main')key='info-0'
+    if(key==='team-service')key='info-1'
+    if(key==='details')key='info-'+s.team
+    if(key.startsWith('info-')||key.startsWith('use-')){
+      go(key.startsWith('use-')?'preview':'info',false,Number(key.slice(-1)));return
+    }
+    if(key==='again'){s.draft='';go('preview',false,0);$('#cw-text').focus();return}
+    if(key==='send'){
+      if(s.team!==0||s.page!=='preview'||intent(s.draft)!=='query')return
+      s.asked=s.draft.trim();s.source=false;go('answer');return
+    }
+    if(key==='source'){
+      const from=Array.from(core.querySelectorAll('[data-do="source"]')).indexOf(document.activeElement)
+      s.source=!s.source
+      render()
+      const trigger=core.querySelectorAll('[data-do="source"]')[from]
+      if(trigger)trigger.focus({preventScroll:true})
+      save();hiddenNotice(s.source?'明细已展开':'明细已收起');return
+    }
+    if(key==='brief'){
+      if(s.task){go('receipt');return}
+      const fromResult=s.page==='answer'||s.page==='analysis'
+      const basis=fromResult?s.asked:s.draft
+      if(s.basis!==basis||s.fromResult!==fromResult){
+        s.brief=fromResult||s.draft===suggestions[1]?standardGoal:s.draft
+        s.due=0;s.review=0
+      }
+      s.basis=basis
+      s.fromResult=fromResult
+      go('brief');return
+    }
+    if(key==='submit'){
+      if(s.task){go('receipt');return}
+      if(!s.brief.trim()){notice('请先写下交付要求。');return}
+      if(intent(s.brief)==='denied'){notice('当前只可使用华东范围内的数据。请先调整范围。');return}
+      if(!/退货|退单/.test(s.brief)){notice('本次体验仅支持华东退货分析，请调整交付要求。');return}
+      s.task={goal:s.brief.trim(),due:s.due,review:s.review,origin:!!s.fromResult}
+      s.trail=s.trail.filter(k=>k.page!=='brief')
+      go('receipt',true);return
+    }
+    if(key==='save-team'){
+      if(!s.custom.trim()||!s.purpose.trim()){notice('请填写团队名称和工作目标。');return}
+      s.saved=true;go('saved',true);return
+    }
+    if(key==='create'&&s.saved&&s.page!=='saved'){go('saved');return}
+    if(pages.includes(key))go(key)
+  }
+  app.addEventListener('click',e=>{
+    const b=e.target.closest('button[data-do]')
+    if(b&&app.contains(b))action(b.dataset.do)
+  })
+  app.addEventListener('input',e=>{
+    const f=e.target
+    if(f.id==='cw-text'){s.examples=false;s.draft=f.value;resizeField();match()}
+    if(f.id==='cw-goal')s.brief=f.value
+    if(f.id==='cw-custom')s.custom=f.value
+    if(f.id==='cw-purpose')s.purpose=f.value
+    if($('#cw-error'))$('#cw-error').hidden=true
+  })
+  app.addEventListener('change',e=>{
+    if(e.target.id==='cw-when')s.due=Number(e.target.value)
+    if(e.target.id==='cw-review')s.review=Number(e.target.value)
+    save()
+  })
+  app.addEventListener('keydown',e=>{
+    if(e.isComposing)return
+    if(e.key==='Escape'&&$('.cw-side').classList.contains('cw-open'))closeMenu()
+    if(e.target.id==='cw-text'&&e.key==='Enter'&&!e.shiftKey){
+      e.preventDefault()
+      const b=$('#cw-match .cw-primary')
+      if(b&&['send','brief','use-0','analysis'].includes(b.dataset.do))b.click()
+    }
+  })
+  function applyDesign(){
+    app.style.setProperty('--measure',design.compact?'17px':'26px')
+    app.style.setProperty('--round',design.compact?'12px':'18px')
+    const scene=$('.cw-land')
+    if(scene)scene.hidden=!design.illustration
+  }
+  if(window.openai)restore(window.openai.widgetState)
+  render()
+  window.addEventListener('openai:set_globals',e=>{
+    const globals=e.detail&&e.detail.globals
+    if(globals&&globals.widgetState&&restore(globals.widgetState))render()
+  })
+  if(globalThis.Tweak){
+    const tweak=new Tweak({container:app,onChange:applyDesign})
+    tweak.addToggle(design,'illustration',{label:'首页插画'})
+    tweak.addToggle(design,'compact',{label:'紧凑间距'})
+  }
+  if(typeof ResizeObserver==='function'){
+    let last=0
+    new ResizeObserver(rows=>{const w=rows[0].contentRect.width;if(w!==last){last=w;resizeField()}}).observe(app)
+  }
+})()
+</script>
+<!-- END_SCENE -->
+</body>
+</html>

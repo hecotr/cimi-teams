@@ -1,0 +1,4 @@
+node_modules/
+.hallmark/
+shots/check-*.png
+*.log

@@ -1,0 +1,6 @@
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" source(none);
+@source "./vendor/liquid-glass/glass-button.tsx";
+@source "./vendor/liquid-glass/glass-layer.tsx";
+@source "./mount.jsx";
+@custom-variant dark (&:where(.dark, .dark *));

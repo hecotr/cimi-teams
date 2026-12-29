@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>组件对照 · Cimi Teams</title>
+    <link rel="icon" href="data:," />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        color: #1c2129;
+        font:
+          14px/1.55 'Segoe UI',
+          'Microsoft YaHei UI',
+          sans-serif;
+        background: #f6f7f9;
+      }
+      header {
+        background: #fff;
+        border-bottom: 1px solid #e2e5e9;
+        position: sticky;
+        top: 0;
+        z-index: 1;
+      }
+      .bar,
+      main {
+        width: min(100% - 48px, 1247px);
+        margin: auto;
+      }
+      .bar,
+      nav {
+        display: flex;
+        align-items: center;
+      }
+      .bar {
+        height: 64px;
+        gap: 32px;
+      }
+      strong {
+        font-size: 18px;
+        letter-spacing: -0.65px;
+      }
+      nav {
+        height: 100%;
+        gap: 24px;
+      }
+      button,
+      a {
+        font: inherit;
+        color: #576171;
+        background: none;
+        cursor: pointer;
+        padding: 0;
+        border: 0;
+        text-decoration: none;
+      }
+      a {
+        margin-left: auto;
+        color: #265acb;
+      }
+      button {
+        height: 100%;
+        border-bottom: 2px solid transparent;
+        display: flex;
+        align-items: center;
+        padding-top: 2px;
+      }
+      button[aria-pressed='true'] {
+        border-color: #252a31;
+        color: #181d26;
+        font-weight: 600;
+      }
+      button:hover,
+      a:hover {
+        color: #245ad6;
+      }
+      main {
+        padding-top: 26px;
+        padding-bottom: 36px;
+      }
+      section {
+        max-width: 962px;
+        margin: auto;
+      }
+      section[hidden] {
+        display: none;
+      }
+      figure {
+        margin: 0 0 18px;
+        display: grid;
+        align-items: start;
+        grid-template-columns: 102px minmax(0, 1fr);
+      }
+      figcaption {
+        font-weight: 600;
+        padding-top: 16px;
+      }
+      .frame {
+        display: block;
+        cursor: zoom-in;
+        width: 100%;
+        position: relative;
+        overflow: hidden;
+        border-radius: 7px;
+        outline: 1px solid #15203515;
+        background: white;
+      }
+      img {
+        position: absolute;
+        max-width: none;
+        display: block;
+      }
+      #rooms {
+        max-width: 564px;
+        grid-template-columns: repeat(2, minmax(0, 242px));
+        justify-content: space-between;
+        gap: 24px;
+      }
+      #rooms:not([hidden]) {
+        display: grid;
+      }
+      #rooms figure {
+        display: block;
+      }
+      #rooms figcaption {
+        padding: 0 0 12px;
+      }
+      #overview {
+        max-width: none;
+      }
+      @media (max-width: 760px) {
+        .bar,
+        main {
+          width: calc(100% - 28px);
+        }
+        .bar {
+          height: auto;
+          flex-wrap: wrap;
+          gap: 6px;
+          padding-top: 10px;
+        }
+        nav {
+          order: 3;
+          flex-basis: 100%;
+          height: 40px;
+        }
+        figure {
+          display: block;
+        }
+        figcaption {
+          padding: 0 0 8px;
+        }
+        main {
+          padding-top: 14px;
+        }
+        #rooms {
+          gap: 10px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="bar">
+        <strong>Cimi Teams</strong>
+        <nav aria-label="改版对照">
+          <button data-view="activity" aria-pressed="true">任务列表</button>
+          <button data-view="rooms" aria-pressed="false">小队导航</button>
+          <button data-view="overview" aria-pressed="false">工作概览</button>
+        </nav>
+        <a href="../dist/index.html#/main">打开原型 ↗</a>
+      </div>
+    </header>
+    <main></main>
+    <script>
+      const comparisons = {
+        activity: [
+          ['before-home', 385, 577, 860, 328, '原来用四类彩色图标表示任务，右侧另有状态图标。'],
+          ['after-home', 385, 577, 860, 283, '标题直接起行，仅个人待办在状态词前有小点。'],
+        ],
+        rooms: [
+          ['before-home', 0, 313, 242, 389, '不同小队各有不同的彩色图块。'],
+          ['after-home', 0, 313, 242, 319, '小队统一为频道符号，全部入口移至分组标题。'],
+        ],
+        overview: [
+          ['before-overview', 243, 61, 1145, 707, '待办、进度、成果和小队各占一张卡片。'],
+          ['overview', 243, 61, 1145, 707, '左列为待办与任务进度，右列为最新版本和已加入的小队。'],
+        ],
+      }
+      for (const [name, pairs] of Object.entries(comparisons)) {
+        const section = document.createElement('section')
+        section.id = name
+        for (const [i, [src, x, y, w, h, desc]] of pairs.entries()) {
+          const figure = document.createElement('figure')
+          const cap = document.createElement('figcaption')
+          cap.textContent = i ? '改版后' : '改版前'
+          const frame = document.createElement('a')
+          frame.className = 'frame'
+          frame.style.aspectRatio = w + ' / ' + h
+          const img = new Image()
+          img.src = './screens/' + src + '.png'
+          img.alt = desc
+          frame.href = img.src
+          frame.title = '查看完整截图'
+          img.style.width = (1388 / w) * 100 + '%'
+          img.style.left = (-x / w) * 100 + '%'
+          img.style.top = (-y / h) * 100 + '%'
+          frame.append(img)
+          figure.append(cap, frame)
+          if (name === 'rooms') section.append(figure)
+          else section.prepend(figure)
+        }
+        document.querySelector('main').append(section)
+      }
+      const tabs = document.querySelectorAll('nav button')
+      function selectPanel() {
+        const hash = location.hash.slice(1)
+        const active = Object.hasOwn(comparisons, hash) ? hash : 'activity'
+        document.querySelectorAll('section').forEach((el) => (el.hidden = el.id !== active))
+        tabs.forEach((btn) => btn.setAttribute('aria-pressed', String(btn.dataset.view === active)))
+        const base = location.protocol === 'file:' ? '../dist/index.html' : '../'
+        document.querySelector('.bar a').href = base + '#/' + (active === 'overview' ? 'overview' : 'main')
+        window.scrollTo(0, 0)
+      }
+      tabs.forEach(
+        (btn) =>
+          (btn.onclick = () => {
+            location.hash = btn.dataset.view
+          }),
+      )
+      window.onhashchange = selectPanel
+      selectPanel()
+    </script>
+  </body>
+</html>

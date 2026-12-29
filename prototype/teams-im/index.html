@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cimi Teams · IM 协作原型</title>
+<meta name="description" content="Cimi Teams 的 IM 形式协作原型：人和多个 Agent 在同一任务会话里沟通、分工、等待、审批与验收，并可自定义编排流程。">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H8l-4 3v-5.2A8.5 8.5 0 0 1 12.5 3 8.5 8.5 0 0 1 21 11.5Z"/></symbol>
+  <symbol id="i-tasks" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="m8 12.2 2.6 2.6L16.2 9"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 1 0-12 0c0 6-2 7-2 7h16s-2-1-2-7"/><path d="M10.2 20a2 2 0 0 0 3.6 0"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5Z"/></symbol>
+  <symbol id="i-at" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M16 8v5.5a2.75 2.75 0 0 0 5.5 0V12a9.5 9.5 0 1 0-3.6 7.5"/></symbol>
+  <symbol id="i-paperclip" viewBox="0 0 24 24"><path d="M20.5 11.5 12 20a5 5 0 0 1-7-7l8.5-8.5a3.5 3.5 0 0 1 5 5L10 18a2 2 0 0 1-3-3l8-8"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6Z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5.4l3.4 2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5 9.5 17 19 7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/></symbol>
+  <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6l1-7Z"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.5 1.5"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.5-1.5"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 20v-1.5a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4V20"/><circle cx="9" cy="7" r="3.5"/><path d="M22 20v-1.5a4 4 0 0 0-3-3.9M16 3.6a3.5 3.5 0 0 1 0 6.8"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.7"/><path d="M20 5v6h-6"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10" width="15" height="10.5" rx="2.5"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/></symbol>
+  <symbol id="i-flow" viewBox="0 0 24 24"><rect x="3" y="3.5" width="6.5" height="6" rx="1.8"/><rect x="14.5" y="3.5" width="6.5" height="6" rx="1.8"/><rect x="8.5" y="14.5" width="7" height="6" rx="1.8"/><path d="M9.5 6.5h5M6.3 9.5v2.8a2 2 0 0 0 2 2h.2M17.7 9.5v2.8a2 2 0 0 1-2 2h-.2"/></symbol>
+  <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l2.5-7 4 14L16 12h5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 2.8 20h18.4Z"/><path d="M12 10v4M12 17h.01"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M6 10l6-6 6 6"/><path d="M4 20h16"/></symbol>
+  <symbol id="i-branch" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="9" r="2.5"/><path d="M6 7.5v9M8.5 5H14a4 4 0 0 1 4 4v.5"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5Z"/><path d="m3 13 9 5 9-5"/></symbol>
+  <symbol id="i-quote" viewBox="0 0 24 24"><path d="M4 5.5h16v9.5H9.5L4 19V5.5Z"/><path d="M8 9h7M8 12h4"/></symbol>
+  <symbol id="i-merge" viewBox="0 0 24 24"><circle cx="7" cy="5" r="2.5"/><circle cx="7" cy="19" r="2.5"/><circle cx="17" cy="12" r="2.5"/><path d="M7 7.5v9M9.5 5H13a4 4 0 0 1 4 4v.5M9.5 19H13a4 4 0 0 0 4-4v-.5"/></symbol>
+  <symbol id="i-package" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9M8 5l8 4.5"/></symbol>
+  <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M3 7h4l10 10h4M3 17h4L17 7h4"/><path d="m18 4 3 3-3 3M18 14l3 3-3 3"/></symbol>
+</svg>
+
+<div class="app" id="app">
+
+  <nav class="rail" aria-label="主导航">
+    <div class="rail-brand" aria-hidden="true">
+      <span class="brand-mark">C</span>
+    </div>
+    <div class="rail-nav">
+      <button class="rail-btn" type="button" data-view="chat" aria-current="page" title="任务会话" aria-label="任务会话">
+        <svg aria-hidden="true"><use href="#i-chat"/></svg>
+      </button>
+      <button class="rail-btn" type="button" data-view="tasks" title="任务中心" aria-label="任务中心">
+        <svg aria-hidden="true"><use href="#i-tasks"/></svg>
+      </button>
+      <button class="rail-btn" type="button" data-view="orchestration" title="编排与策略" aria-label="编排与策略">
+        <svg aria-hidden="true"><use href="#i-flow"/></svg>
+      </button>
+      <button class="rail-btn" type="button" data-view="team" title="团队" aria-label="团队">
+        <svg aria-hidden="true"><use href="#i-users"/></svg>
+      </button>
+      <button class="rail-btn" type="button" data-view="artifacts" title="产物" aria-label="产物">
+        <svg aria-hidden="true"><use href="#i-box"/></svg>
+      </button>
+      <button class="rail-btn" type="button" data-view="attention" id="attention-btn" title="注意力中心" aria-label="注意力中心">
+        <svg aria-hidden="true"><use href="#i-bell"/></svg>
+        <span class="badge" id="attention-badge" aria-hidden="true">3</span>
+      </button>
+      <button class="rail-btn" type="button" data-view="ops" title="运行与治理" aria-label="运行与治理">
+        <svg aria-hidden="true"><use href="#i-pulse"/></svg>
+      </button>
+    </div>
+    <div class="rail-foot">
+      <button class="rail-btn" type="button" id="pack-btn" title="Cimi Pack 项目" aria-label="Cimi Pack 项目">
+        <svg aria-hidden="true"><use href="#i-package"/></svg>
+      </button>
+      <button class="rail-btn" type="button" id="identity-btn" title="切换查看身份" aria-label="切换查看身份">
+        <svg aria-hidden="true"><use href="#i-users"/></svg>
+      </button>
+      <span class="avatar tint-indigo" id="rail-avatar" aria-hidden="true">越</span>
+    </div>
+  </nav>
+
+  <div class="workspace">
+
+    <section class="view view-chat is-active" id="view-chat" aria-label="任务会话">
+      <aside class="channels" id="channels" aria-label="会话列表">
+        <div class="channels-head">
+          <h1>会话</h1>
+          <div class="head-actions">
+            <button class="icon-btn only-small" id="channels-close" type="button" aria-label="关闭会话列表">
+              <svg aria-hidden="true"><use href="#i-x"/></svg>
+            </button>
+            <button class="icon-btn" id="new-task" type="button" title="新建任务" aria-label="新建任务">
+              <svg aria-hidden="true"><use href="#i-plus"/></svg>
+            </button>
+            <button class="icon-btn" id="more-btn" type="button" title="更多" aria-label="更多" aria-haspopup="menu" aria-expanded="false">
+              <svg aria-hidden="true"><use href="#i-more"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="searchbox">
+          <svg aria-hidden="true"><use href="#i-search"/></svg>
+          <input id="channel-search" type="search" placeholder="搜索任务、成员、消息" aria-label="搜索会话">
+        </div>
+        <div class="channel-scroll" id="channel-list"></div>
+        <div class="channels-foot">
+          <svg class="foot-lock" aria-hidden="true"><use href="#i-lock"/></svg>
+          <span>原型演示，样例数据</span>
+          <button class="linkbtn" type="button" data-toast="这是一个可点击的交互原型：会话、任务、编排、团队、产物、注意力与运行治理都能切换和操作">说明</button>
+        </div>
+      </aside>
+
+      <main class="thread" aria-label="当前任务会话">
+        <header class="thread-head">
+          <div class="thread-id">
+            <div class="thread-title-row">
+              <button class="icon-btn channels-toggle" id="channels-toggle" type="button" aria-label="打开会话列表">
+                <svg aria-hidden="true"><use href="#i-menu"/></svg>
+              </button>
+              <h2 id="thread-title">任务会话</h2>
+              <span class="pill" id="thread-status"></span>
+            </div>
+            <div class="thread-meta" id="thread-meta"></div>
+          </div>
+          <div class="thread-actions">
+            <button class="icon-btn optional" id="guide-btn" type="button" title="验收导航" aria-label="验收导航">
+              <svg aria-hidden="true"><use href="#i-layers"/></svg>
+            </button>
+            <button class="icon-btn optional" id="inspector-toggle" type="button" title="任务详情" aria-label="任务详情" aria-expanded="true" aria-controls="inspector">
+              <svg aria-hidden="true"><use href="#i-info"/></svg>
+            </button>
+            <button class="icon-btn optional" id="pause-btn" type="button" title="暂停任务" aria-label="暂停任务">
+              <svg aria-hidden="true" id="pause-icon"><use href="#i-pause"/></svg>
+            </button>
+            <button class="icon-btn" id="thread-more" type="button" title="会话操作" aria-label="会话操作" aria-haspopup="menu" aria-expanded="false">
+              <svg aria-hidden="true"><use href="#i-more"/></svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="memberbar" id="memberbar" aria-label="成员当前状态"></div>
+        <div class="thread-banners" id="thread-banners"></div>
+
+        <div class="thread-scroll" id="thread-scroll">
+          <div class="messages" id="messages"></div>
+        </div>
+
+        <div class="composer" id="composer">
+          <div class="policy-row">
+            <div class="segmented" role="group" aria-label="响应策略">
+              <button type="button" data-policy="leader" aria-pressed="true">Leader 响应</button>
+              <button type="button" data-policy="mention" aria-pressed="false">仅 @ 响应</button>
+              <button type="button" data-policy="silent" aria-pressed="false">人工静默</button>
+            </div>
+            <span class="policy-hint" id="policy-hint">未 @ 时由 Leader 判断是否响应。</span>
+            <span class="wake-preview" id="wake-preview">
+              <svg aria-hidden="true"><use href="#i-zap"/></svg>
+              <span id="wake-text">发送后将唤醒 阿蓝</span>
+            </span>
+          </div>
+          <div class="composer-box">
+            <div class="mention-menu" id="mention-menu" hidden role="listbox" aria-label="提及成员"></div>
+            <div class="quote-bar" id="quote-bar" hidden>
+              <div class="quote-bar-main"><span class="quote-label">引用</span><span id="quote-text"></span></div>
+              <button class="icon-btn" type="button" id="quote-close" aria-label="取消引用">
+                <svg aria-hidden="true"><use href="#i-x"/></svg>
+              </button>
+            </div>
+            <textarea id="input" rows="1" placeholder="回复…" aria-label="发送消息"></textarea>
+            <div class="composer-tools">
+              <div class="tools-left">
+                <button class="icon-btn" type="button" title="添加附件" aria-label="添加附件" data-toast="附件会作为任务共享工作区的文件版本提交，需要单独授权">
+                  <svg aria-hidden="true"><use href="#i-paperclip"/></svg>
+                </button>
+                <button class="icon-btn" id="at-btn" type="button" title="提及成员" aria-label="提及成员">
+                  <svg aria-hidden="true"><use href="#i-at"/></svg>
+                </button>
+                <button class="icon-btn" id="quote-btn" type="button" title="引用上一条消息" aria-label="引用上一条消息">
+                  <svg aria-hidden="true"><use href="#i-quote"/></svg>
+                </button>
+                <button class="linkbtn" id="composer-new-task" type="button">创建任务</button>
+              </div>
+              <div class="tools-right">
+                <span class="send-hint">Enter 发送，Shift + Enter 换行</span>
+                <button class="btn-primary" id="send" type="button" disabled>
+                  <svg aria-hidden="true"><use href="#i-send"/></svg>
+                  发送
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <aside class="inspector" id="inspector" aria-label="任务状态">
+        <div class="inspector-tabs" role="tablist" aria-label="任务面板">
+          <button type="button" role="tab" data-tab="overview" aria-selected="true">概览</button>
+          <button type="button" role="tab" data-tab="members" aria-selected="false">成员</button>
+          <button type="button" role="tab" data-tab="artifacts" aria-selected="false">产物</button>
+          <button type="button" role="tab" data-tab="events" aria-selected="false">事件</button>
+        </div>
+        <div class="inspector-body" id="inspector-body" role="tabpanel"></div>
+      </aside>
+    </section>
+
+    <section class="view" id="view-tasks" aria-label="任务中心">
+      <div class="page">
+        <header class="page-head">
+          <div class="page-head-main">
+            <h1 class="page-title">任务中心</h1>
+            <p class="page-sub">一个 Team 同时承接多个 Task。任务共用团队配置，但目标、授权、会话与产物相互隔离。</p>
+          </div>
+          <div class="page-actions">
+            <button class="btn-primary" type="button" id="tasks-new-task">
+              <svg aria-hidden="true"><use href="#i-plus"/></svg>
+              发起任务
+            </button>
+          </div>
+        </header>
+        <div class="page-body" id="tasks-body"></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-orchestration" aria-label="编排与策略">
+      <div class="page">
+        <header class="page-head">
+          <div class="page-head-main">
+            <h1 class="page-title">编排与策略</h1>
+            <p class="page-sub">N1 到 N5 只是研发模板之一。从预设开始，或描述你的流程，阶段、参与者、门禁与失败处理都可以改。</p>
+          </div>
+          <div class="page-actions">
+            <span class="pill" id="orch-version-chip">v3 已启用</span>
+            <span class="pill pill-wait" id="orch-draft-chip">草稿</span>
+            <button class="btn-ghost" type="button" id="orch-save">保存草稿</button>
+            <button class="btn-primary" type="button" id="orch-enable">启用配置</button>
+          </div>
+        </header>
+        <div class="page-body is-fixed" id="orch-body"></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-team" aria-label="团队">
+      <div class="page">
+        <header class="page-head">
+          <div class="page-head-main">
+            <h1 class="page-title">交易研发组</h1>
+            <p class="page-sub">固定团队，可被多个任务复用。<span class="pill pill-run">v3 已启用</span> 成员、角色、资源授权与记忆按团队配置，任务只取快照。</p>
+          </div>
+          <div class="page-actions">
+            <button class="btn-ghost" type="button" id="team-edit" data-flow-action="team.edit">编辑团队</button>
+            <button class="btn-ghost" type="button" id="team-enable" data-flow-action="project.enable">项目内启用</button>
+            <button class="btn-primary" type="button" id="team-invite" data-flow-action="team.invite">邀请成员</button>
+          </div>
+        </header>
+        <div class="page-body" id="team-body"></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-artifacts" aria-label="产物">
+      <div class="page">
+        <header class="page-head">
+          <div class="page-head-main">
+            <h1 class="page-title">产物与版本</h1>
+            <p class="page-sub">产物按版本挂在任务和工作项上。已验收的版本保留记录，新版本另起验证，不覆盖旧结论。</p>
+          </div>
+          <div class="page-actions">
+            <button class="btn-ghost" type="button" id="artifact-upload" data-toast="上传产物会先校验目标受众权限，再作为任务共享工作区的新版本提交">
+              <svg aria-hidden="true"><use href="#i-upload"/></svg>
+              上传产物
+            </button>
+          </div>
+        </header>
+        <div class="page-body" id="artifacts-body"></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-attention" aria-label="注意力中心">
+      <div class="page">
+        <header class="page-head">
+          <div class="page-head-main">
+            <h1 class="page-title">注意力中心</h1>
+            <p class="page-sub">需要真人做决定或提供信息的事项。在群聊、待办中心和 Pack 看到的是同一个决定，只记录一次。</p>
+          </div>
+          <div class="page-actions">
+            <span class="pill" id="attention-count">0 项待处理</span>
+          </div>
+        </header>
+        <div class="page-body" id="attention-body"></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-ops" aria-label="运行与治理">
+      <div class="page">
+        <header class="page-head">
+          <div class="page-head-main">
+            <h1 class="page-title">运行与治理</h1>
+            <p class="page-sub">执行状态、预算消耗、异常、审计与订阅。异常不是阻塞：阻塞要人处理，等待会在条件满足后自动恢复。</p>
+          </div>
+          <div class="page-actions">
+            <button class="btn-ghost" type="button" id="ops-budget">追加预算</button>
+          </div>
+        </header>
+        <div class="page-body" id="ops-body"></div>
+      </div>
+    </section>
+
+  </div>
+</div>
+
+<div class="menu" id="more-menu" hidden role="menu" aria-label="会话操作菜单">
+  <button type="button" role="menuitem" data-action="read">
+    <svg aria-hidden="true"><use href="#i-check"/></svg>
+    全部标记为已读
+  </button>
+  <button type="button" role="menuitem" data-action="reset">
+    <svg aria-hidden="true"><use href="#i-refresh"/></svg>
+    重置演示状态
+  </button>
+  <hr>
+  <button type="button" role="menuitem" data-action="about">
+    <svg aria-hidden="true"><use href="#i-info"/></svg>
+    关于这个原型
+  </button>
+</div>
+
+<div class="modal-backdrop" id="task-modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <h2 id="modal-title">从消息创建任务</h2>
+    <p class="modal-sub">任务只带入这次选中的消息和附件版本，并单独校验参与人权限；讨论本身留在原会话。</p>
+    <div class="source-quote" id="modal-source"></div>
+    <div class="field">
+      <label for="task-goal">任务目标</label>
+      <textarea id="task-goal" rows="3"></textarea>
+    </div>
+    <div class="field">
+      <label for="task-success">成功条件</label>
+      <input id="task-success" type="text">
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label for="task-owner">业务负责人</label>
+        <select id="task-owner">
+          <option>林越</option>
+          <option>周岚</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="task-acceptor">验收人</label>
+        <select id="task-acceptor">
+          <option>周岚</option>
+          <option>林越</option>
+        </select>
+      </div>
+    </div>
+    <div class="field">
+      <label for="task-orch">启动编排</label>
+      <select id="task-orch"></select>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-ghost" id="modal-cancel" type="button">取消</button>
+      <button class="btn-primary" id="modal-create" type="button">创建任务</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="generic-modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="generic-title">
+    <h2 id="generic-title">操作</h2>
+    <p class="modal-sub" id="generic-sub"></p>
+    <div id="generic-body"></div>
+    <div class="modal-actions" id="generic-actions"></div>
+  </div>
+</div>
+
+<div class="drawer-backdrop" id="drawer-backdrop" hidden>
+  <aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+    <header class="drawer-head">
+      <div class="drawer-title-wrap">
+        <h2 id="drawer-title">详情</h2>
+        <p class="drawer-sub" id="drawer-sub"></p>
+      </div>
+      <button class="icon-btn" type="button" id="drawer-close" aria-label="关闭">
+        <svg aria-hidden="true"><use href="#i-x"/></svg>
+      </button>
+    </header>
+    <div class="drawer-body" id="drawer-body"></div>
+  </aside>
+</div>
+
+<div class="identity-menu" id="identity-menu" hidden role="menu" aria-label="切换查看身份">
+  <div class="menu-label">当前查看身份决定可处理的待办</div>
+  <button type="button" role="menuitem" data-identity="yue">
+    <span class="avatar tint-indigo" aria-hidden="true">越</span>
+    <span>林越</span>
+    <small>业务负责人 · 可裁决</small>
+  </button>
+  <button type="button" role="menuitem" data-identity="zhou">
+    <span class="avatar tint-cyan" aria-hidden="true">岚</span>
+    <span>周岚</span>
+    <small>验收人 · 可审批与授权</small>
+  </button>
+  <button type="button" role="menuitem" data-identity="observer">
+    <span class="avatar tint-slate" aria-hidden="true">观</span>
+    <span>观察者</span>
+    <small>只读 · 无审批资格</small>
+  </button>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<noscript>
+  <div class="noscript">
+    <h2>Cimi Teams · IM 协作原型</h2>
+    <p>这个原型用 JavaScript 驱动交互：切换任务会话、切换响应策略、审批发布、自定义编排都需要启用 JavaScript。</p>
+  </div>
+</noscript>
+
+<script src="app.js"></script>
+<script src="flows.js"></script>
+</body>
+</html>
