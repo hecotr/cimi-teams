@@ -1,6 +1,9 @@
-import { launch, url } from './browser.mjs'
+import { launch, url as defaultUrl } from './browser.mjs'
+import { pathToFileURL } from 'node:url'
+import { resolve } from 'node:path'
 import assert from 'node:assert/strict'
 import { writeFileSync, mkdirSync } from 'node:fs'
+const url = process.env.CIMI_REBUILT ? pathToFileURL(resolve('test-results/offline/index.html')).href : defaultUrl
 const browser = await launch(),
   results = [],
   errors = []
@@ -546,5 +549,5 @@ const report = [
   '',
   '这些检查验证本地交互和示例状态。真实模型、连接器、服务调用、授权执行、费用和产物质量均不在测试范围内。',
 ].join('\n')
-if (!process.env.QUICK) writeFileSync('docs/测试结果.md', report)
+if (!process.env.QUICK) writeFileSync(process.env.CIMI_REBUILT ? 'test-results/测试结果.md' : 'docs/测试结果.md', report)
 if (errors.length) process.exitCode = 1

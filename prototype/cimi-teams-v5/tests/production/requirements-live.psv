@@ -1,0 +1,52 @@
+PR01|部分实测|首建、草稿恢复、复制、取消、收藏、三账号目录、跨空间切换和未发送内容隔离，关闭共享后目录隐藏。新建时选用模板并核对成员与团队组成|仍需逐项核实复制非空空间的模板选择、授权清单和全部资源类型|onboarding,workspace-ui,journeys,sharing,deep-chat,platform-ui
+PR02|部分实测|两个无平台管理员权限的账号实测撤邀、接受、观察员、所有权交接、停用、归档、恢复和移除，换密后旧会话失效。拒绝后可重提，审批后接受邀请才加入|未结任务与待回收授权的全量清单需复核|onboarding,navigation,workspace-ui,sharing,deep-chat,deep-assets
+PR03|部分实测|助理来源切换、未同意时不携带记忆、旧消息与草稿保留、停用后改选其他对象|已核对个人偏好和空间独立设置，尚需补历史版本变更时的兼容性|conversations,workspace-ui,navigation,deep-chat
+PR04|主流程实测|创建、搜索、改名、收藏、切换、归档和恢复，刷新后核对草稿和附件。停止等待、立即继续和在原页接收后台回复均已验证|仍需复核所有工作台摘要与长历史分页|conversations,navigation,deep-chat
+PR05|主流程实测|取消无投递、只发送修改后的选段、指定团队直发公共频道。工作台发出的文件由接收账号下载并按原字节核对。私人助理建议卡先取消，再改正文，从两条引用和两个附件中各选一项。双击只发一次，收件人只能读取所选材料，私聊仍不可见|按名称匹配获准对象，开放式模型选人未纳入|conversations,deep-chat,suggestion-cards
+PR06|主流程实测|用文字生成团队及 Bot 草稿，修改、取消和确认，核对服务端发布状态|内置意图规则覆盖明确指令，复杂语言理解未纳入|conversations,deep-chat
+PR07|部分实测|列表和卡片、收藏、复用已有身份、权限、版本、停用及重新启用|同名跨来源消歧和全部替换路径有待复测|conversations,journeys,deep-chat
+PR08|部分实测|定义创建和升级，预览台账与支付流水，取消后原版本不变|仅 Teams 内置核算，模型、知识与设备绑定不在范围内|draft-trial,conversations,deep-chat,deep-assets,platform-ui
+PR09|部分实测|双账号多会话、附件下载逐字节比对、执行回执和隔离，停止等待后原件保留，后台结果可查|执行中止与迟到结果在多端同时操作下尚需复测|conversations,deep-chat
+PR10|部分实测|私聊转独立任务，核对任务可见范围和附件隔离，另测邀请协助|多路径转交至整个团队及重复派发需联合复测|conversations,handoff,deep-chat
+PR11|部分实测|实际创建团队、混合成员、角色和复用模板，保存后读回|临时纯 Bot 团队从成立到归档的完整链尚缺|workflow,handoff,journeys,channel-ui,deep-chat,platform-ui
+PR12|部分实测|撤回及接受邀请、临时协助、无 Leader 时的策略限制和合格成员检查|所有入口的 Leader 人选、离组后替换仍需检查|onboarding,workflow,handoff,deep-tasks,deep-chat
+PR13|主流程实测|公共频道双向发言、普通消息不建任务、任务线程独立。三次发送后立即强制刷新，收发两端各一条，再次发送同文同附件保留两个独立编号，客户端编号映射仅发送者可读|旧专题全部入口和多端长历史有待检查|business,decisions,lifecycle,channel-ui,task-ui,deep-tasks,deep-chat,refresh-chat
+PR14|主流程实测|两个人员账号双向发言、指定真人时静默、核算回复和执行记录对应|尚未逐消息比对所有屏幕的气泡位置和引用布局|business,decisions,channel-ui,deep-chat
+PR15|主流程实测|浏览器双击只建一单。表单和消息转任务各并发提交四次，每组仅一单，改内容复用原请求编号被拒绝。回读公共讨论卡片、独立会话和来源，重复补充关联复用原记录。私人任务建议卡预填详情，验证取消、先讨论、立即执行和重载后原卡状态|补充至已有任务已验证服务回执，尚需覆盖全部界面入口与跨端编辑冲突|business,conversations,journeys,channel-ui,task-ui,deep-chat,suggestion-cards
+PR16|主流程实测|五种策略、圆桌、任务与阶段生效范围、原任务锁定版。两项独立保存协作模式，清除其一后另一项不变|尚未覆盖每种策略和每种成员组合的交叉执行|workflow,deep-tasks
+PR17|主流程实测|生成、草稿、预演、发布、版本恢复与旧会话锁定。三支团队跨两个空间同名发布，各自保留版本，陈旧版本被拒|多管理员同时发布冲突及复杂退出条件还需覆盖|workflow,deep-tasks
+PR18|主流程实测|四种参与模式和非法参数拒绝，核对任务与回复变化|未穷举不同授权角色及资源组合|participation
+PR19|主流程实测|普通消息、查询、混合变更、取消、确认、并发旧版本和记录读取|自然语言识别限内置规则，仍需扩充语料|decisions,deep-tasks
+PR20|部分实测|任务目标变更、两个账号并发修改、旧版本被拒，确认后重读|四类在途调整权限尚未逐一核验|lifecycle,decisions,task-ui,deep-tasks
+PR21|部分实测|并发认领、放弃再认领、改派及接手人回读交接说明、成环拒绝、分支依赖与汇合。同一 Bot 的前置项与依赖项共用会话，等待中的下游不会阻止前置项领取|部分退回只重验受影响分支和全部图上拖动尚缺|lifecycle,business,task-ui,deep-tasks,dispatch-dependency
+PR22|主流程实测|暂停恢复、解除阻塞、取消级联、执行失败后核对重试，原图和已完成分支不变，根任务失败时禁止启动或认领子项，重复请求被拒|仅人工核对后恢复 Teams 任务，外部写入的自动补偿不在本次范围|lifecycle,failure,task-ui,deep-tasks
+PR23|部分实测|独立会话、任务图和跨根依赖拒绝、跨账号与跨团队访问控制|拆出独立任务前后授权、资料和草稿完整隔离尚缺|lifecycle,handoff,conversations,deep-tasks
+PR24|部分实测|目标和职责绑定任务，五版重载回读，暂停、恢复、结束，普通成员只读、旧版写入拒绝。由自动化事件进入任务并返回来源记录|多期自动化和目标指标的联动仍需验证|goal,goal-ui,deep-tasks
+PR25|部分实测|没有外部工作对象也能建立和完成内部任务|切换外部工单、业务项目和代码库后重授权未接入|business
+PR26|主流程实测|手动、定时、事件、条件、指标、依赖触发，服务端预览核对执行者与时区，无派工|业务日历跨年与夏令时未在实际运行时间点复测|automation,timed,business,routine-ui,deep-tasks,deep-assets
+PR27|部分实测|草稿、开关、暂停恢复、重叠跳过与排队、取消、同周期去重及归档。在桌面、平板和手机直达失败任务恢复页，手机提交后同任务恢复且原事件去重|真实故障后的自动重试和漏跑补偿未验证|automation,timed,routine-ui,journeys,deep-assets
+PR28|主流程实测|记录、提醒、续办、独立任务，匹配验收版本才触发，取消后迟到事件拒绝|其他动态中已看到提醒，其余通知入口和失败补偿仍需核对|automation,runtime,routine-ui,deep-assets
+PR29|部分实测|检索授权内资源，指定版本及用途，停用后隐藏旧直链和搜索结果|自动、优先、仅限三种策略的排除来源与数字追溯未全部覆盖|resources,files-ui,deep-chat,deep-assets
+PR30|主流程实测|个人记忆纠正、迁移预览与取消；团队候选、管理者确认、修订、停用及过期视图|外部知识检索和自动引用不在本机服务范围内|conversations,team-memory,deep-assets
+PR31|部分实测|普通成员提交冲突指令时得到提示，草稿与已发布版本的可见性不同|技能依赖、执行权与配置读取权所有组合尚缺|resources,draft-trial,deep-assets
+PR32|主流程实测|七次下载逐字节核对，覆盖文本、PDF 和 PNG。共享与个人隔离、冲突合并及旧版本复核已回读。工作台附件还验证了单件、合计和数量上限|目录随首次保存文件生成，尚无独立新建空目录入口。长文件和并发编辑需扩测|resources,business,journeys,files-ui,deep-tasks,deep-chat,deep-assets
+PR33|部分实测|资源到期、停用、重发后的历史访问均由服务端复核|外部连接与设备切换不在本次范围，内部临时授权的组合路径仍有缺口|resources,governance,deep-assets
+PR34|部分实测|两份交付物各发布两个版本，独立回读，搜索定位同名旧版本|受控转发、撤回和复用全链路尚需覆盖|resources,operations,journeys,task-ui,files-ui,deep-tasks,deep-assets
+PR35|主流程实测|无证据拒绝、自验收拒绝、上一轮证据混用拒绝，修订后独立账号验收，代码从实际版本运行测试|针对任意仓库代码和报告语义一致性的自动判定未验证|resources,business,task-ui,deep-tasks
+PR36|主流程实测|固定清单、驳回、旧卡不能通过、重新提交与验收，交接双方核对回传|外部业务签收已排除|resources,handoff,task-ui
+PR37|主流程实测|同一任务两项审批分别计数和定位，单项稍后提醒、转派、原负责人及另一事项不变|跨设备同时处理和长列表分页需补充|operations,journeys,deep-assets
+PR38|部分实测|高风险一次性审批、拒绝、重提、批准、转派及授权撤销|按任务持续授权、人工接管和交回未完整验证|operations,business,governance
+PR39|部分实测|切换角色，按搜索、旧链接、私聊、文件、任务及成果分别核验无权访问|尚未穷举所有旧通知、跨工作空间与动态降权组合|resources,operations,conversations,onboarding,continuity,files-ui,sharing,deep-tasks,deep-chat
+PR40|主流程实测|工作空间按周期保存并发、调用、活跃时长及 Token 限额。两执行进程竞争最后一次调用，同队四项执行时第五项等待并仅生成一条防护详情，重启和备份恢复均能重领同一排队项，混合优先级、取消、到期、暂停及恢复、跨空间独立执行均有回执。320、390、768 像素触屏操作中放弃取消与编辑后，队列和限额未改变。提高空间额度无法绕过团队上限，提高团队额度无法绕过根任务限制。活跃时长耗尽后仅增加次数仍需等待|本机核算引擎的账本 Token 为 0，真实 Token 耗尽未触发。非零 Token 守卫及跨日切换另有 Java 测试，未验证外部金额结算及跨主机调度|governance,capacity,dispatch,queue-recovery,dispatch-touch,dispatch-boundaries,dispatch-dependency
+PR41|部分实测|真人邀请接受、拒绝、撤销和任务启动后加入已有 Bot，核对触发与回复|自主建立临时 Bot、自动招募及复用前清理未完成|handoff,deep-tasks
+PR42|主流程实测|发布、限制受众、固定合作方、公共讨论发起咨询、停用与撤权。核对 101 条协作记录跨页访问及撤权|同一工作空间内的团队文本协作，跨工作空间发布仍待覆盖|handoff,deep-tasks
+PR43|主流程实测|委托前确认、预算、受理、退补、回传、验收、取消、循环拒绝和权限隔离。单个分支取消委托后，另一分支仍为执行中|未覆盖跨工作空间委托及带二进制附件交接|handoff,operations,deep-tasks
+PR44|范围限定|本机登录、健康检查、心跳、核算预览及执行回执可读|云端和混合设备执行未纳入|access-production,draft-trial,dispatch
+PR45|主流程实测|已执行样本在两套规则下隔离重跑，核对判定、比较结果和原记录|只验证规则评测，未验证模型推理和真实费用|evaluation,deep-assets
+PR46|主流程实测|复核意见、限量试用、实际等待到期、采样停止、采用与撤回均可追溯|规则版本范围，模型部署及全部旧任务组合未纳入|evaluation,operations
+PR47|部分实测|断网重连、重放去重、重启与恢复。执行服务暂停时保存消息，恢复后仅回复一次。同账号双窗口旧版写入被拒，窗口显示冲突，刷新后保留最新值并可再保存。终止副执行进程，租约到期后由主进程重领同一触发项，只产生一条有效回复。修复发送后立即刷新的重复显示，双标签产生真实冲突后，服务保留先写入的版本，重新载入可再次解除关联，三个页面均保留一条消息。|未覆盖整机断电、持久化队列丢失、外部副作用及跨主机切换|operations,governance,runtime,interruption,recovery,continuity,view-conflict,deep-chat,dispatch,refresh-chat,queue-recovery,refresh-conflict
+PR48|部分实测|团队、执行记录及样本口径，额度和计时限制可追查|内置执行器无模型计费，外部真实成本和全部筛选组合未验证|governance,continuity,deep-assets,dispatch
+PR49|主流程实测|定位原消息高亮、同名历史版本、无权搜索为空、已读与办理分离、新请求再次提醒|跨工作空间跳转与已撤回通知的全部组合仍需覆盖|operations,keyboard
+PR50|范围限定|内部服务请求的投递与重复提交去重已验证|未接入上层业务应用，外部编号、回传与业务决策不计通过|handoff
+PR51|部分实测|30 个页面和 5 种宽度，核查路由、溢出、未命名按钮及脚本错误。320 和 390 像素下触控切换看板、列表、分组、筛选与查询，核对 14 个任务和两组成果。键盘登录、个人偏好、反馈、抽屉、搜索快捷键和退出功能可用|同数据原型对照另记。真实内容下尚缺所有焦点路径、不同浏览器和物理设备的复验|geometry,toolbar,access-production,navigation,operations,journeys,workspace-ui,goal-ui,routine-ui,keyboard,deep-assets
+PR52|部分实测|复制工作空间、模板结构、重绑岗位与成员，复用策略并确认历史会话锁定原版|空白空间复制和团队结构已测，含私有授权的复杂空间、全部 Agent 复制授权尚缺|onboarding,workflow

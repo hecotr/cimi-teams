@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Cimi Teams V5 · 产品验收台账</title>
+<style>
+:root{--ink:#172a42;--muted:#53667d;--line:#dfe6ee;--soft:#f3f6fa;--blue:#1455bd;--nav:#f7f9fc;--orange:#954c0d;--teal:#006957}
+*{box-sizing:border-box}html{scroll-padding-top:88px}body{margin:0;color:var(--ink);font:14px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft Yahei",sans-serif;background:white}
+button,select,input{font:inherit;color:inherit}button,a,select,summary{cursor:pointer}button{background:transparent;border:0;padding:0;text-align:inherit}button:focus-visible,summary:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #609af9;outline-offset:2px}
+h1,h2,h3,p{margin:0}small,.muted{font-size:12px;color:var(--muted)}h1{font-size:25px;letter-spacing:-.7px}h2{font-size:19px}h3{font-size:15px}strong{font-weight:650}
+.wrap{max-width:1600px;margin:auto;display:grid;grid-template-columns:218px minmax(0,1fr);min-height:100vh}
+aside{position:sticky;top:0;height:100vh;overflow-y:auto;padding:23px 14px 18px;background:var(--nav);border-right:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;padding:0 8px 23px;font-size:17px;letter-spacing:-.5px;font-weight:700}
+.mark{width:30px;height:30px;border-radius:10px;background:#1d5ad5;color:white;display:grid;place-items:center}
+nav{display:grid;gap:3px}.group{padding:16px 11px 5px;font-size:11px;color:#647690;letter-spacing:.1em}
+nav button,.pair{display:flex;align-items:center;justify-content:space-between;gap:9px}
+nav button{padding:8px 12px;font-size:13.5px;border-radius:8px}nav button:hover,.item:hover,.mrow:hover{background:#f0f6ff}nav button.selected{background:#e4edff;color:#124cb1;font-weight:650}nav small{font-size:12px;font-variant-numeric:tabular-nums}
+.note{font-size:12px;line-height:1.85;padding:16px 10px 0;color:var(--muted)}main{padding:24px clamp(18px,3vw,56px) 60px;min-width:0}
+.top{border-bottom:1px solid var(--line);padding-bottom:16px}.stamp{font:12px/1.5 ui-monospace,monospace;color:var(--muted)}.pill{display:inline-block;padding:3px 9px;background:#eef2f7;color:#435771;font-size:12px;line-height:1.65;border-radius:6px;white-space:nowrap;font-weight:550}
+.pill.warn{background:#fff0da;color:#88450e}.pill.live{background:#e2f6f1;color:var(--teal)}.pill.blue{color:#184da5;background:#e9f1ff}.pill.purple{background:#f0eafb;color:#694098}
+.intro{padding:23px 0 18px}.intro p{color:var(--muted);font-size:13.5px;margin-top:6px;max-width:900px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.stats button{border-right:1px solid var(--line);padding:16px 18px;display:flex;flex-direction:column;align-items:flex-start;gap:4px}.stats button:last-child{border:0}.stats button:hover{background:var(--nav)}
+.stats b{display:block;font-size:28px;font-weight:650;letter-spacing:-1px;font-variant-numeric:tabular-nums}.stats i{font-size:13px;font-style:normal;color:var(--muted);letter-spacing:0;font-weight:500}
+.hint{background:#fff7e9;border-left:3px solid #e6a957;padding:14px 17px;border-radius:3px 9px 9px 3px;margin-top:18px;color:#714019}
+.mini{display:flex;gap:8px;flex-wrap:wrap;padding:15px 0}.btn,.filters>*{border:1px solid #d3ddea;background:white;border-radius:8px;padding:7px 12px;font-size:13px;max-width:100%}.btn{white-space:nowrap}.btn:hover{border-color:#8aace0;color:var(--blue)}.btn.primary{background:#1d58c3;color:white;border-color:#1d58c3}.btn:disabled{opacity:.46;cursor:default}.link{color:var(--blue);font-weight:550}.btn.primary:hover{background:#114dac}
+.legend{display:flex;gap:8px 18px;flex-wrap:wrap;margin:10px 0 8px}.legend button{font-size:12px;display:flex;gap:6px;align-items:center}.dot{height:9px;width:9px;display:inline-block;border-radius:3px}
+.mrow{display:grid;grid-template-columns:minmax(160px,1fr) minmax(170px,1.2fr) 58px minmax(175px,1.36fr);gap:16px;align-items:center;width:100%;padding:12px 7px;border-bottom:1px solid #e7edf4}
+.track{display:flex;border-radius:4px;height:12px;overflow:hidden;background:#f0f3f8;gap:1px}.mcount{text-align:right;font-variant-numeric:tabular-nums}.mhead{font-size:12px;color:var(--muted);background:#f6f8fb}.risk{font-size:12.5px;line-height:1.6;color:#526479}
+.section{margin:24px 0 6px}.filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.filters input{flex:2;min-width:205px;width:100%;height:38px}.filters select{max-width:230px;background-color:white;height:38px}
+.fbar{border-bottom:1px solid var(--line);padding:12px 0;background:white}.resultline{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;font-size:12px;color:var(--muted)}
+.item{display:grid;width:100%;grid-template-columns:68px minmax(145px,1fr) minmax(190px,1.45fr) 108px 13px;gap:15px;padding:15px 8px;border-bottom:1px solid var(--line);align-items:center;text-align:left}
+.key{font:12.5px/1.5 ui-monospace,SFMono-Regular,monospace;color:var(--blue);overflow-wrap:anywhere}
+.item>span{min-width:0;overflow-wrap:anywhere}.item strong,.item small{display:block;overflow-wrap:anywhere}.item strong{overflow-wrap:anywhere}.item small{margin-top:3px}.item .preview{display:-webkit-box;overflow:hidden;-webkit-line-clamp:3;-webkit-box-orient:vertical;font-size:13px;color:#465b74;overflow-wrap:anywhere}.chev{font-size:20px;color:#7389a4}
+.pages{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin:20px 0}.pages small{margin-right:auto}
+dialog{border:none;max-height:none;width:min(740px,100%);height:100%;padding:0;position:fixed;inset:0 0 0 auto;margin:0;background:#fff;color:var(--ink);box-shadow:-10px 0 40px #122c5014;overscroll-behavior:contain}dialog::backdrop{background:#11203366}
+.dhead{position:sticky;top:0;background:#fff;border-bottom:1px solid var(--line);padding:14px 24px;z-index:1}.dhead .pair{align-items:flex-start}.dhead h2{overflow-wrap:anywhere;padding-top:3px}.close{font-size:24px;width:36px;text-align:center;flex-shrink:0;background:var(--soft);border-radius:8px;line-height:36px}
+#detail{padding:20px 24px 45px}.field{display:grid;grid-template-columns:112px minmax(0,1fr);gap:12px;padding:11px 0;border-bottom:1px solid #e9eef5}.field>span{color:var(--muted);font-size:13px}.field>div{white-space:pre-line;overflow-wrap:anywhere}.field.good{border-radius:8px;background:#f0f7ff;padding:13px;margin:7px 0;border:0}.field.good>span{color:#174d9c}
+details{margin:12px 0;border:1px solid var(--line);border-radius:9px;padding:12px 16px}summary{font-weight:600}details p{margin-top:8px}
+.branch{margin-top:12px;padding:13px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.branch .pill{margin-right:8px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:17px;padding:18px 0}.tile{border:1px solid var(--line);overflow:hidden;border-radius:11px;display:block}.tile:hover{border-color:#7299d7}.tile img{display:block;width:100%;height:170px;object-fit:contain;background:#edf1f7}.tile div{padding:12px}.tile small{display:block}.big{width:min(1180px,100%)}.shot{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:8px}.shot.phone{max-width:410px;margin:auto}
+.sheetnote{margin:18px 0;padding:15px;background:#f4f7fb;border:1px solid #e1e9f2;border-radius:9px;color:#4d6178;font-size:13px}
+@media(max-width:990px){.wrap{grid-template-columns:175px minmax(0,1fr)}aside{padding:18px 8px}.brand{font-size:15px}.mrow{grid-template-columns:1fr 1fr 60px;gap:10px}.risk{grid-column:1/-1}.mhead .risk{display:none}.item{grid-template-columns:58px minmax(100px,1fr) minmax(135px,1.3fr) 94px 9px;gap:8px}.stats button{padding:12px 10px}.stats b{font-size:23px}}
+@media(max-width:740px){.wrap{display:block}aside{height:auto;overflow:visible;position:relative;border-right:none;padding:11px 12px 6px;border-bottom:1px solid var(--line)}.brand{padding:0 2px 8px}.group,.note,.chev{display:none}nav{display:flex;overflow-x:auto;gap:1px;scrollbar-width:thin;padding-bottom:5px}nav button{flex:none;white-space:nowrap;padding:7px 10px}main{padding:14px 15px 38px}h1{font-size:21px}.stamp{display:none}.stats{grid-template-columns:1fr 1fr}.stats button:nth-child(even){border-right:0}.stats button:nth-child(-n+2){border-bottom:1px solid var(--line)}.item{grid-template-columns:50px 1fr auto;gap:6px 9px;padding:14px 2px;align-items:start}.item .preview{grid-column:1/-1;grid-row:2}.item .pill{font-size:11px;padding:3px 6px}.filters input{flex-basis:100%}.filters select{flex:1;min-width:120px;max-width:100%}.mrow{grid-template-columns:1.4fr 1fr 36px;font-size:12px}.mrow .risk{font-size:12px}.field{grid-template-columns:1fr;gap:3px}#detail,.dhead{padding:15px}.section{align-items:flex-start}.key{font-size:11px}.top{padding-bottom:10px}.intro{padding:16px 0}.mini{gap:7px}.mini .btn{white-space:normal}.resultline{flex-wrap:wrap}}
+@media print{aside,.filters,.mini,.pages,dialog{display:none}.wrap{display:block}.mrow,.item{break-inside:avoid}body{font-size:11pt}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<aside><div class="brand"><span class="mark"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M19 7a8 8 0 1 0 0 10M10 10h8M10 14h5"/></svg></span>Cimi Teams <small>V5</small></div><nav id="nav" aria-label="验收章节"></nav><p class="note">离线报告<br>2026 年 12 月 30 日<br>所有筛选均在本机完成</p></aside>
+<main><div class="top pair"><div><small>产品验收 / V5.0 蓝图</small><h1 id="title">验收总览</h1></div><div><span class="pill warn">未全量验收</span><div class="stamp" id="batch"></div></div></div>
+<section class="intro" id="intro"></section>
+<section id="lookup" hidden><div class="fbar"><div class="filters" id="filters"></div><div class="resultline"><span id="result" aria-live="polite"></span><button id="csv" class="link">导出筛选结果 CSV ↓</button></div></div></section>
+<div id="body"></div><div id="pages" class="pages"></div></main></div>
+<dialog id="drawer" aria-labelledby="detailTitle"><div class="dhead"><div class="pair"><div><small id="detailTop"></small><h2 id="detailTitle"></h2></div><button type="button" id="close" class="close" aria-label="关闭详情">×</button></div></div><div id="detail"></div></dialog>
+<script>
+const D=/* DATA */null
+const shots=/* IMAGES */null
+const $=s=>document.getElementById(s)
+const E=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;")
+const M=Object.fromEntries(D.modules.map(x=>[x.code,x.label]))
+const C=Object.fromEntries(D.controls.map(x=>[x.num,x]))
+const S=D.stat
+const colors=['#087965','#3260c5','#9571c7','#98b4de','#b76520','#d5a240','#868b9a','#d9dfe7']
+const tag=x=>'<span class="pill '+(/待核|模拟|未通过|未验证|待补|定义分支|差异/.test(x)?'warn':/联调操作|通过|专项核对/.test(x)?'live':/原型/.test(x)?'purple':'blue')+'">'+E(x)+'</span>'
+const field=(name,x,good=false)=>x!==''&&x!=null?'<div class="field '+(good?'good':'')+'"><span>'+E(name)+'</span><div>'+E(x)+'</div></div>':''
+const go=(t,n,key='',val='')=>'<button class="btn" data-go="'+t+'" data-k="'+key+'" data-v="'+E(val)+'">'+E(n)+'</button>'
+const sections=[
+ ['总览与定位','overview','验收总览',''],['','controls','控件明细','逐项核对入口、操作、预期、实际、边界和证据。点击一行可展开同一控件的不同文案和选项。'],
+ ['','variants','文案与分支','按实际文案、选项或状态查找。重复列表内容合并，同一控件的多个状态分别列出。定义分支没有独立操作记录。'],
+ ['','confirms','确认与取消','覆盖 48 处通用二次确认调用。动态标题按对象或权限变化。表单里的保存、退出及内嵌确认另见控件明细。'],
+ ['蓝图与体验','ui','界面与体验','按 UI01 至 UI29 追踪布局、信息层级、状态、返回行为与关联检查。'],
+ ['','reqs','产品要求','52 条要求均列出原始标准、已有证据和仍需验证的条件。“部分联调”只覆盖列出的路径。'],
+ ['','common','通用体验','逐页验收还应复核以下视觉、交互层次与七种跨页面状态。这里列出标准，不作统一通过判定。'],
+ ['','scenarios','蓝图场景 A–H','八条产品旅程和本轮十个业务用例分别追踪。每条列出可以复用的证据和未完整跑通的部分。'],
+ ['实测与复验','business','业务实测','四个本地测试账号，真实 Java、消息、文件与 Runtime 服务，使用专门准备的业务输入。六项任务完结，七个成果版本可回读。每行附当批真实截图。'],
+ ['','focus','专项检查','按环境核对独立断言，页面模拟和故障模拟均单列。专项可能复用业务步骤，请勿与业务用例数相加。'],
+ ['','revisions','修复与复验','本轮发现并复测的问题。实际验收范围以各行末尾标记为准。'],
+ ['','parity','画面对照','12 个原型入口，各有 1440 和 390 两个宽度。点图可切换原型与重新构建的页面。按既有脚本，首拍及复拍都超过 20 像素差或通道差 12 时判失败。'],
+ ['','geometry','联调布局','30 个联调地址，每个检查 5 种窗口。检查路由、正文宽度、页面错误和按钮名称初筛，不包含完整读屏器走查。'],
+ ['','attempts','交互对照','固定时钟和示例数据，对离线原型与带测试标记的构建执行相同步骤。对照即时文字、路由、表单值和选中状态。脚本激活不能代替真实指针、键盘和持久化检查。'],
+ ['','offlineCases','原型回归','既有浏览器脚本中的完整用例名。字母数字为回归编号，与蓝图场景编号分开使用。']]
+const pageNames=Object.fromEntries(sections.map(s=>[s[1],s[2]]))
+const shotLabels={home:'工作台',team_sprint:'研发小队', 'team_sprint_task-T-101':'任务会话',tasks:'任务中心',assets:'资源',teams:'团队目录',bots:'Bot 目录',settings:'设置',artifacts:'成果中心',routines:'自动化',evolution:'持续进化',monitor:'运行与效能'}
+const shotName=k=>shotLabels[k.replace(/-\d+$/,'')]+' · '+k.split('-').at(-1)+' px'
+const pageSize=28
+let view='overview',filter={},rows=[],page=1,current=null,searchIndex=[],matches=[]
+$('batch').textContent='批次 '+D.batch
+function overview(){
+ $('intro').innerHTML='<h2>本地业务用例 10 / 10 通过，完整蓝图仍有待验项</h2><p>按模块查看证据范围，或直接检索按钮。控件按源码中的使用位置计数。动态菜单、页签和重复列表另列文案分支。</p>'
+ const stats=[['controls',S.covered,' / '+S.interactive,'在用控件有核对记录'],['reqs',30,' / 52','有部分联调证据的要求'],['ui',29,' 个','蓝图界面已逐项列出'],['focus',S.passed,' 项','专项检查通过，含模拟']]
+ $('body').innerHTML='<div class="stats">'+stats.map(([v,n,unit,t])=>'<button data-go="'+v+'"><b>'+n+'<i>'+E(unit)+'</i></b><span>'+t+'</span></button>').join('')+'</div>'+
+ '<div class="hint"><strong>尚未验证的范围</strong>　跨团队真实委托与回执、外部模型和设备、生产身份与计费、正式业务签收等仍需接入相应系统。821 个定义中，有 '+S.live+' 个在真实联调页面记录到直接操作。</div>'+
+ '<div class="mini">'+go('controls','按按钮查预期和结果')+go('reqs','查看 52 条待验条件')+go('revisions','查看 7 项修复')+go('parity','对照原型截图')+'</div>'+
+ '<div class="section pair"><h2>15 个模块的证据分布</h2><small>点击模块查看控件</small></div><div class="legend">'+D.counts.map((r,i)=>r.count?'<button data-go="controls" data-k="flag" data-v="'+r.name+'"><span class="dot" style="background:'+colors[i]+'"></span>'+r.name+' '+r.count+'</button>':'').join('')+'</div>'+
+ '<div class="mrow mhead"><span>模块</span><span>该模块内的分类占比</span><span class="mcount">定义</span><span class="risk">尚需核实</span></div>'+
+ D.modules.map(m=>'<button class="mrow" data-go="controls" data-k="mod" data-v="'+m.code+'"><strong>'+E(m.label)+'</strong><span class="track">'+m.status.map((n,i)=>n?'<i style="flex:'+n+';background:'+colors[i]+'" title="'+D.counts[i].name+' '+n+'"></i>':'').join('')+'</span><span class="mcount">'+m.count+'</span><span class="risk">'+E(m.gap)+'</span></button>').join('')+
+ '<div class="section"><h2>怎样读这份报告</h2></div><div class="sheetnote">824 个定义中，两个旧入口未挂载，另一个为装饰图标。其余 821 个中，816 个有操作事件或对照动作，另外 5 个通过文件选择、只读状态或焦点断言检查。'+S.verified+' 个控件关联了专项断言，其余详见各行证据。各分类按联调操作、专项核对、原型操作和对照一致的顺序只归入一类。</div>'+
+ D.counts.filter(x=>x.count).map(x=>field(x.name,x.rule)).join('')+
+ '<details><summary>版本、数据与方法</summary><p>依据《Cimi Teams V5.0 产品设计与完整蓝图》和仓库离线原型。Chromium 159，隔离数据库，测试账号为林澈、陆辰、陈研、顾言。截图保留测试场景数据。真实业务侧的外部通知、模型调用、发布与结算不在本次通过范围。</p><p>分支对照在 1440 × 900 窗口中进行，最多探索六层路径，每个定义最多二十种选择。联调布局另查五个宽度。菜单实际选项、权限组合和网络异常均可能随数据变化。</p><p>业务用例与蓝图场景分开编号。控件编号 C001 至 C824 对应该版本的 JSX 使用位置。跨页面复用的同一代码位置只计一次，点击控件可查源码文件及行号。</p></details>'
+}
+function dataset(){
+ if(view==='parity')return D.parity.map(x=>({...x,name:shotName(x.key)}))
+ if(view==='common')return D.common.map(([kind,name,a,b],i)=>({code:'UX'+(i+1),name,kind,a,b}))
+ if(view==='offlineCases')return D.offlineCases.map(x=>({code:x.split(' ')[0],name:x.slice(x.indexOf(' ')+1),result:'通过'}))
+ return D[view]
+}
+function route(v,k='',val=''){
+ if(!pageNames[v])return
+ $('drawer').close();view=v;page=1;filter=k?{[k]:val}:{}
+ const spec=sections.find(x=>x[1]===v)
+ $('title').textContent=pageNames[v];$('nav').innerHTML=sections.map(([g,id,label])=>(g?'<div class="group">'+g+'</div>':'')+'<button data-go="'+id+'" class="'+(id===v?'selected':'')+'" '+(id===v?'aria-current="page"':'')+'>'+E(label)+'<small>'+(D[id]?.length||'')+'</small></button>').join('')
+ $('nav').querySelector('.selected')?.scrollIntoView({block:'nearest',inline:'nearest'})
+ $('lookup').hidden=v==='overview';$('pages').innerHTML=''
+ if(v==='overview'){overview();window.scrollTo(0,0);return}
+ $('intro').innerHTML='<p>'+E(spec[3])+'</p>'
+ rows=dataset()
+ searchIndex=rows.map(r=>(Object.values(r).join(' ')+' '+(r.num?C[r.num].label:'')+' '+(M[r.mod]||'')).toLowerCase())
+ const f=(key,title,names)=>'<select aria-label="'+title+'" data-filter="'+key+'"><option value="">'+title+'</option>'+Object.entries(names).map(([id,n])=>'<option value="'+E(id)+'" '+(id===filter[key]?'selected':'')+'>'+E(n)+'</option>').join('')+'</select>'
+ let s='<input id="query" aria-label="检索当前章节" placeholder="搜索按钮文案、控件编号、页面或关键词" value="'+E(filter.q||'')+'">'
+ if(rows[0].mod)s+=f('mod','全部模块',M)
+ if(rows[0].view)s+=f('view','全部界面',Object.fromEntries(D.ui.map(x=>[x.code,x.code+' '+x.name])))
+ if(rows[0].pr)s+=f('pr','全部要求',Object.fromEntries(D.reqs.map(x=>[x.code,x.code+' '+x.name])))
+ for(const [key,label] of Object.entries({flag:'全部证据',from:'全部证据',level:'全部范围',scope:'全部环境',danger:'全部风险',width:'全部宽度',state:'对照结论',live:'联调状态'})){
+   if(!rows[0][key]|| !({scope:['focus'],state:['attempts'],live:['controls']}[key]||[view]).includes(view))continue
+   const values=[...new Set(rows.map(r=>r[key]))]
+   if(values.length<=15)s+=f(key,label,Object.fromEntries(values.map(x=>[x,x])))
+ }
+ $('filters').innerHTML=s+'<button class="btn" data-go="'+v+'">清空</button>'
+ $('query').oninput=e=>{filter.q=e.target.value;page=1;render()}
+ for(const e of $('filters').querySelectorAll('select'))e.onchange=()=>{filter[e.dataset.filter]=e.value;page=1;render()}
+ render();window.scrollTo(0,0)
+}
+function values(r,i){
+ switch(view){
+ case 'controls':return [r.num,r.label,r.view+' / '+r.screen+' / '+r.pr+' · '+r.type,r.expect,r.flag]
+ case 'variants':return [r.num,r.name,r.view+' / '+r.where,r.effect,r.from]
+ case 'confirms':return [r.code,r.ok,r.entry,r.expected,r.danger]
+ case 'ui':return [r.code,r.name,r.count+' 个控件定义',r.layout,r.liveCount+' 项联调操作']
+ case 'reqs':return [r.code,r.name,M[r.mod],r.gap,r.level]
+ case 'common':return [r.code,r.name,r.kind,r.a,'体验标准']
+ case 'scenarios':return [r.code,r.title,r.cross,r.gap,'待完整验证']
+ case 'business':return [r.code,r.name,r.test,r.actual,r.result]
+ case 'focus':return [r.code,r.name,r.scope+' / '+r.ids,r.actual,r.result]
+ case 'revisions':return ['F0'+(i+1),r.issue,r.entry,r.after,'已复测']
+ case 'geometry':return [r.width+'px',r.title,r.route,r.buttons+' 个可见按钮，正文溢出 '+r.overflow+'，按钮名称初筛 '+r.missing,r.ok?'通过':'待核对']
+ case 'attempts':return [r.num,C[r.num].label,r.route,r.path+'　'+r.effect,r.state]
+ case 'offlineCases':return [r.code,r.name,'原型回归','浏览器脚本已通过该组断言',r.result]
+ }
+}
+function render(){
+ const terms=(filter.q||'').toLowerCase().trim().split(/\s+/)
+ matches=rows.map((r,i)=>i).filter(i=>terms.every(t=>searchIndex[i].includes(t))&&Object.entries(filter).every(([k,v])=>!v||k==='q'||String(rows[i][k])===v))
+ $('result').textContent='筛选结果 '+matches.length+' / '+rows.length+' 项'
+ const pageCount=Math.max(1,Math.ceil(matches.length/pageSize))
+ const body=matches.slice((page-1)*pageSize,page*pageSize).map(i=>{
+ const r=rows[i]
+ if(view==='parity')return '<button class="tile" data-row="'+i+'"><img src="'+shots[r.key+'-after']+'" loading="lazy" alt="'+E(shotName(r.key))+'"><div><strong>'+E(shotName(r.key))+'</strong><small>差异 '+r.pixels+' 像素　'+(r.pixels?'阈值内':'一致')+'</small></div></button>'
+ const [id,label,sub,preview,state]=values(r,i)
+ return '<button class="item" data-row="'+i+'"><span class="key">'+E(id)+'</span><span><strong>'+E(label)+'</strong><small>'+E(sub)+'</small></span><span class="preview">'+E(preview)+'</span><span>'+tag(state)+'</span><span class="chev">›</span></button>'
+ }).join('')
+ $('body').innerHTML=body?(view==='parity'?'<div class="tiles">'+body+'</div>':body):'<div class="sheetnote">没有匹配记录。请换一个关键词或清空筛选。</div>'
+ $('pages').innerHTML=matches.length>pageSize?'<small>第 '+page+' / '+pageCount+' 页</small><button class="btn" data-page="-1" '+(page===1?'disabled':'')+'>上一页</button><button class="btn" data-page="1" '+(page===pageCount?'disabled':'')+'>下一页</button>':''
+}
+function detail(i){
+ current=rows[i]
+ const r=current,a=view==='parity'?[r.key,shotName(r.key)]:values(r,i)
+ $('detailTop').textContent=pageNames[view]+' / '+a[0]
+ $('detailTitle').textContent=a[1]
+ const list=(pairs)=>pairs.map(x=>field(x[0],x[1],x[2])).join('')
+ let t=''
+ const links=(...buttons)=>'<div class="mini">'+buttons.join('')+'</div>'
+ const control=(num)=>'<button class="btn" data-open="'+num+'">'+E(num)+' '+E(C[num]?.label||'')+'</button>'
+ if(view==='controls'){
+ t=tag(r.flag)+'　'+E(r.type)+'　'+E(r.view+' '+r.screen+' / '+r.pr)+'<p class="muted">'+E(M[r.mod])+'</p>'+
+ list([['入口与前置',r.path],['操作步骤',r.doIt],['预期效果',r.expect,true],['异常与边界',r.edge],['实际观察',r.description,true],['联调记录',r.live],['触发用例',r.cases],['渲染宽度',r.widths],['实现位置',r.source+' / '+r.component]])+
+ links(go('variants','查看 '+r.variants+' 个文案分支','q',r.num),go('attempts','对照步骤','q',r.num),go('reqs','需求与缺口','q',r.pr),go('ui','页面体验','q',r.view))+
+ '<h3>关联分支</h3>'+D.variants.filter(x=>x.num===r.num).map(x=>'<div class="branch">'+tag(x.from)+'<strong>'+E(x.name)+'</strong>'+(x.expected!==r.expect?field('分支预期',x.expected):'')+field('操作或选择',x.attempts)+field('可选值',x.options)+field('变化或用例',x.effect)+'</div>').join('')
+ }else if(view==='parity'){
+ t='<div class="mini"><button class="btn primary" data-side="after">重新构建</button><button class="btn" data-side="before">原型基准</button></div><p style="margin-bottom:10px" id="imageNote">重新构建　差异 '+r.pixels+' 像素，最大通道差 '+r.peak+(r.repeated?'，复拍 '+r.repeated.pixels+' 像素':'')+'</p><img class="shot '+(r.key.endsWith('390')?'phone':'')+'" id="comparison" alt="'+E(a[1])+'" src="'+shots[r.key+'-after']+'">'
+ }else if(view==='business'){
+ t=tag('通过')+list([['操作',r.test],['实测结论',r.actual,true],['批次',D.batch],['服务记录',r.evidence]])+'<h3 class="section">联调业务截图</h3><img class="shot" alt="'+E(r.name)+'" src="'+shots[r.code]+'">'
+ }else if(view==='reqs'){
+ t=tag(r.level)+list([['模块',M[r.mod]],['验收条件',r.criteria,true],['关联页面',r.uis],['本次覆盖',r.now],['仍需核实',r.gap,true]])+links(go('controls','查看 '+r.count+' 个关联定义','pr',r.code))
+ }else if(view==='ui'){
+ t=list([['布局与入口',r.layout],['功能范围',r.scope],['操作与返回',r.ux,true],['关键状态',r.states],['关联用例',r.checks]])+links(go('controls','查看 '+r.count+' 个关联定义','view',r.code),go('confirms','确认与取消','view',r.code))
+ }else if(view==='focus'){
+ t=tag(r.result)+list([['环境',r.scope],['实际结果',r.actual,true]])+links(...r.ids.split('、').filter(x=>C[x]).map(control))
+ }else if(view==='variants'){
+ t=tag(r.from)+list([['所在位置',r.where],['显示状态',r.state],['可选值',r.options],['输入或操作',r.attempts],['分支预期',r.expected],['实测或用例',r.effect,true]])+links(control(r.num))
+ }else if(view==='attempts'){
+ t=tag(r.state)+list([['起始页',r.route],['完整路径',r.path],['操作',r.action],['原型或复测',r.expected],['实际变化',r.effect,true]])+links(control(r.num))
+ }else if(view==='confirms'){
+ t=tag(r.danger)+list([['入口',r.entry],['提示标题',r.title],['确认按钮',r.ok],['确认后',r.expected,true],['取消或关闭',r.cancel],['证据范围',r.seen],['实现位置',r.source]])+links(go('controls','查看所在页面控件','view',r.view))
+ }else if(view==='revisions')t=list([['复现路径',r.entry],['原表现',r.before],['修复与复测',r.after,true],['证据范围',r.scope]])
+ else if(view==='scenarios')t=list([['蓝图流程',r.steps],['验收观察',r.observation,true],['相关用例',r.cross],['待完整验证',r.gap]])
+ else if(view==='common')t=list([['范围',r.kind],['页面要求',r.a,true],['后续与恢复',r.b]])
+ else if(view==='geometry')t=list([['联调路径',r.route],['窗口',r.width+' × '+r.height],['可见按钮',r.buttons],['正文溢出',r.overflow],['无名称初筛',r.missing]])
+ else t=tag(r.result)+field('浏览器脚本','独立 Chromium 上下文，原型场景脚本无报错。')+links(go('controls','查找关联操作','q',r.code+' '))
+ $('drawer').classList.toggle('big',['business','parity'].includes(view))
+ $('detail').innerHTML=t
+ if(!$('drawer').open)$('drawer').showModal()
+ $('drawer').scrollTop=0
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return
+ const d=b.dataset
+ if(d.go)route(d.go,d.k,d.v)
+ else if(d.page){page+=Number(d.page);render();$('lookup').scrollIntoView()}
+ else if(d.row!==undefined)detail(Number(d.row))
+ else if(d.open){route('controls','q',d.open);detail(rows.findIndex(x=>x.num===d.open))}
+ else if(d.side){$('comparison').src=shots[current.key+'-'+d.side];$('imageNote').textContent=(d.side==='after'?'重新构建':'原型基准')+'　首次差异 '+current.pixels+' 像素，最大通道差 '+current.peak;for(const button of $('detail').querySelectorAll('[data-side]'))button.classList.toggle('primary',button===b)}
+})
+$('close').onclick=()=>$('drawer').close()
+$('drawer').addEventListener('click',e=>{if(e.target===$('drawer')&&e.clientX<$('drawer').getBoundingClientRect().left)$('drawer').close()})
+$('csv').onclick=()=>{
+ const fields=Object.keys(rows[0])
+ const cn={num:'控件编号',id:'源码定位',code:'编号',mod:'模块',view:'页面',pr:'产品要求',screen:'页面名称',path:'路径',label:'文案',doIt:'操作',expect:'预期',edge:'边界',type:'类型',flag:'证据分类',live:'联调记录',description:'观察',cases:'用例',aliases:'文案和选项',source:'源码',component:'组件',name:'名称',title:'标题',state:'状态',options:'选项',effect:'结果',from:'证据范围',where:'位置',actual:'实际结果',scope:'范围',gap:'待验',expected:'预期',criteria:'验收条件',level:'证据等级',now:'本轮已验',test:'操作',result:'结果',evidence:'服务标识',ids:'关联控件',steps:'步骤',entry:'入口',ok:'确认或结果',cancel:'取消',danger:'风险',layout:'布局',ux:'交互',states:'关键状态',checks:'用例',count:'数量',variants:'分支数',tries:'对照次数',compared:'即时对照一致',widths:'采集宽度'}
+ const quote=x=>{let s=typeof x==='object'?JSON.stringify(x):String(x??'');if(/^[=+@\-\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'}
+ const data=[fields.map(k=>cn[k]||k),...matches.map(i=>fields.map(k=>rows[i][k]))].map(a=>a.map(quote).join(',')).join('\r\n')
+ const href=URL.createObjectURL(new Blob(['\ufeff'+data],{type:'text/csv;charset=utf-8'}))
+ const link=document.createElement('a');link.download='Cimi V5 '+pageNames[view]+'.csv';link.href=href;link.click();setTimeout(()=>URL.revokeObjectURL(href),1500)
+}
+route('overview')
+</script>
+</body></html>

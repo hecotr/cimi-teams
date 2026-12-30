@@ -1,0 +1,145 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cimi Teams V5 · 本机发布验收</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#172831;background:#f8fafb;font:14px/1.65 system-ui,"PingFang SC",sans-serif}main{max-width:1580px;margin:auto;padding:30px 4vw}header{padding:24px 4vw 26px;background:#102b37;color:#fcfdff}header>div{max-width:1454px;margin:auto}h1{font-size:28px;letter-spacing:-.5px;margin:8px 0}small,.muted{color:#536b78}header small{color:#b9d2d5}p{max-width:90ch;margin:8px 0}nav,.tools,.stats{display:flex;align-items:center;flex-wrap:wrap;gap:8px}nav{margin-bottom:15px}button,input,select{font:inherit;padding:7px 13px;border-radius:7px;border:1px solid #cad6db;background:white;color:inherit;max-width:100%}button{cursor:pointer}button[aria-pressed=true],button:hover{color:#fff;background:#126357;border-color:#126357}button:focus-visible,input:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid #fcaf48}input{width:360px}a{color:#065d83;text-underline-offset:3px}.stats{gap:15px 35px;margin-top:14px}.stats b{font-size:22px;color:#99e4d6;margin-right:6px}.frame{overflow:auto;border:1px solid #dce4e7;border-radius:10px;background:white;max-height:68vh;margin:13px 0}table{border-collapse:separate;border-spacing:0;width:100%;text-align:left;font-size:13px}td,th{padding:11px 14px;vertical-align:top;border-bottom:1px solid #e2e9ec;word-break:break-word;min-width:105px}td:first-child,th:first-child{position:sticky;left:0;z-index:1;background:#f6f9fa;min-width:92px;max-width:185px;font-weight:550}th,th:first-child{position:sticky;top:0;z-index:2;color:#274859;background:#e5eff1;white-space:nowrap}th:first-child{z-index:3}td.long{min-width:235px}td.number{min-width:60px}td.action{font-weight:600;color:#016651}td.wait{color:#8d4702}tr:hover td{background:#f0f8f7}.hint{margin:10px 0 6px;font-size:13px;line-height:1.7;color:#455d6c}.tools>span{margin-left:auto}.links{display:flex;gap:8px 18px;flex-wrap:wrap;padding-top:14px}summary{cursor:pointer;font-weight:600}details{margin:16px 0}#media{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:15px;margin:16px auto}#media img{width:100%;height:186px;object-fit:contain;border:1px solid #d3dce0;background:white}#media a{display:block;overflow-wrap:anywhere}button:disabled{opacity:.45;cursor:default}@media(max-width:600px){main{padding:18px 12px}h1{font-size:22px}.stats{gap:7px 15px}.stats b{font-size:18px}td,th{padding:9px 10px}td:first-child,th:first-child{min-width:84px;width:86px}td.long{min-width:185px}.frame{max-height:59vh}input{width:100%}}
+.drill{display:block;color:#065d83;text-decoration:underline;text-underline-offset:3px;background:none;border:0;font-size:12px;padding:4px 0;text-align:left}.drill:hover{background:none;color:#124839}td details{margin:6px 0}td details a{display:block;white-space:nowrap}#parent{margin-bottom:10px}#parent[hidden]{display:none}#scope{font-size:13px;overflow-wrap:anywhere}
+.comparison{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;max-width:1110px}.comparison a{display:block}.comparison img{width:100%;height:auto;display:block;margin-top:8px;border:1px solid #dae6e8;border-radius:8px}@media(max-width:620px){.comparison{grid-template-columns:1fr}}
+#notices{border-left:4px solid #cc8122;background:#fff4dd;color:#573108;padding:8px 16px;margin-bottom:20px}#notices p{max-width:none}#notices a{display:inline-block;margin-left:12px}td.caution{font-weight:600;background:#fff4dd;color:#773d06}
+</style></head><body>
+<header><div><small id="build"></small><h1>Cimi Teams V5 · 本机发布验收</h1>
+<p>适用范围为本机独立部署。业务场景由自动化浏览器操作不同账号，使用真实服务。外部系统与真人业务签收不计通过。蓝图仍有未闭合项。</p>
+<div class="stats" id="stats"></div></div></header>
+<main><aside id="notices" aria-label="本批需关注" hidden><strong>本批需关注</strong></aside><nav aria-label="验收清单"></nav>
+<div class="tools" id="parent" hidden><button id="back">返回上一级</button><span id="scope"></span></div>
+<div class="tools"><input type="search" placeholder="搜索编号、控件、场景或操作" aria-label="搜索"><select aria-label="筛选证据范围"></select><button id="reset">清空</button><span id="found" aria-live="polite"></span></div>
+<p id="help" class="hint"></p>
+<div class="frame" tabindex="0" aria-label="结果表"><table><thead></thead><tbody></tbody></table></div>
+<div class="tools"><button id="prev">上一页</button><button id="next">下一页</button><a id="download">下载本表 CSV</a></div>
+<p id="attempts" class="hint"></p>
+<details id="visuals" hidden><summary>390 像素窄屏对比　·　任务中心与成果中心</summary>
+<p class="hint">前两张使用相同的示例数据核对文字、位置和像素。第三张来自本机正式服务，账号、内容和权限随验收数据变化。点击任一截图查看原图。</p></details>
+<details><summary>服务回执与核对记录</summary><div class="links" id="proof"></div></details>
+<details id="photos"><summary>业务和界面截图</summary><div id="media"></div></details>
+<p class="hint">控件编号以本构建中的源码位置为准。一个控件可能对应多种动态文案、角色和选项。标为“实际操作”表示采集到了点击或变更，结果请对照用例断言和服务回执。宽度来自 30 条路由在 5 种尺寸的采样，不含每种临时抽屉或弹窗。页面预期来自最新蓝图与原型操作说明。选项回读来自独立的自动化表单断言，未计入点击数。没有采集密码值。</p>
+</main><script>
+const data=/*PACKET*/null
+const get=q=>document.querySelector(q)
+const add=(parent,tag,text)=>{const e=document.createElement(tag);e.textContent=text||'';parent.append(e);return e}
+const S=data.summary
+get('#build').textContent='本机独立部署　/　'+S.release+'　/　业务批次 '+S.batch
+for(const [v,t] of [[S.cases+'/10','业务场景'],[S.blueprint,'蓝图要求'],[S.screens,'界面定义'],[S.ids,'源代码控件'],[S.operated+' / '+S.packaged,'制品中有操作记录的控件'],[S.events,'交互事件'],[S.branches,'复杂分支实测']]){const x=add(get('#stats'),'span');add(x,'b',v);x.append(t)}
+let tab=0,page=0,scope=null
+const trail=[]
+const input=get('input'), filter=get('select'), frame=get('.frame')
+const hints=['“主流程实测”仅表示主要步骤已执行，仍需查看每条的剩余边界。右侧回执可直接打开。','这里列出界面结构和预期，实际尺寸采样见 geometry.json。','可用编号与浏览器操作表交叉核对。“制品未含编号”表示在登录页和正式单页产物中未检出该源码控件的标记，包含被构建移除的演示分支。编号存在也不代表所有账号都能看到。','每行一次真实浏览器事件。字段值不采集。无编号的操作不计入覆盖数。','每行可核对真实服务编号、版本或回执。完整明细见 results.json。','30 条代表性路由 × 5 种屏宽。按宽度筛选，点击实测截图打开原图。采样只验证可见状态和页面边界。','按用例筛选新增的复杂交互和调度实测。按组内序号对应服务回执中的 checks 项。没有分项时间时显示套件开始时间。双执行进程位于同一台主机。','仅列本次正式制品中没有直接点击或变更事件的编号。按原因筛选，点编号查看原始操作方法与预期。最后一列可跳转到正式控件及其真实操作。相关操作不计入原按钮的直接覆盖。']
+const path=s=>s==='business'?'business/results.json':['runtime','timed'].includes(s)?s+'.log':s+'.json'
+const link=(el,href,text)=>{const a=add(el,'a',text);a.href=href;a.target='_blank';a.rel='noopener';return a}
+for (const [description,links] of data.notices){
+ const panel=get('#notices');panel.hidden=false
+ const line=add(panel,'p',description)
+ for(const [href,label] of links)link(line,href,label)
+}
+if(data.visuals.length){
+ const section=get('#visuals');section.hidden=false
+ for(const [title,images] of data.visuals){
+   add(section,'h3',title);const group=add(section,'div');group.className='comparison'
+   for(const [caption,url] of images){
+     const photo=add(link(group,url,caption),'img')
+     photo.alt=title+' · '+caption;photo.src=url
+   }
+ }
+}
+if(S.suites){
+ const checks=get('#attempts')
+ checks.textContent='本版本 '+S.suites+' 组自动化测试已通过。'+(S.rechecked.length?'其中 '+S.rechecked.join('、')+' 经重测通过。':'')
+ link(checks,'evidence/all-attempts.json','查看逐次运行记录')
+ for(const [file,title] of [['refresh-comparison','查看刷新前后对照'],['refresh-conflict','查看双窗口冲突'],['suggestion-cards','查看私人建议卡'],['dispatch','查看调度回执'],['dispatch-dependency','查看任务依赖'],['dispatch-boundaries','查看三级配额'],['queue-recovery','查看排队恢复']]){
+   checks.append('　');link(checks,'evidence/'+file+'.json',title)
+ }
+ for(const [name,title] of [['dispatch-dependency-before','旧版依赖阻塞'],['suggestion-cards-before','旧版建议卡缺口']]){
+   const url='evidence/'+name+'.json'
+   if(data.proofs.includes(url)){checks.append('　');link(checks,url,title)}
+ }
+ checks.append('　');link(checks,'evidence/business/page-loads.json','业务页面加载记录')
+ if(data.proofs.includes('evidence/regressions.json')){checks.append('　');link(checks,'evidence/regressions.json','查看重复建单与并发写入复查')}
+}
+function select(i,context=null){
+ scope=context
+ if(!scope)trail.length=0
+ get('#parent').hidden=!scope
+ get('#scope').textContent=scope?'当前范围　'+scope.label:''
+ tab=i;page=0;input.value='';filter.replaceChildren(new Option('全部',''))
+ const k=[4,-1,9,0,-1,1,0,4][i];filter.hidden=k===-1
+ if(i===2){
+   filter.add(new Option('本轮新增直接操作','@added'))
+   filter.add(new Option('制品中尚无直接操作','@remaining'))
+ }
+ if(k>=0)for(const v of new Set(data.tables[i].map(r=>r[k])))filter.add(new Option(v,v))
+ Array.from(get('nav').children).forEach((e,j)=>e.setAttribute('aria-pressed',String(j===i)))
+ get('#help').textContent=hints[tab]
+ const h=get('thead');h.replaceChildren(); const tr=add(h,'tr')
+ for(const t of data.headers[tab])add(tr,'th',t)
+ get('#download').href=data.files[i]+'.csv';get('#download').hidden=false;draw()
+}
+function drill(cell,label,target,column,key,context){
+ const button=add(cell,'button',label);button.className='drill'
+ button.setAttribute('aria-label',key+' '+label)
+ button.onclick=()=>{
+   trail.push({tab,page,scope,query:input.value,filter:filter.value,x:frame.scrollLeft,y:frame.scrollTop})
+   select(target,{column,key,label:context});get('#back').focus()
+ }
+}
+get('#back').onclick=()=>{
+ const prev=trail.pop()
+ if(!prev)return
+ select(prev.tab,prev.scope);page=prev.page;input.value=prev.query;filter.value=prev.filter;draw()
+ frame.scrollTo(prev.x,prev.y);frame.focus({preventScroll:true})
+}
+function draw(){
+ const k=[4,-1,9,0,-1,1,0,4][tab], term=input.value.trim().toLowerCase()
+ const matches=r=>filter.value==='@added'?r[9]==='实际操作'&&r[20]!=='实际操作':filter.value==='@remaining'?!['实际操作','制品未含编号'].includes(r[9]):!filter.value||String(r[k])===filter.value
+ const rows=data.tables[tab].filter(r=>(!scope||r[scope.column]===scope.key)&&matches(r)&&r.join(' ').toLowerCase().includes(term))
+ const body=get('tbody');body.replaceChildren();const n=80
+ rows.slice(page*n,(page+1)*n).forEach(r=>{
+ const tr=add(body,'tr')
+ r.forEach((v,j)=>{const td=add(tr,'td',String(v))
+ if(String(v).length>21)td.className='long'
+ if(j===k&&tab!==3)td.className=['实际操作','主流程实测'].includes(v)?'action':'wait'
+ if(j===0&&tab<2){
+   const column=tab===0?2:1
+   const count=data.tables[2].filter(c=>c[column]===v).length
+   if(count)drill(td,'查看 '+count+' 个控件',2,column,v,v+' · '+r[1])
+ }
+ if(tab===2&&j===0&&r[10])drill(td,'查看 '+r[10]+' 次操作',3,6,v,v+' · '+r[4])
+ if(tab===2&&j===16&&data.screenIndex[r[0]]){
+   const ids=data.screenIndex[r[0]],box=add(td,'details');add(box,'summary',ids.length+' 张实测截图')
+   for(const index of ids){
+     const shot=data.tables[5][index]
+     link(box,'evidence/screens/'+shot[9],shot[0]+' · '+shot[1]+' px')
+   }
+ }
+ if(tab===7&&j===0)drill(td,'查看操作预期',2,0,v,v+' · '+r[3])
+ if(tab===7&&j===7&&v){td.replaceChildren();link(td,'evidence/'+path(v),v)}
+ if(tab===7&&j===9&&v){
+   td.replaceChildren()
+   for(const id of v.split(', ')){
+     const control=data.tables[2].find(c=>c[0]===id)
+     drill(td,'查看 '+id,2,0,id,id+' · '+control[4]+'（相关操作）')
+   }
+ }
+ if(tab===6&&j===3&&v==='滑动后通过')td.className='caution'
+ if(tab===6&&j===6&&v){td.replaceChildren();link(td,'evidence/'+v,'打开回执')}
+ if(tab===5&&j===9&&v){td.replaceChildren();link(td,'evidence/screens/'+v,'打开截图')}
+ if(tab===0&&j===7){td.replaceChildren();for(const f of v.split(',')){link(td,'evidence/'+path(f),f);td.append(' ')}}
+ })})
+ frame.scrollTo(0,0);get('#prev').disabled=!page;get('#next').disabled=(page+1)*n>=rows.length
+ get('#found').textContent='共 '+rows.length+' 条　'+(rows.length?page+1:0)+' / '+Math.ceil(rows.length/n)+' 页'
+}
+data.files.forEach((t,i)=>add(get('nav'),'button',t).onclick=()=>select(i))
+get('#prev').onclick=()=>{page--;draw()};get('#next').onclick=()=>{page++;draw()}
+get('#reset').onclick=()=>select(tab,scope);input.oninput=filter.onchange=()=>{page=0;draw()}
+for(const p of data.proofs)link(get('#proof'),p,p.split('/').pop())
+get('#photos').ontoggle=()=>{if(get('#media').children.length)return;for(const p of data.images){const a=link(get('#media'),p,'');const img=add(a,'img');img.loading='lazy';img.src=p;img.alt=p.split('/').pop();a.append(img.alt)}}
+select(0)
+</script></body></html>

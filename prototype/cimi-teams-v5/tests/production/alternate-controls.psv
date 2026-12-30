@@ -1,0 +1,42 @@
+# Unavailable controls | result class | related real controls | scope of the evidence. Related actions do not count as direct coverage.
+admin-584-25|同功能其他入口|WorkspaceSharing-92-11,WorkspaceSharing-150-13|组织共享目录实际提交访问申请。管理员批准后仍需受邀人接受。
+chat-298-19|仅有相关操作|teamChat-62-5,workDetail-709-9,workLive-215-13|正式任务卡可进入任务详情、图和审批。旧消息中三种内嵌入口未逐一触发。
+chat-331-21|同功能其他入口|chatPanels-542-13,workLive-224-34|从团队成果面板和任务页打开真实成果，核对版本。聊天中的演示成果气泡未产生。
+work-758-11|仅有相关操作|work-806-15,workLive-215-13|从待办进入审批并查看申请，未单独验证该授权摘要弹窗。
+workDetail-1140-17,workDetail-1155-13|仅有相关操作|workLive-127-11,workLive-90-11|正式交付可提交检查记录。未验证从此入口选择验证方式、重新执行或判定结果。
+workDetail-1149-17|模拟操作|workLive-127-11|生产验收不允许预选验证结论。真实代码测试结果可在十个场景中的编码、协作开发查看。
+workDetail-1159-15|同功能其他入口|workLive-125-9,workLive-127-11|提交成果时附上检查依据。验收方可针对该版本读取。
+workDetail-1164-15,workDetail-1224-19,workDetail-1235-19|仅有相关操作|workLive-220-13,workDetail-1171-11,workDetail-1176-11|已验不同账号复核、通过及返工。未实测规则复核、选择独立 Bot 和从复核页切换 Bot。
+workDetail-1483-13,workDetail-1565-30,workDetail-1575-13,workDetail-1582-15|仅有相关操作|workDetail-1871-21,workDetail-1478-13,workDetail-1493-13|已验版本历史、下载和新任务复用。缺少直接跨团队发布成果、指定接收方、撤回与再发布的回执。
+workDetail-1712-11|仅有相关操作|workGraph-76-5,workDetail-1699-15|已验在任务图打开工作项并回到原图。未从独立子任务的此处返回父任务。
+workDetail-1768-27|同功能其他入口|workDetail-790-25,TeamHandoff-358-9|通过跨团队委托和往来记录核对委托状态、范围与回执。
+workDetail-1813-17,workDetail-1890-17|仅有相关操作|EvaluationLab-364-11,EvaluationLab-424-15|已从评测页发起限量试用、回读记录。缺少从任务页预览及跳转试用的独立操作。
+workDetail-1924-21,workDetail-787-25|仅有相关操作|resources-793-11,resources-817-15,resources-881-25|实测事件触发及任务创建，未从任务详情的两个等待入口设置事件。
+workDetail-328-11|仅有相关操作|workLive-248-15,workLive-210-13|实测审批拒绝和重新申请。未单独确认要求修改后沿用同一申请的行为。
+workDetail-331-11|同功能其他入口|workLive-248-15,workLive-264-15|审批抽屉填写理由并拒绝，拒绝后禁止直接启动。
+workDetail-332-11,workDetail-361-13|仅有相关操作|workLive-251-15,GovernancePermissions-81-13|仅取得本次批准和权限开关的证据，未验证同一执行者在任务内重复操作无需再次确认。
+workDetail-366-11|同功能其他入口|workLive-264-15|审批抽屉填写处理意见，拒绝时要求理由。
+workDetail-500-17|模拟操作|workLive-291-7,workLive-301-15|实测失败状态、人工核对与重试。未注入门禁故障。
+workDetail-505-17|模拟操作|workGraph-901-21,workLive-235-13|完成工作项后从服务端读取进度。生产流程不允许用演示按钮推进状态。
+workDetail-541-17|仅有相关操作|ServiceStatus-28-9,ServiceStatus-66-9|仅核对本机执行服务和真实执行记录。未切换至其他运行环境。
+workDetail-543-17|仅有相关操作|resources-729-13|已验暂停及重新启用自动化。仍缺单个任务取消事件订阅的证据。
+workDetail-579-25|同功能其他入口|workLive-224-34,workDetail-1280-5|从实际交付与成果列表打开已保存版本。
+workDetail-580-34|同功能其他入口|workDetail-1184-11,workDetail-1971-13|从验证和任务详情进入持续改进记录。
+workGraph-224-11|同功能其他入口|TeamHandoffHelpers-72-13,TeamHandoffHelpers-198-11|从正式协助区发起、取消邀请，核对接收者状态。
+workGraph-232-13,workGraph-241-15,workGraph-243-17|仅有相关操作|TeamHandoffHelpers-224-15|可在已授权成员中选择协助人。未在协助面板核对文本搜索及推荐排序。
+workGraph-235-13,workGraph-266-17,workGraph-303-15|仅有相关操作|TeamHandoffHelpers-72-13,TeamHandoffHelpers-224-15|已邀请现有真人协助。没有临时 Bot 创建、命名、自动招募的直接证据。
+workGraph-249-19|同功能其他入口|TeamHandoffHelpers-224-15|从协助人选择器选中受邀人，并由该账号接受。
+workGraph-279-13|同功能其他入口|TeamHandoffHelpers-239-15|填写参与职责并向受邀人核对工作范围。
+workGraph-284-15|仅有相关操作|TeamHandoffHelpers-243-17,TeamHandoffHelpers-252-15|正式表单可选择本次资料并填写共享摘要，未逐项验旧版复选框组合。
+workGraph-295-13|仅有相关操作|TeamHandoffHelpers-201-11|确认邀请真人有真实回执。与创建临时 Bot 共用的原入口未覆盖。
+workGraph-330-19|同功能其他入口|TeamHandoffHelpers-100-15|通过协助记录打开已共享摘要。
+workGraph-338-15|仅有相关操作|TeamHandoffHelpers-110-17|已核对结束协助和历史记录，未验证主持人直接移除另一协助人的全部后果。
+workGraph-358-15,workGraph-370-15|模拟操作|TeamHandoffHelpers-110-17,TeamHandoffHelpers-201-11|通过真实受邀账号分别接受、回传和拒绝。原型的代为操作按钮未用于业务验收。
+workGraph-593-11|仅有相关操作|workGraph-76-5,TeamHandoff-387-11|实测打开工作项和接收方本队任务。旧图中的独立子任务入口未出现。
+workGraph-599-13,workGraph-612-13|模拟操作|TeamHandoff-377-11,TeamHandoff-540-11|由接收团队实际操作委托。受理和拒绝分别看对应回执，不用模拟按钮代替。
+workGraph-618-11|同功能其他入口|TeamHandoff-377-11,TeamHandoff-358-9|由受托团队回传结果，委托方要求修订、复核后确认验收。双方往来历史一致，受托方原文件不对外开放。
+workGraph-634-11|仅有相关操作|workGraph-986-23,TeamHandoff-377-11|可设置前置依赖并撤销单分支委托。待验证单独解除委托依赖后重新汇合。
+workGraph-641-11,workGraph-647-11|同功能其他入口|TeamHandoff-594-15,TeamHandoff-377-11|在真实委托详情填写补充，核对发送说明与往来历史。
+workGraph-941-25|仅有相关操作|workGraph-919-15,TeamHandoffHelpers-224-15|已验执行者改派与协助邀请。尚缺在此处多选协同成员的证据。
+chatV5People-244-13,directory-1021-21|非独立点击目标|chatV5People-120-7,chatV5People-128-11,chatV5People-111-15|两处共用成员选择组件。实际操作记录在内部搜索、选中、移除按钮。
+home-288-19|非独立点击目标|home-289-19|放大镜仅装饰搜索框，不具备独立事件。输入框可搜索接收人和资源。
