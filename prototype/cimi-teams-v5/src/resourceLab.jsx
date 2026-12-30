@@ -35,6 +35,8 @@ import {
 import { useApp, commit, uid, now, go, ask, toast, person, openModal, canSeeTask } from './store.js'
 import { Btn, Status, Page, Tabs, Dialog, Empty, Search, Field } from './ui.jsx'
 import { ImprovementTrials } from './trials'
+import { live, seeded } from './live/api'
+import { EvaluationLab } from './live/EvaluationLab'
 import { AdminNav } from './admin.jsx'
 import { kinds, policyBriefs, bump, revision, newProposal } from './resourceData.js'
 import {
@@ -1157,5 +1159,7 @@ function Evaluations() {
   )
 }
 export function Lab() {
-  return useApp().page === 'evolution' ? <Proposals /> : <Evaluations />
+  const { page } = useApp()
+  if (live && !seeded) return <EvaluationLab><AdminNav /></EvaluationLab>
+  return page === 'evolution' ? <Proposals /> : <Evaluations />
 }

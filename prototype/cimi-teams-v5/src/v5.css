@@ -756,3 +756,25 @@
     width: 100%;
   }
 }
+
+.start-workbench {
+  width: min(420px, 90vw);
+  margin: 16vh auto;
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.message[data-message].located {
+  outline: 2px solid var(--blue);
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+
+.runtime-detail { overflow-wrap: anywhere; }
+
+@media (max-width: 360px) {
+  .adm-page .monitor-tabs > .tabs {
+    max-width: 100%;
+    gap: 10px;
+  }
+}

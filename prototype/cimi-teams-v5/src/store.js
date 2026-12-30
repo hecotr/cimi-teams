@@ -1,3 +1,6 @@
+import { selectRequest, attentionId } from './live/attention.js'
+import { live } from './live/api'
+import { openWorkbench, rememberActiveWorkspace, rememberWorkbench, resumeDrafts, saveWorkbench, stashDrafts } from './live/views'
 import { useSyncExternalStore } from 'react'
 import { workSeed } from './work.jsx'
 import { adminSeed } from './admin.jsx'
@@ -271,7 +274,7 @@ let db,
   sub = '',
   aside = false
 const listeners = new Set()
-function emit() {
+export function emit() {
   rev++
   for (const f of listeners) f()
 }
@@ -280,7 +283,40 @@ const subscribe = (f) => {
   return () => listeners.delete(f)
 }
 const getRev = () => rev
+let waiting, saving, dirty = false
+export async function flushWorkbench({ changed = false } = {}) {
+  if (!live) return
+  if (changed) dirty = true
+  clearTimeout(waiting)
+  if (saving || !dirty) return saving
+  saving = (async () => {
+    try {
+      while (dirty) {
+        dirty = false
+        await saveWorkbench(db)
+        stashDrafts(db)
+      }
+      saveError = ''
+    } catch (error) {
+      dirty = true
+      stashDrafts(db)
+      saveError = '工作台尚未同步。' + error.message
+      throw error
+    } finally {
+      saving = null
+      emit()
+    }
+  })()
+  return saving
+}
 function persist() {
+  if (live) {
+    rememberActiveWorkspace(db)
+    dirty = true
+    clearTimeout(waiting)
+    waiting = setTimeout(() => flushWorkbench().catch(() => {}), 180)
+    return
+  }
   try {
     localStorage.setItem(KEY, JSON.stringify(db))
     saveError = ''
@@ -288,7 +324,7 @@ function persist() {
     saveError = '浏览器存储空间不足或不可用，当前更改暂存于本页。请下载重要成果。'
   }
 }
-function route() {
+function route(event) {
   let parts = location.hash
     .replace(/^#\/?/, '')
     .split('/')
@@ -303,17 +339,42 @@ function route() {
   page = { team: 'room', teams: 'rooms', workspaces: 'teams' }[parts[0]] || parts[0] || 'home'
   id = parts[1] || ''
   sub = parts[2] || ''
+  if (live && id && ['room', 'task', 'artifact', 'bot', 'routine'].includes(page)) {
+    const collection = { room: 'rooms', task: 'tasks', artifact: 'artifacts', bot: 'bots', routine: 'routines' }[page]
+    const visible = db.teams.filter((group) => group[collection]?.some((x) => x.id === id || x.remoteId === id))
+    if (visible.length === 1 && visible[0] !== team()) {
+      db.teamId = visible[0].id
+      persist()
+    }
+    const match = team()?.[collection]?.find((item) => item.remoteId === id)
+    if (match) id = match.id
+    if (page === 'room' && sub.startsWith('task-')) {
+      const work = team()?.tasks.find((q) => q.remoteId === sub.slice(5))
+      if (work) sub = 'task-' + work.id
+      // A teammate can create a task after this tab has loaded its directory.
+      else if (event?.type === 'hashchange' && !team()?.tasks.some((q) => q.id === sub.slice(5))) {
+        const requested = location.hash
+        flushWorkbench().then(() => {
+          if (location.hash === requested) location.reload()
+        }).catch(() => toast('请先保存当前更改，再打开任务。'))
+        return
+      }
+    }
+  }
   aside = false
   modal = null
   confirmBox = null
   emit()
 }
-export function boot() {
-  try {
-    db = JSON.parse(localStorage.getItem(KEY))
-  } catch {}
-  if (!db?.teams?.length) {
-    db = fresh()
+export async function boot() {
+  if (live) {
+    db = await openWorkbench(fresh, (value) => { db = value })
+    if (!db.teams.length) return false
+  } else {
+    try {
+      db = JSON.parse(localStorage.getItem(KEY))
+    } catch {}
+    if (!db?.teams?.length) db = fresh()
   }
   if (!team()) db.teamId = db.teams[0].id
   for (const t of db.teams) {
@@ -328,9 +389,21 @@ export function boot() {
         s.running = null
       }
   }
-  persist()
+  if (!live) persist()
   route()
   window.addEventListener('hashchange', route)
+  if (live) {
+    rememberWorkbench(db)
+    if (resumeDrafts(db)) persist()
+    window.addEventListener('pagehide', () => {
+      if (dirty || saving) stashDrafts(db)
+      if (dirty) flushWorkbench().catch(() => {})
+    })
+    window.addEventListener('online', () => {
+      if (dirty) flushWorkbench().catch(() => {})
+    })
+    return true
+  }
   window.addEventListener('storage', (e) => {
     if (e.key === KEY && e.newValue) {
       try {
@@ -339,6 +412,15 @@ export function boot() {
       } catch {}
     }
   })
+}
+export async function createFirstWorkspace(name) {
+  if (!live || db.teams.length) return
+  const t = newTeam(name)
+  db.teams.push(t)
+  db.teamId = t.id
+  persist()
+  await flushWorkbench()
+  location.reload()
 }
 export const team = () => db.teams.find((t) => t.id === db.teamId)
 export function person(t, key) {
@@ -388,6 +470,9 @@ function taskVisibleTo(task, userId, workspace = team()) {
 export function canSeeTask(task) {
   return taskVisibleTo(task, db.userId)
 }
+export function canOpenInWorkspace(workspace, task) {
+  return workspace.members.some((m) => m.id === db.userId) && taskVisibleTo(task, db.userId, workspace)
+}
 export function allowedSession(t, s, u = db.userId) {
   if (!s || s.deleted) return false
   const room = t.rooms.find((r) => r.id === s.target)
@@ -404,7 +489,7 @@ export function allowedSession(t, s, u = db.userId) {
 export const availableBot = (b, user) =>
   b && b.status === '已启用' && (b.scope !== 'private' || b.createdBy === user.id)
 export function noticeKey(x) {
-  return [db.userId, x.id, x.status, x.events?.[0]?.id || x.updated || '', x.attentionUser || ''].join('|')
+  return [db.userId, attentionId(x), x.status, x.events?.[0]?.id || x.updated || '', x.attentionUser || ''].join('|')
 }
 export function commit(mutate, log) {
   const t = team()
@@ -464,6 +549,7 @@ export const taskChatId = (q) => 'task-' + q.id
 export function openTeamTask(q, tab = 'graph') {
   const { t, user } = getApp()
   if (!q || !canSeeTask(q)) return toast('当前身份无法查看这项任务')
+  q = selectRequest(q)
   const r = t.rooms.find((r) => r.id === q.executor)
   if (q.status === '草稿' || (!r && !t.bots.some((b) => availableBot(b, user) && b.id === q.executor)))
     return go('task', q.id)
@@ -493,6 +579,7 @@ export function switchTeam(key) {
   go('home')
 }
 export function switchUser(key) {
+  if (live) return
   if (!team().members.some((m) => m.id === key)) return
   db.userId = key
   persist()
@@ -530,6 +617,7 @@ export function answer(ok) {
   if (ok) cb?.()
 }
 export function resetDatabase() {
+  if (live) return
   db = fresh()
   persist()
   history.replaceState(null, '', '#/home')

@@ -1,6 +1,9 @@
 import React, { useState } from 'react'
 import { Check, ChevronRight, Plus, X, Plug, Settings2 } from 'lucide-react'
-import { useApp, person, now, commit, go, toast, postToTeam, openModal } from './store'
+import { useApp, person, now, commit, go, toast, postToTeam, openModal, flushWorkbench } from './store'
+import { live, seeded } from './live/api'
+import { PinnedPartners } from './live/TeamHandoffConsult.jsx'
+import { availableAgents, canManageAgents } from './live/directory'
 import { Avatar, Btn, Search, Tabs, IconBtn, Status } from './ui'
 import { isLive, canJoin, botVisible } from './conversation'
 
@@ -30,6 +33,19 @@ export const catalog = [
     instructions: '根据获准的资料' + job + '，明确给出可复核的证据。',
   }
 })
+function choices(t) {
+  if (!live) return catalog
+  const agents = availableAgents(t)
+  if (
+    seeded &&
+    canManageAgents(t) &&
+    ['owner', 'admin'].includes(t.members.find((m) => m.id === 'me')?.role)
+  ) {
+    agents.push(...catalog.filter((a) => !t.bots.some((b) => b.id === a.id)))
+  }
+  return agents
+}
+
 export function addAgent(t, agent, owner) {
   let existing = t.bots.find((b) => b.id === agent.id)
   if (existing) return existing
@@ -39,7 +55,7 @@ export function addAgent(t, agent, owner) {
 }
 export function findMember(t, key) {
   const p = person(t, key)
-  if (p.name === '未指定') return catalog.find((a) => a.id === key) || p
+  if (p.name === '未指定') return choices(t).find((a) => a.id === key) || p
   return p
 }
 export function changeMemberIds(t, ids, owner, previous = []) {
@@ -66,7 +82,7 @@ export function MemberSearch({ value, onChange, compact = false }) {
   const available = [
     ...t.members.filter((m) => m.role !== 'viewer'),
     ...t.bots.filter((b) => isLive(b) && botVisible(b, user.id) && b.id !== t.main),
-    ...catalog.filter((a) => !t.bots.some((b) => b.id === a.id)),
+    ...choices(t).filter((a) => !t.bots.some((b) => b.id === a.id)),
   ]
   const matches = available.filter(
     (a) =>
@@ -176,14 +192,15 @@ export function TeamRoster({ x, mention }) {
   const [panel, edit] = useState('')
   const [members, select] = useState([])
   const [partners, setPartners] = useState([])
-  const manage = !viewer && (admin || x.createdBy === user.id || x.owner === user.id)
+  const manage = !viewer && (live ? x.canManage : admin || x.createdBy === user.id || x.owner === user.id)
+  const [saving, setSaving] = useState(false)
   function start(mode) {
     select([...x.members, ...(x.invites || [])])
     setPartners(x.partnerIds || [])
     edit(mode)
   }
-  function finish() {
-    if (!manage) return
+  async function finish() {
+    if (!manage || saving) return
     if (panel === '成员') {
       if (!members.some((m) => !findMember(t, m).role && isLive(findMember(t, m))))
         return toast('请至少保留一位可用的 Bot')
@@ -205,6 +222,17 @@ export function TeamRoster({ x, mention }) {
       commit(() => {
         x.partnerIds = partners
       }, '更新常用协作团队 · ' + x.name)
+    if (live) {
+      setSaving(true)
+      try {
+        await flushWorkbench()
+      } catch (error) {
+        toast(error.message)
+        return
+      } finally {
+        setSaving(false)
+      }
+    }
     edit('')
   }
   const outgoing = x.members.filter((m) => !members.includes(m))
@@ -226,9 +254,11 @@ export function TeamRoster({ x, mention }) {
           <Partners value={partners} change={setPartners} exclude={x.id} />
         )}
         <div className="row">
-          <Btn onClick={() => edit('')}>取消</Btn>
-          <Btn variant="primary" onClick={finish}>
-            {panel === '成员' ? '确认更新成员' : '保存常用团队'}
+          <Btn disabled={saving} onClick={() => edit('')}>
+            取消
+          </Btn>
+          <Btn variant="primary" disabled={saving} onClick={finish}>
+            {saving ? '正在保存' : panel === '成员' ? '确认更新成员' : '保存常用团队'}
           </Btn>
         </div>
       </div>
@@ -273,24 +303,30 @@ export function TeamRoster({ x, mention }) {
           </div>
         ))}
       </div>
-      <div className="between">
-        <h3>常用协作团队</h3>
-        {manage && (
-          <Btn size="sm" icon={Plus} onClick={() => start('团队')}>
-            添加协作团队
-          </Btn>
-        )}
-      </div>
-      {x.partnerIds
-        ?.filter((id) => isLive(person(t, id)))
-        .map((id) => (
-          <button key={id} className="menu-row" disabled={viewer} onClick={() => mention(person(t, id))}>
-            <Avatar id={id} size={27} />
-            <span className="grow">{person(t, id).name}</span>
-            <span className="subtle">@ 咨询</span>
-          </button>
-        ))}
-      {!x.partnerIds?.length && <p className="subtle">固定后可用 @ 联系，无需让对方加入团队。</p>}
+      {live && !seeded ? (
+        <PinnedPartners t={t} room={x} mention={mention} />
+      ) : (
+        <>
+          <div className="between">
+            <h3>常用协作团队</h3>
+            {manage && (
+              <Btn size="sm" icon={Plus} onClick={() => start('团队')}>
+                添加协作团队
+              </Btn>
+            )}
+          </div>
+          {x.partnerIds
+            ?.filter((id) => isLive(person(t, id)))
+            .map((id) => (
+              <button key={id} className="menu-row" disabled={viewer} onClick={() => mention(person(t, id))}>
+                <Avatar id={id} size={27} />
+                <span className="grow">{person(t, id).name}</span>
+                <span className="subtle">@ 咨询</span>
+              </button>
+            ))}
+          {!x.partnerIds?.length && <p className="subtle">固定后可用 @ 联系，无需让对方加入团队。</p>}
+        </>
+      )}
       {manage && (
         <Btn icon={Settings2} onClick={() => openModal('room', { id: x.id })}>
           团队设置
@@ -304,7 +340,11 @@ export function AgentPicker({ close }) {
   const { t, user, viewer } = useApp()
   const [q, change] = useState(''),
     [tab, select] = useState('Agent Hub')
-  const list = catalog.filter(
+  const [adding, setAdding] = useState('')
+  const workspaceBots = live
+    ? t.bots.filter((b) => b.remoteId && !b.global && b.scope !== 'private' && isLive(b))
+    : []
+  const list = [...workspaceBots, ...choices(t)].filter(
     (a) =>
       (tab === '本地 Cimi Code' ? a.local : !a.local) &&
       [a.name, a.job].join(' ').toLowerCase().includes(q.trim().toLowerCase()),
@@ -330,24 +370,40 @@ export function AgentPicker({ close }) {
               <strong>{a.name}</strong>
               <p className="subtle">
                 {a.job} · v{a.version}
+                {live && !a.remoteId && ' · 示例模板'}
               </p>
             </span>
             <Btn
-              disabled={viewer || (!existing && a.local && !t.localOnline)}
-              onClick={() => {
+              disabled={viewer || !!adding || (!existing && a.local && !t.localOnline)}
+              onClick={async () => {
                 if (!existing) commit(() => addAgent(t, a, user.id), '引用 ' + a.origin + ' · ' + a.name)
+                if (live) {
+                  setAdding(a.id)
+                  try {
+                    await flushWorkbench()
+                  } catch (error) {
+                    toast(error.message)
+                    return
+                  } finally {
+                    setAdding('')
+                  }
+                }
                 close?.()
                 if (existing && !isLive(existing)) openModal('details', { id: a.id })
                 else go('bot', a.id)
               }}
             >
-              {existing ? '打开' : '添加'}
+              {adding === a.id ? '正在添加' : existing ? '打开' : '添加'}
             </Btn>
           </div>
         )
       })}
       {!list.length && <p className="subtle">没有匹配的 Agent。</p>}
-      <p className="subtle">按来源与 Agent ID 引用同一份定义。不会复制私有记忆和工具权限。当前为本地模拟。</p>
+      <p className="subtle">
+        按来源与 Agent ID 引用同一份定义。不会复制私有记忆和工具权限。
+        {!live && '当前为本地模拟。'}
+        {seeded && canManageAgents(t) && '添加示例模板会在工作空间中创建 Agent 定义。'}
+      </p>
     </div>
   )
 }

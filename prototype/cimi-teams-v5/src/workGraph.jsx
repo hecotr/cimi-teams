@@ -1,4 +1,8 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
+import { api } from './live/api'
+import { nativeHandoffs, TeamHandoffServices } from './live/TeamHandoff.jsx'
+import { useHandoffWaiting } from './live/TeamHandoffConsult.jsx'
+import { TaskAssistance } from './live/TeamHandoffHelpers.jsx'
 import {
   GitFork,
   Plus,
@@ -36,6 +40,7 @@ import {
   waitingFor,
   syncWaiting,
   createTask,
+  taskAction,
   announce,
   sourceSnapshot,
 } from './workData.js'
@@ -63,9 +68,9 @@ const statusOf = (q, n) =>
           : q.status === '执行中'
             ? '可执行'
             : '未执行')
-function TaskNode({ q, n, onClick, compact, style }) {
+function TaskNode({ q, n, onClick, compact, style, handoff }) {
   const { t } = useApp(),
-    status = statusOf(q, n),
+    status = (!n.done && handoff) || statusOf(q, n),
     Symbol = n.done ? CircleCheck : status === '可执行' ? CircleDashed : Clock3
   return (
     <button
@@ -103,6 +108,20 @@ function TaskNode({ q, n, onClick, compact, style }) {
   )
 }
 export function People({ q, edit = false }) {
+  const { t, viewer } = useApp()
+  if (!nativeHandoffs) return <ReviewPeople q={q} edit={edit} />
+  const room = t.rooms.find((r) => r.remoteId === q.remoteTeamId)
+  return (
+    <>
+      <ReviewPeople q={q} edit={false} />
+      {!viewer && room?.canManage && q.remoteId && !q.secret && canSeeTask(q) && (
+        <TaskAssistance key={q.remoteId} t={t} task={q} />
+      )}
+    </>
+  )
+}
+
+function ReviewPeople({ q, edit = false }) {
   const { t, user } = useApp()
   const [show, set] = useState(false),
     [key, search] = useState(''),
@@ -364,7 +383,18 @@ export function People({ q, edit = false }) {
   )
 }
 
-function Delegate({ q, n, close }) {
+function Delegate(props) {
+  const { t } = useApp()
+  if (!nativeHandoffs) return <ReviewDelegate {...props} />
+  return (
+    <div className="wk-inline stack">
+      <TeamHandoffServices t={t} job={props.q} node={props.n} />
+      <Btn onClick={props.close}>关闭委托</Btn>
+    </div>
+  )
+}
+
+function ReviewDelegate({ q, n, close }) {
   const { t, user } = useApp()
   const choices = t.rooms.filter((x) => active(x) && x.id !== q.executor)
   const [mode, setMode] = useState('委托团队'),
@@ -569,13 +599,13 @@ function HandoffCard({ q, n, edit }) {
             <Btn
               variant="primary"
               size="sm"
-              onClick={() =>
-                act('接收委托', () => {
-                  if (req.budget > Math.min(q.budget - q.spent, t.budget - t.spent))
-                    return toast('剩余额度不足，请收回后调整。')
-                  acceptAssignment(t, q, n)
-                })
-              }
+              onClick={() => {
+                const remaining = Math.min(q.budget - q.spent, t.budget - t.spent)
+                if (req.budget > remaining) {
+                  return toast('剩余额度不足，请收回后调整。')
+                }
+                act('接收委托', () => acceptAssignment(t, q, n))
+              }}
             >
               模拟受理
             </Btn>
@@ -638,6 +668,11 @@ export function Graph({ q, compact = false, vertical = false, expanded = false, 
     [error, show] = useState(''),
     [delegate, offer] = useState(false)
   const rows = q.nodes
+  const waitingForTeam = useHandoffWaiting(
+    nativeHandoffs && rows.length && t.rooms.find((r) => r.id === q.executor)?.remoteId,
+    q.remoteId,
+  )
+  edit = edit && !q.pendingTask
   const add = (d) => {
     set({ title: '', assignee: '', criteria: '', deps: [], ...d })
     show('')
@@ -650,7 +685,7 @@ export function Graph({ q, compact = false, vertical = false, expanded = false, 
   const columns = Array.from({ length: Math.max(...levels) + 1 }, (_, level) =>
     rows.filter((n, i) => levels[i] === level),
   )
-  const count = Math.max(...columns.map((c) => c.length))
+  const count = Math.max(1, ...columns.map((c) => c.length))
   const chartRef = React.useRef(null)
   const [chartWidth, resize] = React.useState(338)
   React.useLayoutEffect(() => {
@@ -665,7 +700,7 @@ export function Graph({ q, compact = false, vertical = false, expanded = false, 
   const h = vertical ? 78 : 86,
     dy = vertical ? 27 : 24
   const width = vertical ? Math.max(244, chartWidth, Math.min(count, 20) * 84) : columns.length * 243 - 8
-  const height = vertical ? (h + dy) * columns.length - dy + 28 : (h + dy) * count - dy + 64
+  const height = vertical ? (h + dy) * Math.max(1, columns.length) - dy + 28 : (h + dy) * count - dy + 64
   const pos = {}
   columns.forEach((c, i) =>
     c.forEach((n, j) => {
@@ -697,6 +732,7 @@ export function Graph({ q, compact = false, vertical = false, expanded = false, 
       return show(e.message)
     }
     if (finish) {
+      if (waitingForTeam.has(n.remoteId)) return show('请先验收或收回该工作项的团队委托。')
       if (waitingFor(q, n) || waiting(q, n).length || !n.assignee || q.status !== '执行中')
         return show('需要先完成依赖并分配执行者。')
       if (!n.output?.trim()) return show('请填写本工作项的成果记录。')
@@ -705,6 +741,11 @@ export function Graph({ q, compact = false, vertical = false, expanded = false, 
     }
     const transfer = !!(existing?.assignee && existing.assignee !== n.assignee)
     function save() {
+      if (q.remoteId && !q.previewPlan) {
+        taskAction(q, 'node', { node: n, finish, handoff: transfer ? handoff?.trim() : undefined })
+        set(null)
+        return
+      }
       commit(() => {
         q.nodes = updated
         if (finish) {
@@ -764,7 +805,9 @@ export function Graph({ q, compact = false, vertical = false, expanded = false, 
           </Btn>
         )}
       </div>
-      {compact ? (
+      {!rows.length ? (
+        <p className="subtle">尚未添加工作项。</p>
+      ) : compact ? (
         <div>
           {rows.map((n) => (
             <TaskNode
@@ -772,6 +815,7 @@ export function Graph({ q, compact = false, vertical = false, expanded = false, 
               compact
               q={q}
               n={n}
+              handoff={waitingForTeam.get(n.remoteId)}
               onClick={() => add({ ...n, previousAssignee: n.assignee })}
             />
           ))}
@@ -809,6 +853,7 @@ export function Graph({ q, compact = false, vertical = false, expanded = false, 
                   key={n.id}
                   q={q}
                   n={n}
+                  handoff={waitingForTeam.get(n.remoteId)}
                   style={pos[n.id]}
                   onClick={() => add({ ...n, previousAssignee: n.assignee })}
                 />
@@ -876,7 +921,9 @@ export function Graph({ q, compact = false, vertical = false, expanded = false, 
                 value={draft.assignee || ''}
                 onChange={(e) => set({ ...draft, assignee: e.target.value })}
               >
-                <option value="">等待认领</option>
+                <option value="" disabled={!!selected?.remoteId && !!selected.assignee}>
+                  等待认领
+                </option>
                 {people.map((id) => (
                   <option key={id} value={id}>
                     {person(t, id).name}
@@ -884,7 +931,7 @@ export function Graph({ q, compact = false, vertical = false, expanded = false, 
                 ))}
               </select>
             </Field>
-            {editable && (
+            {editable && !q.remoteId && (
               <Field label="协同成员">
                 <div className="row wrap">
                   {people
@@ -966,6 +1013,10 @@ export function Graph({ q, compact = false, vertical = false, expanded = false, 
                 />
               </Field>
             )}
+            {selected?.remoteId &&
+              (selected.assignee === user.id || t.rooms.find((r) => r.id === q.executor)?.owner === user.id) && (
+                <NodeHandoffs key={selected.remoteId} taskId={selected.remoteId} />
+              )}
             {selected?.assignee && selected.assignee !== draft.assignee && (
               <Field label="交接说明">
                 <textarea
@@ -975,8 +1026,11 @@ export function Graph({ q, compact = false, vertical = false, expanded = false, 
                 />
               </Field>
             )}
+            {selected && waitingForTeam.has(selected.remoteId) && (
+              <span className="notice">{waitingForTeam.get(selected.remoteId)} · 其他独立工作可以继续。</span>
+            )}
             {editable && selected && !q.parentId && q.status === '执行中' && (
-              <Btn onClick={() => offer(!delegate)}>{delegate ? '收起委托' : '拆分子任务或委托团队'}</Btn>
+              <Btn onClick={() => offer(!delegate)}>{delegate ? '收起委托' : nativeHandoffs ? '委托团队' : '拆分子任务或委托团队'}</Btn>
             )}
             {delegate && selected && (
               <Delegate
@@ -991,6 +1045,11 @@ export function Graph({ q, compact = false, vertical = false, expanded = false, 
             {editable && selected && draft.block === '已暂停' && (
               <Btn
                 onClick={() => {
+                  if (q.remoteId) {
+                    taskAction(q, 'nodeStatus', { node: selected, verb: 'resume' })
+                    set(null)
+                    return
+                  }
                   commit(() => {
                     selected.block = ''
                     if (q.waitReason === '工作项') launch(t, q)
@@ -1005,6 +1064,11 @@ export function Graph({ q, compact = false, vertical = false, expanded = false, 
             {editable && selected && !draft.block && q.status === '执行中' && (
               <Btn
                 onClick={() => {
+                  if (q.remoteId) {
+                    taskAction(q, 'nodeStatus', { node: selected, verb: 'pause' })
+                    set(null)
+                    return
+                  }
                   commit(() => {
                     selected.block = '已暂停'
                     syncWaiting(q)
@@ -1025,5 +1089,34 @@ export function Graph({ q, compact = false, vertical = false, expanded = false, 
         </Dialog>
       )}
     </div>
+  )
+}
+
+function NodeHandoffs({ taskId }) {
+  const [entries, setEntries] = useState([])
+  const [error, setError] = useState('')
+  useEffect(() => {
+    const controller = new AbortController()
+    api('/tasks/' + taskId + '/handoffs', { signal: controller.signal })
+      .then((items) => {
+        if (!controller.signal.aborted) setEntries(items)
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(e.message)
+      })
+    return () => controller.abort()
+  }, [taskId])
+  if (error) return <p role="alert">交接记录读取失败，{error}</p>
+  if (!entries.length) return null
+  return (
+    <section className="stack" aria-label="工作项交接记录">
+      <strong>交接记录</strong>
+      {entries.slice().reverse().map((item) => (
+        <div className="notice" key={item.id}>
+          <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.summary}</div>
+          <small className="subtle">{item.progress}</small>
+        </div>
+      ))}
+    </section>
   )
 }

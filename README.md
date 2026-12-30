@@ -1,6 +1,16 @@
 # Cimi Teams
 
-## V5.0 当前产品评审
+## V5.0 本地联调
+
+独立部署请参考[本机生产配置与验收范围](docs/product/Cimi_Teams_V5_生产交付.md)和[运行包操作指南](scripts/production/RUNBOOK.md)。报告中指向 `outputs/` 的文件由本机验收生成，运行包和逐次验收证据单独保存。
+
+在仓库根目录运行 `./scripts/v5/start.sh`，等待“Cimi Teams 已就绪”后打开 [V5 工作台](http://127.0.0.1:5186/)。需 JDK 17、Node.js 22 以上及支持 `!override` 的 Docker Compose。首次启动会安装依赖、构建前端与 Worker，并在独立的本地数据库中执行 Java 迁移。
+
+从右上角「本地联调」切换账号。在两个独立标签中分别以林澈、陆辰打开[研发小队](http://127.0.0.1:5186/#/team/sprint)，可以互发消息、交接附件、提交成果和验收。真实运行记录见[运行与效能](http://127.0.0.1:5186/#/monitor)。
+
+[联调指南、十项业务验收与能力边界](docs/product/Cimi_Teams_V5_联调与验收.md) · [启动脚本](scripts/v5/start.sh) · [Worker 配置](worker/README.md) · [可复跑的业务验收](prototype/cimi-teams-v5/tests/acceptance.mjs)
+
+## V5.0 离线原型评审
 
 **[打开 Cimi Teams V5.0](prototype/cimi-teams-v5/dist/index.html)** · [产品设计与完整蓝图](docs/product/Cimi_Teams_V5.0_产品设计与完整蓝图.md) · [体验指南与源码](prototype/cimi-teams-v5/README.md) · [逐模块评审对照](prototype/cimi-teams-v5/docs/评审对照.md) · [回归记录](prototype/cimi-teams-v5/docs/测试结果.md)
 
@@ -10,7 +20,7 @@
 
 [工作台](prototype/cimi-teams-v5/docs/screens/home.png) · [公共讨论](prototype/cimi-teams-v5/docs/screens/public.png) · [任务图](prototype/cimi-teams-v5/docs/screens/task.png) · [成果验收](prototype/cimi-teams-v5/docs/screens/accept.png) · [手机布局](prototype/cimi-teams-v5/docs/screens/phone.png)
 
-V5 使用隔离的浏览器本地数据。模型、设备、审批、费用和外部调用均为模拟。下方保留 V4 与早期设计资料，当前产品规则以 V5 蓝图为准。
+V5 离线版使用隔离的浏览器本地数据。模型、设备、审批、费用和外部调用均为模拟。下方保留 V4 与早期设计资料，当前产品规则以 V5 蓝图为准。
 
 ## V4.0 历史交互原型
 

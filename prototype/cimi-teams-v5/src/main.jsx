@@ -1,3 +1,8 @@
+import { attentionItems } from './live/attention.js'
+import './theme.css'
+import { live, seeded, api } from './live/api'
+import { Accounts } from './live/Accounts'
+import { useServerResults, useUnread } from './live/activity'
 import React, { useState, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -38,10 +43,11 @@ import {
   MessageSquare,
   Pin,
 } from 'lucide-react'
-import './theme.css'
 import {
   uid,
   boot,
+  createFirstWorkspace,
+  flushWorkbench,
   go,
   openModal,
   closeModal,
@@ -182,7 +188,7 @@ function TeamLinks({ team }) {
   )
 }
 function Pinned({ group }) {
-  const { t, id, page, admin, viewer, user } = useApp(),
+  const { t, db, id, page, admin, viewer, user } = useApp(),
     [fold, setFold] = useState(false)
   const bot = group === 'bots',
     type = bot ? 'bot' : 'room',
@@ -217,7 +223,7 @@ function Pinned({ group }) {
         >
           全部
         </button>
-        {!viewer && (
+        {!viewer && (!live || (bot ? db.allowAgentCreation : admin)) && (
           <IconBtn
             icon={Plus}
             size={16}
@@ -253,7 +259,7 @@ function Pinned({ group }) {
 }
 function Rail({ collapse }) {
   const { user, t, page, aside } = useApp()
-  const count = t.tasks.filter(needsAttention).length + pendingGrants().length
+  const count = attentionItems(t.tasks).filter(needsAttention).length + pendingGrants().length
   function nav(key) {
     const [label, Icon] = links[key]
     if (key === 'main' && !t.main) return null
@@ -332,9 +338,11 @@ function Bar({ collapse, collapsed }) {
         : isChat
           ? subject.name
           : links[page]?.[0] || names[page] || '工作概览'
+  const backendUnread = useUnread(modal)
   const unread =
+    backendUnread ||
     (t.alerts || []).some((a) => a.user === user.id && !a.read) ||
-    [...pendingGrants(), ...t.tasks.filter(needsAttention)].some((q) => !t.read.includes(noticeKey(q)))
+    [...pendingGrants(), ...attentionItems(t.tasks).filter(needsAttention)].some((q) => !t.read.includes(noticeKey(q)))
   useEffect(() => {
     document.title = label + ' · Cimi Teams V5.0'
   }, [label])
@@ -378,12 +386,12 @@ function Bar({ collapse, collapsed }) {
         <IconBtn label="我的反馈" icon={MessageSquarePlus} onClick={() => openModal('review')} />
         <button
           className="demo-tag"
-          aria-label="模拟环境"
-          title="演示身份与重置"
+          aria-label={live ? '服务连接' : '模拟环境'}
+          title={live ? '当前账号与服务连接' : '演示身份与重置'}
           onClick={() => openModal('profile')}
         >
           <FlaskConical size={14} />
-          <span>模拟环境</span>
+          <span>{live ? (seeded ? '本地联调' : '服务连接') : '模拟环境'}</span>
         </button>
         <button className="global-search" aria-label="全局搜索" onClick={() => openModal('search')}>
           <Magnifier size={17} />
@@ -410,6 +418,19 @@ function Bar({ collapse, collapsed }) {
 }
 function Profile({ close }) {
   const { t, user } = useApp()
+  if (live)
+    return (
+      <Dialog onClose={close} title="服务连接" width={440}>
+        <div className="stack">
+          <div className="row"><Avatar id={user.id} size={32} /><strong>{user.name}</strong><span>{t.name}</span></div>
+          <p>当前账号已连接 Java 服务。新消息和任务以服务端记录为准。执行结果可以在运行与效能中查看。</p>
+          {seeded && <div className="notice">当前环境含 V5 示例任务。带有“模拟”或“本地样例”的操作、数据和费用仅用于联调。</div>}
+          <Accounts />
+          <Btn onClick={() => go('monitor')}>查看运行记录</Btn>
+          <Btn onClick={() => go('personal')}>个人偏好</Btn>
+        </div>
+      </Dialog>
+    )
   return (
     <Dialog
       onClose={close}
@@ -466,15 +487,15 @@ function Help({ close }) {
       t.main ? 'main' : 'bots',
     ],
     ['让小队协作', '进入 Teams 下的公共讨论，选择“创建任务”，确认要分享的摘要和验收条件。', 'rooms'],
-    ['检查交付', '在任务中推进模拟执行，提交证据，通过复核后验收指定版本。', 'tasks'],
+    ['检查交付', live && !seeded ? '在任务会话提交成果与检查依据，由负责人验收指定版本。' : '在任务中推进模拟执行，提交证据，通过复核后验收指定版本。', 'tasks'],
     ['处理需要你决定的事', '查阅申请范围、查看成果，或将事项转给其他负责人。', 'attention'],
     ['验证新策略', '试运行、比较候选版本并决定是否发布。', 'eval'],
   ]
   return (
-    <Dialog onClose={close} title="演示指南" width={520}>
+    <Dialog onClose={close} title={live && !seeded ? '使用指南' : '演示指南'} width={520}>
       <div className="stack">
         <div className="notice">
-          这是本地交互原型。回复采用示例规则，执行和外部操作均为模拟。按 Ctrl K 搜索，Esc 关闭窗口，Shift
+          {live && !seeded ? '本机服务支持台账核算、任务查询和成员协作。其他请求由团队处理。' : live ? '新对话由 Runtime 处理。标有模拟的操作仅用于体验。' : '这是本地交互原型。回复采用示例规则，执行和外部操作均为模拟。'}按 Ctrl K 搜索，Esc 关闭窗口，Shift
           Enter 在对话中换行。
         </div>
         {steps.map(([h, p, r], i) => (
@@ -488,7 +509,7 @@ function Help({ close }) {
           </button>
         ))}
         <Btn onClick={() => openModal('profile')} icon={UserRoundCog}>
-          切换身份与重置
+          {live ? '查看服务连接' : '切换身份与重置'}
         </Btn>
       </div>
     </Dialog>
@@ -498,12 +519,14 @@ function Finder({ close, notify = false }) {
   const { t, user } = useApp(),
     [q, setQ] = useState(''),
     [tab, setTab] = useState('待处理')
+  const results = useServerResults(notify, q, t)
   const hits = []
   const add = (type, label, desc, action, avatar) => {
     if ([type, label, desc].join(' ').toLowerCase().includes(q.trim().toLowerCase()))
       hits.push({ type, label, desc, action, avatar })
   }
   if (notify) {
+    if (tab === '其他动态') hits.push(...results)
     if (tab === '待处理')
       pendingGrants().forEach((g) =>
         add(
@@ -526,7 +549,8 @@ function Finder({ close, notify = false }) {
             go('routine', a.origin)
           }),
         )
-    t.tasks
+    const items = tab === '待处理' ? attentionItems(t.tasks) : t.tasks
+    items
       .filter(canSeeTask)
       .filter((x) => (tab === '待处理' ? needsAttention(x) : x.owner === user.id && !needsAttention(x)))
       .forEach((x) =>
@@ -568,10 +592,14 @@ function Finder({ close, notify = false }) {
       })
     t.artifacts
       .filter((a) => canSeeTask(t.tasks.find((x) => x.id === a.taskId)))
-      .forEach((a) => add('成果', a.title, 'v' + a.version + ' · ' + a.status, () => go('artifact', a.id)))
+      .forEach((a) => {
+        const task = t.tasks.find((q) => q.id === a.taskId)
+        add('成果', a.title, 'v' + a.version + ' · ' + a.status + ' · ' + task.title, () => go('artifact', a.id))
+      })
     t.assets
       .filter((x) => x.status === '已发布' && (x.scope !== '私有' || x.owner === user.id))
       .forEach((x) => add(x.type, x.title, x.source + ' · ' + x.scope, () => go('assets', x.id)))
+    hits.push(...results)
     t.routines.forEach((x) => add('自动化', x.title, x.status, () => go('routine', x.id)))
     Object.entries({ ...names, ...Object.fromEntries(Object.entries(links).map(([k, v]) => [k, v[0]])) })
       .filter(([key]) => !['task', 'artifact', 'routine'].includes(key) && (key !== 'main' || !!t.main))
@@ -587,13 +615,17 @@ function Finder({ close, notify = false }) {
           <>
             <Btn
               variant="ghost"
-              onClick={() => {
+              onClick={async () => {
+                if (live) {
+                  try { await api('/me/notifications:readAll', { method: 'POST' }) }
+                  catch (error) { return toast(error.message) }
+                }
                 commit(() => {
                   ;(t.alerts || []).filter((a) => a.user === user.id).forEach((a) => (a.read = true))
                   t.read = [
                     ...new Set([
                       ...t.read,
-                      ...[...t.tasks.filter(needsAttention), ...pendingGrants()].map(noticeKey),
+                      ...[...attentionItems(t.tasks).filter(needsAttention), ...pendingGrants()].map(noticeKey),
                     ]),
                   ]
                 })
@@ -743,6 +775,7 @@ function App() {
         {saveError && (
           <div className="shell-warning" role="alert">
             {saveError}
+            {live && <button className="link" onClick={() => flushWorkbench().catch(() => {})}>重试同步</button>}
           </div>
         )}
         {(user.role === 'viewer' || t.status !== '已启用') && (
@@ -768,5 +801,41 @@ function App() {
     </div>
   )
 }
-boot()
-createRoot(document.getElementById('root')).render(<App />)
+function Start({ error }) {
+  const [name, setName] = useState('')
+  const [failure, setFailure] = useState(error)
+  const [pending, setPending] = useState(false)
+  async function create(e) {
+    e.preventDefault()
+    setPending(true)
+    try {
+      await createFirstWorkspace(name.trim())
+    } catch (e) {
+      setFailure(e.message)
+      setPending(false)
+    }
+  }
+  return (
+    <main className="start-workbench stack">
+      <div className="wordmark"><span className="v5brand">Cimi</span> Teams</div>
+      {!error && <Accounts />}
+      {failure ? (
+        <>
+          <h2>暂时无法打开工作台</h2>
+          <p role="alert">{failure}</p>
+          <Btn onClick={() => location.reload()}>重新连接</Btn>
+        </>
+      ) : (
+        <form className="stack" onSubmit={create}>
+          <h2>创建第一个工作空间</h2>
+          <input aria-label="工作空间名称" placeholder="工作空间名称" value={name} maxLength={64} onChange={(e) => setName(e.target.value)} />
+          <button type="submit" className="btn primary" disabled={pending || !name.trim()}>创建工作空间</button>
+        </form>
+      )}
+    </main>
+  )
+}
+
+const root = createRoot(document.getElementById('root'))
+boot().then((ready) => root.render(ready === false ? <Start /> : <App />))
+  .catch((error) => root.render(<Start error={error.message} />))

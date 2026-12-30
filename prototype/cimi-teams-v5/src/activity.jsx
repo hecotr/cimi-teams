@@ -1,3 +1,4 @@
+import { attentionItems, attentionId } from './live/attention.js'
 import React, { useState, useRef } from 'react'
 import { ArrowRight, ChevronRight, Plus, CalendarRange, Monitor } from 'lucide-react'
 import { useApp, canSeeTask, person, now, go, openTeamTask, openModal, toast } from './store'
@@ -25,7 +26,7 @@ function summary(t) {
     issue: g.scope,
     updated: g.updated,
   }))
-  const todo = [...grants, ...tasks.filter(needsAttention)]
+  const todo = [...grants, ...attentionItems(tasks).filter(needsAttention)]
   return { tasks, todo }
 }
 
@@ -87,7 +88,7 @@ function TaskLine({ task: q, detailed = false, onReview }) {
   const note = detailed ? taskNote(t, q) : ''
   function open() {
     if (detailed && working) return go('task', q.id, 'graph')
-    if (onReview && !q.grant && q.status === '待审批') return onReview(q.id)
+    if (onReview && !q.grant && q.status === '待审批') return onReview(attentionId(q))
     goTask(q)
   }
   return (
@@ -97,7 +98,7 @@ function TaskLine({ task: q, detailed = false, onReview }) {
       onClick={open}
     >
       <span className="task-title" title={q.title}>
-        {q.title}
+        {q.attentionSource && !detailed ? q.approval.title : q.title}
       </span>
       <span className="task-owner" title={detailed ? owner + ' · ' + (q.issue || note) : owner}>
         {owner}
@@ -131,7 +132,7 @@ export function HomeActivity() {
   const [view, setView] = useState('任务动态')
   const { tasks, todo } = summary(t)
   const mine = view === '待我处理'
-  const items = mine ? todo : [...todo, ...tasks.filter((q) => !todo.includes(q))]
+  const items = mine ? todo : [...todo, ...tasks.filter((q) => !todo.some((x) => (x.attentionSource || x) === q))]
   return (
     <section className="activity" aria-label="任务摘要">
       <div className="between activity-header">
@@ -149,7 +150,7 @@ export function HomeActivity() {
         </button>
       </div>
       {items.slice(0, 4).map((q) => (
-        <TaskLine key={q.id} task={q} />
+        <TaskLine key={attentionId(q)} task={q} />
       ))}
       {!items.length && (
         <Empty
@@ -186,7 +187,7 @@ export function Overview() {
   const { tasks, todo } = summary(t)
   const [reviewId, setReviewId] = useState('')
   const attentionLink = useRef(null)
-  const review = todo.find((q) => q.id === reviewId && q.status === '待审批' && !q.grant)
+  const review = todo.find((q) => attentionId(q) === reviewId && q.status === '待审批' && !q.grant)
   function closeReview() {
     setReviewId('')
     if (review && review.status !== '待审批') {
@@ -232,7 +233,7 @@ export function Overview() {
             items={todo}
             empty="没有需要你处理的事项"
           >
-            {(q) => <TaskLine key={q.id} task={q} detailed onReview={setReviewId} />}
+            {(q) => <TaskLine key={attentionId(q)} task={q} detailed onReview={setReviewId} />}
           </Section>
           <Section
             title="正在推进"
@@ -241,7 +242,7 @@ export function Overview() {
             items={running}
             empty="当前没有执行中的任务"
           >
-            {(q) => <TaskLine key={q.id} task={q} detailed />}
+            {(q) => <TaskLine key={attentionId(q)} task={q} detailed />}
           </Section>
         </div>
         <div className="overview-index">

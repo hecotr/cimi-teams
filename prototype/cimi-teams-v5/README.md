@@ -2,7 +2,9 @@
 
 **[打开工作台](dist/index.html)** · [完整产品蓝图](../../docs/product/Cimi_Teams_V5.0_产品设计与完整蓝图.md) · [15 个模块逐项评审](docs/评审对照.md) · [浏览器回归记录](docs/测试结果.md)
 
-直接用 Chrome 或 Edge 打开本目录下的 `dist/index.html`。单文件包含页面、脚本、字体与插画，离线即可体验。若从代码托管页进入，请先下载文件到本地。默认身份是产品负责人林澈，所在工作空间是「产品研发中心」。
+需要跨账号协作时，请从仓库根目录运行 `./scripts/v5/start.sh`，再打开[本地联调版](http://127.0.0.1:5186/)。参见[联调指南与验收边界](../../docs/product/Cimi_Teams_V5_联调与验收.md)。`npm run test:prototype` 在独立目录重建和比较原型，`npm run test:business` 会在联调库创建业务数据。
+
+以下说明针对**离线评审版**。直接用 Chrome 或 Edge 打开本目录下的 `dist/index.html`。单文件包含页面、脚本、字体与插画，离线即可体验。若从代码托管页进入，请先下载文件到本地。默认身份是产品负责人林澈，所在工作空间是「产品研发中心」。
 
 ![工作台与右侧的个人待办](docs/screens/home.png)
 
