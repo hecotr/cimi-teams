@@ -31,6 +31,9 @@ public interface OrgFacade {
    */
   TeamSummaryDto requireActiveTeam(String teamId);
 
+  /** 对真人发言检查当前团队和项目状态、项目写权限。 */
+  void requireContributor(String teamId, String userId);
+
   /**
    * 列出指定团队下全部活跃（{@code ACTIVE}）成员。
    *
@@ -75,6 +78,8 @@ public interface OrgFacade {
    * @return 真人成员详情，不存在时返回 {@link Optional#empty()}
    */
   Optional<TeamMemberDto> findHumanMember(String teamId, String userId);
+
+  List<String> projectTeamIds(String projectId);
 
   List<TeamSummaryDto> allTeams();
 

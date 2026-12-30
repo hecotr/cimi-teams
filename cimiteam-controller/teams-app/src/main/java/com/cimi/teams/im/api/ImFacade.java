@@ -26,6 +26,12 @@ public interface ImFacade {
    */
   ConversationDto createTaskThread(CreateTaskThreadCommand command);
 
+  /** 仅为当前任务的 Agent 执行者补齐任务会话成员，保留原有成员的可见边界。 */
+  void ensureTaskAgent(String teamId, String conversationId, String memberId);
+
+  /** 检查当前 Agent 会话成员资格，返回不可读历史的最后一个消息序号。 */
+  long agentHistoryAfter(String conversationId, String memberId);
+
   /**
    * 发送消息（支持幂等去重、{@code agent_readable} 快照、结构化 @ 与发送者游标推进）。
    *
@@ -36,6 +42,9 @@ public interface ImFacade {
 
   /** 仅供 Router 写入当前会话的只读助手答复。 */
   void replyFast(String conversationId, String questionId, String text);
+
+  /** 仅供调度时读取触发消息的参与上限。 */
+  ParticipationMode participationMode(String messageId);
 
   Optional<String> verificationReference(String conversationId, String messageId);
 

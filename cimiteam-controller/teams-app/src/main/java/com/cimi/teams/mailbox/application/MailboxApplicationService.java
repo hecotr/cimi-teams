@@ -20,6 +20,7 @@ import com.cimi.teams.im.api.ImFacade;
 import com.cimi.teams.im.api.MessageDto;
 import com.cimi.teams.im.api.MessagePageDto;
 import com.cimi.teams.im.api.MessageRecalledEvent;
+import com.cimi.teams.im.api.ParticipationMode;
 import com.cimi.teams.im.api.SendMessageCommand;
 import com.cimi.teams.im.api.StreamFrameCommand;
 import com.cimi.teams.im.api.StreamSnapshotDto;
@@ -44,6 +45,7 @@ import com.cimi.teams.mailbox.api.ReportAliveResultDto;
 import com.cimi.teams.mailbox.domain.ActivationStatus;
 import com.cimi.teams.mailbox.domain.MailboxDomainRules;
 import com.cimi.teams.mailbox.domain.MailboxItemStatus;
+import com.cimi.teams.mailbox.domain.ParticipationPolicy;
 import com.cimi.teams.mailbox.domain.YieldKind;
 import com.cimi.teams.mailbox.infrastructure.ActivationEntity;
 import com.cimi.teams.mailbox.infrastructure.ActivationItemEntity;
@@ -144,17 +146,7 @@ public class MailboxApplicationService implements MailboxFacade {
   private static final int MAX_LIST_LIMIT = 200;
   private static final int DEFAULT_DELTA_MESSAGE_LIMIT = 100;
   private static final String DEFAULT_MCP_URL = "http://localhost:8080/mcp";
-  private static final List<String> DEFAULT_MCP_TOOLS =
-      List.of(
-          "read_messages",
-          "get_shared_context",
-          "search_context",
-          "post_message",
-          "create_subtask",
-          "claim_task",
-          "publish_artifact",
-          "check_resource_access");
-
+  private final WorkspaceDispatch dispatch;
   private final VerificationDispatch verificationDispatch;
   private final MailboxItemMapper mailboxItemMapper;
   private final MailboxLeaseMapper mailboxLeaseMapper;
@@ -184,6 +176,7 @@ public class MailboxApplicationService implements MailboxFacade {
   /** Spring 自动装配构造器。 */
   @Autowired
   public MailboxApplicationService(
+      WorkspaceDispatch dispatch,
       VerificationDispatch verificationDispatch,
       MailboxItemMapper mailboxItemMapper,
       MailboxLeaseMapper mailboxLeaseMapper,
@@ -206,6 +199,7 @@ public class MailboxApplicationService implements MailboxFacade {
       @Value("${teams.mailbox.max-team-concurrency:5}") int defaultMaxTeamConcurrency,
       @Value("${teams.mcp.server-url:http://localhost:8080/mcp}") String mcpServerUrl) {
     this(
+        dispatch,
         verificationDispatch,
         mailboxItemMapper,
         mailboxLeaseMapper,
@@ -232,6 +226,7 @@ public class MailboxApplicationService implements MailboxFacade {
 
   /** 完整构造器（便于单元测试注入可控 {@link Clock}）。 */
   public MailboxApplicationService(
+      WorkspaceDispatch dispatch,
       VerificationDispatch verificationDispatch,
       MailboxItemMapper mailboxItemMapper,
       MailboxLeaseMapper mailboxLeaseMapper,
@@ -254,6 +249,7 @@ public class MailboxApplicationService implements MailboxFacade {
       Duration leaseTtl,
       int defaultMaxTeamConcurrency,
       String mcpServerUrl) {
+    this.dispatch = dispatch;
     this.verificationDispatch = verificationDispatch;
     this.mailboxItemMapper = Objects.requireNonNull(mailboxItemMapper, "mailboxItemMapper");
     this.mailboxLeaseMapper = Objects.requireNonNull(mailboxLeaseMapper, "mailboxLeaseMapper");
@@ -389,6 +385,7 @@ public class MailboxApplicationService implements MailboxFacade {
         || event.assigneeMemberId().isBlank()) {
       return;
     }
+    imFacade.ensureTaskAgent(event.teamId(), event.conversationId(), event.assigneeMemberId());
     TeamSessionDto teamSession =
         sessionFacade.ensureTeamSession(
             event.teamId(), "TASK", event.conversationId(), event.rootId());
@@ -463,6 +460,10 @@ public class MailboxApplicationService implements MailboxFacade {
     if (event == null) {
       return;
     }
+    var now = now();
+    dispatch.cancelTask(event.taskId(), now);
+    if (event.cancelledSubtaskIds() != null)
+      event.cancelledSubtaskIds().forEach(id -> dispatch.cancelTask(id, now));
     cascadeCancelForTaskSession(
         event.teamId(), event.rootId(), event.conversationId(), event.reason());
   }
@@ -648,8 +649,17 @@ public class MailboxApplicationService implements MailboxFacade {
     return inserted;
   }
 
+  /** Commit the queue annotation before returning gRPC RESOURCE_EXHAUSTED. */
+  static final class TeamFull extends BizException {
+    private static final long serialVersionUID = 1L;
+
+    TeamFull() {
+      super(TeamsErrorCode.MB_4291, "团队并发执行数已达上限，请等待唤醒重试");
+    }
+  }
+
   @Override
-  @Transactional(rollbackFor = Exception.class)
+  @Transactional(rollbackFor = Exception.class, noRollbackFor = TeamFull.class)
   public ClaimBatchResultDto claimBatch(String memberSessionId, String workerId, int maxItems) {
     if (isBlank(memberSessionId) || isBlank(workerId)) {
       throw new BizException(CommonErrorCode.COMMON_4000, "memberSessionId 和 workerId 不能为空");
@@ -659,7 +669,8 @@ public class MailboxApplicationService implements MailboxFacade {
             .findMemberSessionById(memberSessionId)
             .orElseThrow(() -> new BizException(CommonErrorCode.COMMON_4040, "成员会话不存在"));
     if (!"ACTIVE".equalsIgnoreCase(memberSession.status())) {
-      throw new BizException(TeamsErrorCode.MB_4221, "成员会话当前非 ACTIVE 状态");
+      dispatch.sessionUnavailable(memberSessionId);
+      return ClaimBatchResultDto.empty(memberSessionId);
     }
 
     int effectiveLimit = MailboxDomainRules.normalizeClaimMaxItems(maxItems);
@@ -667,15 +678,12 @@ public class MailboxApplicationService implements MailboxFacade {
 
     // R16: 先查到期可领待办；空批次直接返回，不递增 fencing_token、不占租约、不建 Activation
     List<MailboxItemEntity> readyItems =
-        mailboxItemMapper.selectReadyBatch(memberSessionId, currentTime, effectiveLimit);
+        mailboxItemMapper.selectReadyBatch(memberSessionId, currentTime, effectiveLimit, null);
     if (readyItems.isEmpty()) {
       return ClaimBatchResultDto.empty(memberSessionId);
     }
 
-    if ("PERMISSION_RESUME".equals(readyItems.get(0).getTriggerType())
-        || "STEER".equals(readyItems.get(0).getTriggerType()))
-      readyItems = List.of(readyItems.get(0));
-    String batchTaskId =
+    String firstTaskId =
         readyItems.stream()
             .map(MailboxItemEntity::getTaskId)
             .filter(id -> !isBlank(id))
@@ -685,22 +693,49 @@ public class MailboxApplicationService implements MailboxFacade {
     String teamId =
         scope
             .map(TeamSessionDto::teamId)
-            .orElseGet(() -> resolveTeamId(memberSession.teamSessionId(), batchTaskId));
+            .orElseGet(() -> resolveTeamId(memberSession.teamSessionId(), firstTaskId));
     String root = scope.map(TeamSessionDto::rootTaskId).orElse(null);
-    if (root == null && batchTaskId != null)
-      root = taskFacade.findTaskById(batchTaskId).map(TaskDto::rootId).orElse(null);
-    if (!isBlank(teamId) && budgetFacade.schedulingBlocked(teamId, root))
-      return ClaimBatchResultDto.empty(memberSessionId);
+    if (root == null && firstTaskId != null)
+      root = taskFacade.findTaskById(firstTaskId).map(TaskDto::rootId).orElse(null);
+    if (isBlank(teamId)) return ClaimBatchResultDto.empty(memberSessionId);
+    while (true) {
+      var first = readyItems.get(0);
+      boolean control =
+          "PERMISSION_RESUME".equals(first.getTriggerType())
+              || "STEER".equals(first.getTriggerType());
+      var admission =
+          dispatch.admit(
+              teamId, scope.orElse(null), root, control ? List.of(first) : readyItems, now());
+      if (!admission.items().isEmpty()) {
+        readyItems = admission.items();
+        break;
+      }
+      if (control || !admission.scanNext() || readyItems.size() < effectiveLimit)
+        return ClaimBatchResultDto.empty(memberSessionId);
+      var cursor = readyItems.get(readyItems.size() - 1);
+      readyItems =
+          mailboxItemMapper.selectReadyBatch(memberSessionId, currentTime, effectiveLimit, cursor);
+      if (readyItems.isEmpty()) return ClaimBatchResultDto.empty(memberSessionId);
+    }
+    String batchTaskId = readyItems.get(0).getTaskId();
 
     // R16 / R22: 团队并发校验，排除处于审批等待中的 Activation
     if (!isBlank(teamId)) {
       int maxConcurrency = resolveMaxTeamConcurrency(teamId, scope.orElse(null));
       long activeCount = activationMapper.countExecuting(teamId);
       if (activeCount >= maxConcurrency) {
-        throw new BizException(TeamsErrorCode.MB_4291, "团队并发执行数已达上限，请等待唤醒重试");
+        dispatch.deferTeamConcurrency(
+            readyItems,
+            orgFacade.requireActiveTeam(teamId).projectId(),
+            teamId,
+            activeCount,
+            maxConcurrency,
+            now());
+        throw new TeamFull();
       }
     }
 
+    currentTime = now();
     // 确保租约行存在
     MailboxLeaseEntity lease = mailboxLeaseMapper.selectByMemberSessionId(memberSessionId);
     if (lease == null) {
@@ -750,6 +785,7 @@ public class MailboxApplicationService implements MailboxFacade {
     activation.setTeamSessionId(memberSession.teamSessionId());
     activation.setTeamId(teamId);
     activation.setTaskId(batchTaskId);
+    activation.setParticipationMode(participation(readyItems, root).name());
     activation.setProviderCode(memberSession.providerCode());
     activation.setProviderSessionId(memberSession.providerSessionId());
     activation.setFencingToken(fencingToken);
@@ -769,8 +805,8 @@ public class MailboxApplicationService implements MailboxFacade {
       item.setStatus(MailboxItemStatus.CLAIMED.name());
       item.setActivationId(activationId);
       item.setAttempt((item.getAttempt() != null ? item.getAttempt() : 0) + 1);
-      mailboxItemMapper.updateById(item);
-
+      if (mailboxItemMapper.updateById(item) != 1)
+        throw new BizException(CommonErrorCode.COMMON_4090, "排队状态已变化");
       ActivationItemEntity link = new ActivationItemEntity();
       link.setId(IdGenerator.nextId());
       link.setActivationId(activationId);
@@ -1106,6 +1142,8 @@ public class MailboxApplicationService implements MailboxFacade {
         && (outcome == ActivationStatus.SUCCEEDED || outcome == ActivationStatus.YIELDED)) {
       Map<String, Object> content = new LinkedHashMap<>();
       content.put("markdown", command.finalText());
+      content.put(
+          "participationMode", ParticipationMode.parse(activation.getParticipationMode()).name());
       finalMessage =
           imFacade.sendMessage(
               new SendMessageCommand(
@@ -1282,7 +1320,13 @@ public class MailboxApplicationService implements MailboxFacade {
                 })
             .toList();
     return new ActivationDetailDto(
-        toActivationDto(activation), timeline, toolCalls, decisions, triggers);
+        toActivationDto(activation),
+        timeline,
+        toolCalls,
+        decisions,
+        triggers,
+        ParticipationMode.parse(activation.getParticipationMode()).name(),
+        ParticipationPolicy.tools(activation.getParticipationMode()));
   }
 
   @Override
@@ -1344,10 +1388,17 @@ public class MailboxApplicationService implements MailboxFacade {
             ? taskFacade.findTaskById(activation.getTaskId()).orElse(null)
             : null;
 
+    long historyAfter =
+        isBlank(conversationId)
+            ? 0L
+            : imFacade.agentHistoryAfter(conversationId, activation.getTeamMemberId());
     MessagePageDto deltaPage =
         !isBlank(conversationId)
             ? imFacade.readMessagesAfterSeq(
-                conversationId, memberSession.consumedSeq(), DEFAULT_DELTA_MESSAGE_LIMIT, true)
+                conversationId,
+                Math.max(historyAfter, memberSession.consumedSeq()),
+                DEFAULT_DELTA_MESSAGE_LIMIT,
+                true)
             : new MessagePageDto(
                 List.of(), memberSession.consumedSeq(), false, memberSession.consumedSeq());
 
@@ -1358,7 +1409,10 @@ public class MailboxApplicationService implements MailboxFacade {
 
     ContextSummaryDto latestSummary =
         !isBlank(conversationId)
-            ? contextFacade.getLatestSummary(conversationId).orElse(null)
+            ? contextFacade
+                .getLatestSummary(conversationId)
+                .filter(s -> historyAfter == 0 || s.fromSeq() > historyAfter)
+                .orElse(null)
             : null;
 
     ActivationEntity latestTerminal =
@@ -1385,7 +1439,7 @@ public class MailboxApplicationService implements MailboxFacade {
         conversationId != null ? conversationId : "",
         responseMode,
         collabDef != null && collabDef.instructions() != null ? collabDef.instructions() : "",
-        DEFAULT_MCP_TOOLS,
+        ParticipationPolicy.tools(activation.getParticipationMode()),
         currentMember,
         activeMembers,
         task,
@@ -1421,6 +1475,10 @@ public class MailboxApplicationService implements MailboxFacade {
     ActivationEntity activation =
         activationMapper.lockForReport(command.activationId(), command.fencingToken(), now());
     if (activation == null) throw new BizException(TeamsErrorCode.MB_4091);
+    if (!ParticipationPolicy.permitsRequest(
+        activation.getParticipationMode(), command.toolKind())) {
+      return new PermissionRequestResultDto("DECIDED", "REJECT_ONCE", "PLATFORM_DENY", null, null);
+    }
     TeamMemberDto memberDto =
         !isBlank(activation.getTeamId())
             ? orgFacade
@@ -1660,6 +1718,8 @@ public class MailboxApplicationService implements MailboxFacade {
         String partialText = snapshotOpt.get().accumulatedText();
         Map<String, Object> content = new LinkedHashMap<>();
         content.put("markdown", partialText);
+        content.put(
+            "participationMode", ParticipationMode.parse(act.getParticipationMode()).name());
         interruptedMsg =
             imFacade.sendMessage(
                 new SendMessageCommand(
@@ -1674,7 +1734,7 @@ public class MailboxApplicationService implements MailboxFacade {
                     List.of(),
                     null,
                     null,
-                    "ACTIVATION_RECONCILE",
+                    "ACTIVATION",
                     act.getId(),
                     act.getChainDepth() != null ? act.getChainDepth() : 0,
                     act.getId(),
@@ -1745,12 +1805,50 @@ public class MailboxApplicationService implements MailboxFacade {
         lease.getHolderWorkerId(),
         conversationId,
         activation.getTaskId(),
-        activation.getChainDepth() != null ? activation.getChainDepth() : 0);
+        activation.getChainDepth() != null ? activation.getChainDepth() : 0,
+        ParticipationMode.parse(activation.getParticipationMode()).name());
   }
 
   // ============================================================================
   // 私有辅助方法
   // ============================================================================
+
+  private ParticipationMode participation(List<MailboxItemEntity> items, String root) {
+    var ceiling = ParticipationMode.AUTONOMOUS;
+    var tasks = new java.util.HashSet<String>();
+    if (!isBlank(root)) tasks.add(root);
+    boolean specified = false;
+    for (var item : items) {
+      if (!isBlank(item.getTaskId())) tasks.add(item.getTaskId());
+      if ("MESSAGE".equals(item.getTriggerRefType())) {
+        var mode = imFacade.participationMode(item.getTriggerRefId());
+        ceiling = ceiling.intersect(mode == null ? ParticipationMode.COLLABORATE : mode);
+        specified = true;
+      } else if ("STEER".equals(item.getTriggerType())
+          || "PERMISSION_RESUME".equals(item.getTriggerType())) {
+        var prior = activationMapper.selectById(item.getCausationId());
+        ceiling =
+            ceiling.intersect(
+                prior == null
+                    ? ParticipationMode.CONSULT
+                    : ParticipationMode.parse(prior.getParticipationMode()));
+        specified = true;
+      } else if ("VERIFICATION_REQUESTED".equals(item.getTriggerType())) {
+        ceiling = ceiling.intersect(ParticipationMode.REVIEW);
+        specified = true;
+      }
+    }
+    for (String id : tasks) {
+      var mode =
+          taskFacade
+              .findTaskById(id)
+              .map(t -> ParticipationMode.parse(t.participationMode()))
+              .orElse(ParticipationMode.CONSULT);
+      ceiling = ceiling.intersect(mode);
+      specified = true;
+    }
+    return specified ? ceiling : ParticipationMode.COLLABORATE;
+  }
 
   private void verifyFencingOrThrow(String activationId, long fencingToken) {
     if (isBlank(activationId)

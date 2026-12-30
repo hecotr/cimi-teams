@@ -1,5 +1,6 @@
 package com.cimi.teams.task.infrastructure;
 
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.baomidou.mybatisplus.annotation.Version;
@@ -12,9 +13,29 @@ public class TaskEntity extends BaseEntity {
 
   private static final long serialVersionUID = 1L;
 
-  @TableField(
-      value = "workflow_version_id",
-      updateStrategy = com.baomidou.mybatisplus.annotation.FieldStrategy.NEVER)
+  @TableField("coordination")
+  private String coordination;
+
+  public String getCoordination() {
+    return coordination;
+  }
+
+  public void setCoordination(String value) {
+    coordination = value;
+  }
+
+  @TableField(value = "participation_mode", updateStrategy = FieldStrategy.NEVER)
+  private String participationMode;
+
+  public String getParticipationMode() {
+    return participationMode;
+  }
+
+  public void setParticipationMode(String value) {
+    participationMode = value;
+  }
+
+  @TableField(value = "workflow_version_id", updateStrategy = FieldStrategy.NEVER)
   private String workflowVersionId;
 
   public String getWorkflowVersionId() {
@@ -62,7 +83,7 @@ public class TaskEntity extends BaseEntity {
   private String status;
 
   /** 暂停前状态（用于恢复时还原上下文）。 */
-  @TableField("status_before_pause")
+  @TableField(value = "status_before_pause", updateStrategy = FieldStrategy.ALWAYS)
   private String statusBeforePause;
 
   /** 是否处于暂停状态。 */
@@ -70,15 +91,15 @@ public class TaskEntity extends BaseEntity {
   private Boolean paused;
 
   /** 暂停时间。 */
-  @TableField("paused_at")
+  @TableField(value = "paused_at", updateStrategy = FieldStrategy.ALWAYS)
   private LocalDateTime pausedAt;
 
   /** 暂停原因。 */
-  @TableField("paused_reason")
+  @TableField(value = "paused_reason", updateStrategy = FieldStrategy.ALWAYS)
   private String pausedReason;
 
   /** 阻塞原因。 */
-  @TableField("blocked_reason")
+  @TableField(value = "blocked_reason", updateStrategy = FieldStrategy.ALWAYS)
   private String blockedReason;
 
   /** 取消或失败原因。 */
@@ -98,7 +119,7 @@ public class TaskEntity extends BaseEntity {
   private String businessOwnerMemberId;
 
   /** 当前执行者成员 ID（认领走原子 CAS 更新）。 */
-  @TableField("assignee_member_id")
+  @TableField(value = "assignee_member_id", updateStrategy = FieldStrategy.ALWAYS)
   private String assigneeMemberId;
 
   /** 验收人成员 ID。 */

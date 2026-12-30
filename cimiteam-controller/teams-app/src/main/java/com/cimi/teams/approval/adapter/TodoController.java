@@ -17,6 +17,8 @@ import com.cimi.teams.platform.core.response.ApiResponse;
 import com.cimi.teams.platform.core.response.CursorPageResponse;
 import com.cimi.teams.platform.security.context.CurrentUserResolver;
 import com.cimi.teams.platform.security.principal.TeamsPrincipal;
+import com.cimi.teams.workspace.api.TaskWorkspaceAccess;
+import com.cimi.teams.workspace.api.WorkspaceFacade;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +51,8 @@ public class TodoController {
   private final ApprovalFacade approvalFacade;
   private final CurrentUserResolver currentUserResolver;
   private final ObjectMapper objectMapper;
+  private final TaskWorkspaceAccess tasks;
+  private final WorkspaceFacade workspace;
 
   /**
    * Spring 自动装配构造器。
@@ -61,11 +65,15 @@ public class TodoController {
   public TodoController(
       ApprovalFacade approvalFacade,
       CurrentUserResolver currentUserResolver,
-      ObjectProvider<ObjectMapper> objectMapperProvider) {
+      ObjectProvider<ObjectMapper> objectMapperProvider,
+      TaskWorkspaceAccess tasks,
+      WorkspaceFacade workspace) {
     this(
         approvalFacade,
         currentUserResolver,
-        objectMapperProvider.getIfAvailable(ObjectMapper::new));
+        objectMapperProvider.getIfAvailable(ObjectMapper::new),
+        tasks,
+        workspace);
   }
 
   /**
@@ -78,7 +86,11 @@ public class TodoController {
   public TodoController(
       ApprovalFacade approvalFacade,
       CurrentUserResolver currentUserResolver,
-      ObjectMapper objectMapper) {
+      ObjectMapper objectMapper,
+      TaskWorkspaceAccess tasks,
+      WorkspaceFacade workspace) {
+    this.tasks = tasks;
+    this.workspace = workspace;
     this.approvalFacade = approvalFacade;
     this.currentUserResolver = currentUserResolver;
     this.objectMapper = objectMapper == null ? new ObjectMapper() : objectMapper;
@@ -128,11 +140,15 @@ public class TodoController {
    */
   @GetMapping("/todos/{id}")
   public ApiResponse<HumanTodoDto> getTodo(@PathVariable("id") String id) {
-    currentUserResolver.requireCurrentUser();
+    var user = currentUserResolver.requireCurrentUser().userId();
     HumanTodoDto dto =
         approvalFacade
             .findTodoById(id)
             .orElseThrow(() -> new BizException(CommonErrorCode.COMMON_4040, "待办不存在"));
+    if (!user.equals(dto.assigneeUserId())
+        && !user.equals(dto.escalateToUserId())
+        && !user.equals(dto.requestedByMemberId()))
+      throw new BizException(CommonErrorCode.COMMON_4030, "无权查看此待办");
     return ApiResponse.ok(dto);
   }
 
@@ -220,6 +236,9 @@ public class TodoController {
     if (request == null) {
       throw new BizException(CommonErrorCode.COMMON_4000, "请求体不能为空");
     }
+    var scope = tasks.requireAccess(taskId, principal.userId(), true);
+    if (!scope.teamId().equals(request.teamId()))
+      throw new BizException(CommonErrorCode.COMMON_4000, "审批与任务不属于同一团队");
     String contentJson =
         buildApprovalContentJson(request.action(), request.scope(), request.reason());
     HumanTodoDto created =
@@ -258,6 +277,15 @@ public class TodoController {
     if (request == null) {
       throw new BizException(CommonErrorCode.COMMON_4000, "请求体不能为空");
     }
+    if (request.purpose() != null
+        && ApprovalFacade.TASK_DELIVERY.equalsIgnoreCase(request.purpose().trim()))
+      throw new BizException(CommonErrorCode.COMMON_4000, "请从任务提交成果");
+    var scope = tasks.requireAccess(taskId, principal.userId(), true);
+    if (!scope.teamId().equals(request.teamId())
+        || request.artifactVersionIds() == null
+        || request.artifactVersionIds().stream()
+            .anyMatch(id -> id == null || !workspace.belongsToRoot(id, scope.rootId())))
+      throw new BizException(CommonErrorCode.COMMON_4000, "验收与成果版本不属于本任务");
     String submittedBy =
         (request.submittedByMemberId() == null || request.submittedByMemberId().isBlank())
             ? principal.userId()
@@ -291,7 +319,7 @@ public class TodoController {
   @GetMapping("/tasks/{id}/acceptance-records")
   public ApiResponse<List<AcceptanceRecordDto>> listAcceptanceRecords(
       @PathVariable("id") String taskId) {
-    currentUserResolver.requireCurrentUser();
+    tasks.requireAccess(taskId, currentUserResolver.requireCurrentUser().userId(), false);
     return ApiResponse.ok(approvalFacade.listAcceptanceRecords(taskId));
   }
 

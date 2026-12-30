@@ -63,7 +63,7 @@ class VerificationDispatch {
         || record.artifactVersionIds().stream()
             .anyMatch(id -> !workspace.belongsToRoot(id, task.rootId()))
         || task.paused()
-        || Set.of("COMPLETED", "CANCELLED", "BLOCKED", "PAUSED", "ARCHIVED")
+        || Set.of("COMPLETED", "CANCELLED", "BLOCKED", "PAUSED", "FAILED", "ARCHIVED")
             .contains(task.status())) return List.of();
     var targets = members.stream().distinct().sorted().toList();
     if (targets.isEmpty()

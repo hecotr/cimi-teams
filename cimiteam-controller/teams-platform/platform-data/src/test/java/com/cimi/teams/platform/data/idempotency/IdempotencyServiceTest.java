@@ -17,7 +17,6 @@ import java.time.ZoneId;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.dao.DuplicateKeyException;
 
 class IdempotencyServiceTest {
 
@@ -38,7 +37,7 @@ class IdempotencyServiceTest {
   @Test
   void checkAndAcquireInsertsProcessingRecordWhenKeyIsNew() {
     when(mapper.selectOne(any())).thenReturn(null);
-    when(mapper.insert(any(IdempotencyRecordEntity.class))).thenReturn(1);
+    when(mapper.insertIfAbsent(any())).thenReturn(1);
     String hash = IdempotencyService.computeRequestHash("{\"title\":\"task-1\"}");
 
     IdempotencyCheckResult result = service.checkAndAcquire("idem-key-1", "user-1", hash);
@@ -46,7 +45,7 @@ class IdempotencyServiceTest {
     assertThat(result.outcome()).isEqualTo(IdempotencyCheckResult.Outcome.ACQUIRED);
     ArgumentCaptor<IdempotencyRecordEntity> captor =
         ArgumentCaptor.forClass(IdempotencyRecordEntity.class);
-    verify(mapper).insert(captor.capture());
+    verify(mapper).insertIfAbsent(captor.capture());
     IdempotencyRecordEntity inserted = captor.getValue();
     assertThat(inserted.getIdemKey()).isEqualTo("idem-key-1");
     assertThat(inserted.getPrincipalId()).isEqualTo("user-1");
@@ -125,7 +124,7 @@ class IdempotencyServiceTest {
     expired.setStatus(IdempotencyStatus.DONE.name());
     expired.setExpiresAt(FIXED_NOW.minusMinutes(1));
     when(mapper.selectOne(any())).thenReturn(expired);
-    when(mapper.insert(any(IdempotencyRecordEntity.class))).thenReturn(1);
+    when(mapper.insertIfAbsent(any())).thenReturn(1);
 
     String newHash = IdempotencyService.computeRequestHash("{\"new\":true}");
     IdempotencyCheckResult result =
@@ -137,7 +136,7 @@ class IdempotencyServiceTest {
   }
 
   @Test
-  void checkAndAcquireHandlesConcurrentDuplicateKeyException() {
+  void checkAndAcquireReplaysConcurrentWinnerWithoutAbortingTransaction() {
     String hash = IdempotencyService.computeRequestHash("{\"concurrent\":1}");
     IdempotencyRecordEntity concurrent = new IdempotencyRecordEntity();
     concurrent.setIdemKey("idem-key-6");
@@ -149,13 +148,23 @@ class IdempotencyServiceTest {
     concurrent.setExpiresAt(FIXED_NOW.plusHours(24));
 
     when(mapper.selectOne(any())).thenReturn(null).thenReturn(concurrent);
-    when(mapper.insert(any(IdempotencyRecordEntity.class)))
-        .thenThrow(new DuplicateKeyException("uk_idempotency_key_principal"));
+    when(mapper.insertIfAbsent(any())).thenReturn(0);
 
     IdempotencyCheckResult result = service.checkAndAcquire("idem-key-6", "user-1", hash);
 
     assertThat(result.outcome()).isEqualTo(IdempotencyCheckResult.Outcome.REPLAY);
     assertThat(result.record().getResponseCode()).isEqualTo(201);
+  }
+
+  @Test
+  void checkAndAcquireReturnsRetryableConflictWhenConcurrentWriterReleasedKey() {
+    when(mapper.selectOne(any())).thenReturn(null);
+    when(mapper.insertIfAbsent(any())).thenReturn(0);
+
+    assertThatThrownBy(() -> service.checkAndAcquire("racing-key", "user-1", "same-request"))
+        .isInstanceOf(BizException.class)
+        .extracting(ex -> ((BizException) ex).getErrorCode())
+        .isEqualTo(CommonErrorCode.COMMON_4091);
   }
 
   @Test

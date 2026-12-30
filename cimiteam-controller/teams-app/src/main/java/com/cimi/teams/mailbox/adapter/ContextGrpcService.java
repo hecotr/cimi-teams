@@ -109,6 +109,7 @@ public class ContextGrpcService extends ContextServiceGrpc.ContextServiceImplBas
                     .setTaskId(GrpcSupport.safe(ctx.task().id()))
                     .setRootTaskId(GrpcSupport.safe(ctx.task().rootId()))
                     .setTitle(GrpcSupport.safe(ctx.task().title()))
+                    .setCoordination(GrpcSupport.safe(ctx.task().coordination()))
                     .setDescription(GrpcSupport.safe(ctx.task().description()))
                     .setCompletionCriteria(GrpcSupport.safe(ctx.task().completionCriteria()))
                     .setStatus(GrpcSupport.safe(ctx.task().status()))

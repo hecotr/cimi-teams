@@ -7,7 +7,8 @@ import java.util.Locale;
 /**
  * 项目成员角色枚举。
  *
- * <p>对应 {@code prj_project_member.role} 字段取值：{@code OWNER}、{@code ADMIN}、{@code MEMBER}。
+ * <p>对应 {@code prj_project_member.role} 字段取值：{@code OWNER}、{@code ADMIN}、{@code MEMBER}、{@code
+ * VIEWER}。
  */
 public enum ProjectMemberRole {
 
@@ -18,7 +19,9 @@ public enum ProjectMemberRole {
   ADMIN,
 
   /** 项目普通成员，拥有只读查看与被加入项目下团队的资格。 */
-  MEMBER;
+  MEMBER,
+
+  VIEWER;
 
   /**
    * 判断当前角色是否为项目所有者。

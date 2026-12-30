@@ -10,6 +10,8 @@ import java.time.LocalDateTime;
 public class TeamEntity extends BaseEntity {
 
   private String projectId;
+  private String clientKey;
+  private String directAgentId;
   private String name;
   private String description;
   private String icon;
@@ -29,6 +31,22 @@ public class TeamEntity extends BaseEntity {
 
   public void setProjectId(String projectId) {
     this.projectId = projectId;
+  }
+
+  public String getClientKey() {
+    return clientKey;
+  }
+
+  public void setClientKey(String clientKey) {
+    this.clientKey = clientKey;
+  }
+
+  public String getDirectAgentId() {
+    return directAgentId;
+  }
+
+  public void setDirectAgentId(String directAgentId) {
+    this.directAgentId = directAgentId;
   }
 
   public String getName() {

@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -93,6 +94,7 @@ class MailboxApplicationServiceTest {
   private TaskFacade taskFacade;
   private ContextFacade contextFacade;
   private WorkspaceFacade workspaceFacade;
+  private WorkspaceDispatch dispatch;
   private MailboxApplicationService service;
 
   @BeforeEach
@@ -114,8 +116,10 @@ class MailboxApplicationServiceTest {
     contextFacade = mock(ContextFacade.class);
     workspaceFacade = mock(WorkspaceFacade.class);
 
+    dispatch = mock(WorkspaceDispatch.class);
     service =
         new MailboxApplicationService(
+            dispatch,
             mock(VerificationDispatch.class),
             mailboxItemMapper,
             mailboxLeaseMapper,
@@ -144,7 +148,8 @@ class MailboxApplicationServiceTest {
   void claimBatchShouldReturnEmptyWithoutAcquiringLeaseOrCreatingActivationR16() {
     when(sessionFacade.findMemberSessionById("ms-1"))
         .thenReturn(Optional.of(activeMemberSession("ms-1")));
-    when(mailboxItemMapper.selectReadyBatch(eq("ms-1"), any(), eq(20))).thenReturn(List.of());
+    when(mailboxItemMapper.selectReadyBatch(eq("ms-1"), any(), eq(20), isNull()))
+        .thenReturn(List.of());
 
     ClaimBatchResultDto result = service.claimBatch("ms-1", "worker-1", 20);
 
@@ -160,17 +165,26 @@ class MailboxApplicationServiceTest {
     when(sessionFacade.findMemberSessionById("ms-1"))
         .thenReturn(Optional.of(activeMemberSession("ms-1")));
     MailboxItemEntity item = readyItem("item-1", "ms-1", "task-1", 2);
-    when(mailboxItemMapper.selectReadyBatch(eq("ms-1"), any(), eq(20))).thenReturn(List.of(item));
+    when(mailboxItemMapper.selectReadyBatch(eq("ms-1"), any(), eq(20), isNull()))
+        .thenReturn(List.of(item));
     when(taskFacade.findTaskById("task-1")).thenReturn(Optional.of(taskDto("task-1", "team-1")));
     when(definitionFacade.getEffectiveGuardPolicy("team-1"))
         .thenReturn(new GuardPolicyDto(5, 3, 60, 1, 800L));
 
+    when(dispatch.admit(eq("team-1"), any(), any(), any(), any()))
+        .thenReturn(new WorkspaceDispatch.Admission(List.of(item), false));
+    var team = mock(com.cimi.teams.org.api.TeamSummaryDto.class);
+    when(team.projectId()).thenReturn("project-1");
+    when(orgFacade.requireActiveTeam("team-1")).thenReturn(team);
+    when(mailboxItemMapper.updateById(any(MailboxItemEntity.class))).thenReturn(1);
     when(activationMapper.countExecuting("team-1")).thenReturn(1L, 0L);
     // 1. 满载时抛出 MB_4291
     assertThatThrownBy(() -> service.claimBatch("ms-1", "worker-1", 20))
         .isInstanceOf(BizException.class)
         .extracting(ex -> ((BizException) ex).getCode())
         .isEqualTo(TeamsErrorCode.MB_4291.code());
+    verify(dispatch).deferTeamConcurrency(List.of(item), "project-1", "team-1", 1L, 1, NOW);
+    verify(mailboxLeaseMapper, never()).acquireLeaseAtomic(any(), any(), any(), any(), any());
 
     // 2. 将在途 Activation 标记为处于审批等待中（R22），豁免并发计数后允许领取
 
@@ -191,6 +205,34 @@ class MailboxApplicationServiceTest {
     ArgumentCaptor<ActivationEntity> actCaptor = ArgumentCaptor.forClass(ActivationEntity.class);
     verify(activationMapper).insert(actCaptor.capture());
     assertThat(actCaptor.getValue().getChainDepth()).isEqualTo(2);
+  }
+
+  @Test
+  void lookPastABlockedPageAndBindOnlyTheAdmittedTask() {
+    when(sessionFacade.findMemberSessionById("ms-1"))
+        .thenReturn(Optional.of(activeMemberSession("ms-1")));
+    var blocked = readyItem("first", "ms-1", "blocked", 4);
+    var ready = readyItem("next", "ms-1", "eligible", 1);
+    when(mailboxItemMapper.selectReadyBatch("ms-1", NOW, 1, null)).thenReturn(List.of(blocked));
+    when(mailboxItemMapper.selectReadyBatch("ms-1", NOW, 1, blocked)).thenReturn(List.of(ready));
+    when(taskFacade.findTaskById("blocked")).thenReturn(Optional.of(taskDto("blocked", "team-1")));
+    when(dispatch.admit("team-1", null, "blocked", List.of(blocked), NOW))
+        .thenReturn(WorkspaceDispatch.Admission.SKIP_PAGE);
+    when(dispatch.admit("team-1", null, "blocked", List.of(ready), NOW))
+        .thenReturn(new WorkspaceDispatch.Admission(List.of(ready), false));
+    when(mailboxLeaseMapper.selectByMemberSessionId("ms-1"))
+        .thenReturn(leaseEntity("ms-1", 3L, null, null, null));
+    when(mailboxLeaseMapper.acquireLeaseAtomic(
+            eq("ms-1"), eq("worker-1"), anyString(), any(), any()))
+        .thenReturn(1);
+    when(mailboxItemMapper.updateById(ready)).thenReturn(1);
+    var claim = service.claimBatch("ms-1", "worker-1", 1);
+    assertThat(claim.items()).hasSize(1);
+    var activation = ArgumentCaptor.forClass(ActivationEntity.class);
+    verify(activationMapper).insert(activation.capture());
+    assertThat(activation.getValue().getTaskId()).isEqualTo("eligible");
+    assertThat(activation.getValue().getChainDepth()).isEqualTo(1);
+    verify(mailboxItemMapper, never()).updateById(blocked);
   }
 
   @Test
@@ -433,6 +475,7 @@ class MailboxApplicationServiceTest {
     ActivationEntity lostAct =
         activationEntity("act-lost", "ms-lost", "team-1", "worker-1", "RUNNING");
     lostAct.setDraftId("draft-lost");
+    lostAct.setParticipationMode("REVIEW");
     when(activationMapper.selectInFlightByWorkerId("worker-1"))
         .thenReturn(List.of(expiredRunning, lostAct));
     when(activationMapper.completeTurnCas(
@@ -488,6 +531,8 @@ class MailboxApplicationServiceTest {
         ArgumentCaptor.forClass(SendMessageCommand.class);
     verify(imFacade).sendMessage(msgCaptor.capture());
     assertThat(msgCaptor.getValue().interrupted()).isTrue();
+    assertThat(msgCaptor.getValue().causationType()).isEqualTo("ACTIVATION");
+    assertThat(msgCaptor.getValue().content()).containsEntry("participationMode", "REVIEW");
     verify(imFacade).publishStreamFrame(any(StreamFrameCommand.class));
   }
 
@@ -556,6 +601,23 @@ class MailboxApplicationServiceTest {
 
     assertThat(woken).isEqualTo(1);
     verify(outboxService).append(eq(MailboxApplicationService.TOPIC_MAILBOX), eq("ms-1"), any());
+  }
+
+  @Test
+  void reviewDeniesToolWritesBeforeAgentAllowsOrAnyApprovalRequest() {
+    var act = activationEntity("act-1", "ms-1", "team-1", "worker-1", "RUNNING");
+    act.setParticipationMode("REVIEW");
+    when(mailboxLeaseMapper.countValidFencing("act-1", 5L)).thenReturn(1);
+    when(activationMapper.lockForReport(eq("act-1"), eq(5L), any())).thenReturn(act);
+    var result =
+        service.requestPermission(
+            new PermissionRequestCommand(
+                "act-1", 5L, "update", "edit", "修改文档", "", List.of("ALLOW_ONCE"), null));
+    assertThat(result.decision()).isEqualTo("REJECT_ONCE");
+    assertThat(result.source()).isEqualTo("PLATFORM_DENY");
+    assertThat(result.todoId()).isNull();
+    verify(agentFacade, never()).evaluateToolPermission(any());
+    verify(approvalFacade, never()).createPermissionTodo(any(), any());
   }
 
   @Test

@@ -119,7 +119,7 @@ public class ResourceGrants implements ResourceAccess {
                       team.equals(t.teamId())
                           && !t.archived()
                           && !t.paused()
-                          && !Set.of("PAUSED", "CANCELLED", "COMPLETED", "ARCHIVED")
+                          && !Set.of("PAUSED", "FAILED", "CANCELLED", "COMPLETED", "ARCHIVED")
                               .contains(t.status()))
               .orElseThrow(this::denied);
       ids.add(row.id());

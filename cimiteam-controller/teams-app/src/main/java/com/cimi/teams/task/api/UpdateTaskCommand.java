@@ -20,4 +20,17 @@ public record UpdateTaskCommand(
     String priority,
     LocalDateTime dueAt,
     Integer expectedVersion,
-    String operatorId) {}
+    String operatorId,
+    String coordination) {
+  public UpdateTaskCommand(
+      String title,
+      String description,
+      String completionCriteria,
+      String priority,
+      LocalDateTime dueAt,
+      Integer expectedVersion,
+      String operatorId) {
+    this(
+        title, description, completionCriteria, priority, dueAt, expectedVersion, operatorId, null);
+  }
+}

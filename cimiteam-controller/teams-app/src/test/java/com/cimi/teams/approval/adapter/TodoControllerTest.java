@@ -20,6 +20,8 @@ import com.cimi.teams.platform.core.response.CursorPageResponse;
 import com.cimi.teams.platform.security.context.CurrentUserResolver;
 import com.cimi.teams.platform.security.principal.TeamsPrincipal;
 import com.cimi.teams.platform.web.exception.GlobalExceptionHandler;
+import com.cimi.teams.workspace.api.TaskWorkspaceAccess;
+import com.cimi.teams.workspace.api.WorkspaceFacade;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -45,12 +47,38 @@ class TodoControllerTest {
     currentUserResolver = mock(CurrentUserResolver.class);
     when(currentUserResolver.requireCurrentUser())
         .thenReturn(new TeamsPrincipal("u1", "alice", "Alice", ActorType.HUMAN, Set.of("USER")));
+    var tasks = mock(TaskWorkspaceAccess.class);
+    when(tasks.requireAccess("task-1", "u1", true))
+        .thenReturn(new TaskWorkspaceAccess.Scope("team-1", "task-1", "workspace"));
+    var workspace = mock(WorkspaceFacade.class);
+    when(workspace.belongsToRoot("ver-1", "task-1")).thenReturn(true);
     TodoController controller =
-        new TodoController(approvalFacade, currentUserResolver, new ObjectMapper());
+        new TodoController(
+            approvalFacade, currentUserResolver, new ObjectMapper(), tasks, workspace);
     mockMvc =
         MockMvcBuilders.standaloneSetup(controller)
             .setControllerAdvice(new GlobalExceptionHandler())
             .build();
+  }
+
+  @Test
+  void deniesUnrelatedTodosAndInvalidTaskScopes() throws Exception {
+    var other = mock(HumanTodoDto.class);
+    when(other.assigneeUserId()).thenReturn("other-user");
+    when(approvalFacade.findTodoById("other")).thenReturn(Optional.of(other));
+    mockMvc.perform(get("/api/v1/todos/other")).andExpect(status().isForbidden());
+    mockMvc
+        .perform(
+            post("/api/v1/tasks/task-1/approvals")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"teamId\":\"team-2\",\"assigneeUserId\":\"u2\",\"title\":\"审批\"}"))
+        .andExpect(status().isBadRequest());
+    mockMvc
+        .perform(
+            post("/api/v1/tasks/task-1/acceptance-records")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"teamId\":\"team-1\",\"artifactVersionIds\":[\"ver-2\"]}"))
+        .andExpect(status().isBadRequest());
   }
 
   @Test

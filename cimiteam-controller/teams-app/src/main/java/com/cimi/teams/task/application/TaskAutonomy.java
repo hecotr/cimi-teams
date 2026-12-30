@@ -4,6 +4,7 @@ import com.cimi.teams.definition.api.AutonomyPolicy;
 import com.cimi.teams.definition.api.DefinitionFacade;
 import com.cimi.teams.definition.api.TaskDefaults;
 import com.cimi.teams.definition.api.WorkflowVersions;
+import com.cimi.teams.im.api.ParticipationMode;
 import com.cimi.teams.org.api.OrgFacade;
 import com.cimi.teams.org.api.TeamMemberDto;
 import com.cimi.teams.platform.core.error.BizException;
@@ -46,6 +47,8 @@ public class TaskAutonomy {
     var snapshot = versions.taskPolicy(version);
     var policy = snapshot.autonomy();
     var member = resolve(team, actor);
+    if (parent != null && "AGENT".equals(member.memberType()))
+      ParticipationMode.parse(parent.getParticipationMode()).requireWrite();
     check(member, policy.get(parent == null ? AutonomyPolicy.CREATE : AutonomyPolicy.SPLIT));
     if (assignee != null && !assignee.isBlank()) check(member, policy.get(AutonomyPolicy.ASSIGN));
     if (dependencies != null && !dependencies.isEmpty())
@@ -58,6 +61,8 @@ public class TaskAutonomy {
   }
 
   public void require(TaskEntity task, TeamMemberDto member, String action) {
+    if ("AGENT".equals(member.memberType()))
+      ParticipationMode.parse(task.getParticipationMode()).requireWrite();
     check(member, versions.taskPolicy(versionOf(task)).autonomy().get(action));
   }
 

@@ -106,7 +106,11 @@ public class ProjectController {
       @PathVariable("id") String projectId, @Valid @RequestBody UpdateProjectRequest request) {
     TeamsPrincipal principal = currentUserResolver.requireCurrentUser();
     UpdateProjectCommand command =
-        new UpdateProjectCommand(request.name(), request.description(), request.expectedVersion());
+        new UpdateProjectCommand(
+            request.name(),
+            request.description(),
+            request.expectedVersion(),
+            request.discoverable());
     return ApiResponse.ok(
         projectService.updateProject(
             projectId, principal.userId(), isSuperAdmin(principal), command));
@@ -203,6 +207,32 @@ public class ProjectController {
     projectService.removeMember(
         projectId, targetUserId, principal.userId(), isSuperAdmin(principal));
     return ApiResponse.ok();
+  }
+
+  @PostMapping("/{id}:disable")
+  public ApiResponse<ProjectSummaryDto> disable(
+      @PathVariable("id") String id, @RequestParam("version") int version) {
+    return ApiResponse.ok(
+        projectService.setEnabled(
+            id, currentUserResolver.requireCurrentUser().userId(), version, false));
+  }
+
+  @PostMapping("/{id}:enable")
+  public ApiResponse<ProjectSummaryDto> enable(
+      @PathVariable("id") String id, @RequestParam("version") int version) {
+    return ApiResponse.ok(
+        projectService.setEnabled(
+            id, currentUserResolver.requireCurrentUser().userId(), version, true));
+  }
+
+  @PostMapping("/{id}:transfer-owner")
+  public ApiResponse<ProjectSummaryDto> transferOwner(
+      @PathVariable("id") String id,
+      @RequestParam("userId") String target,
+      @RequestParam("version") int version) {
+    return ApiResponse.ok(
+        projectService.transferOwner(
+            id, currentUserResolver.requireCurrentUser().userId(), target, version));
   }
 
   private static boolean isSuperAdmin(TeamsPrincipal principal) {

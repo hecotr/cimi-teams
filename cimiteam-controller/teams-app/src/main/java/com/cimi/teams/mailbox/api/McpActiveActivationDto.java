@@ -22,4 +22,28 @@ public record McpActiveActivationDto(
     String workerId,
     String conversationId,
     String taskId,
-    int chainDepth) {}
+    int chainDepth,
+    String participationMode) {
+  public McpActiveActivationDto(
+      String activationId,
+      String memberSessionId,
+      String teamSessionId,
+      String teamId,
+      String teamMemberId,
+      String workerId,
+      String conversationId,
+      String taskId,
+      int chainDepth) {
+    this(
+        activationId,
+        memberSessionId,
+        teamSessionId,
+        teamId,
+        teamMemberId,
+        workerId,
+        conversationId,
+        taskId,
+        chainDepth,
+        "COLLABORATE");
+  }
+}

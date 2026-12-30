@@ -281,6 +281,58 @@ class ApprovalApplicationServiceTest {
   }
 
   @Test
+  void taskDeliveryLocksFreshVersionsAgainstCompetingAcceptance() {
+    var version = mock(ArtifactVersionDto.class);
+    when(workspaceFacade.getArtifactVersion("ver-1")).thenReturn(Optional.of(version));
+    var delivery =
+        new SubmitAcceptanceCommand(
+            "team-1",
+            null,
+            "task-1",
+            "预案",
+            "MANUAL",
+            "TASK_DELIVERY",
+            2,
+            List.of("ver-1"),
+            "mem-dev",
+            "回滚条件",
+            "user-acceptor",
+            null,
+            null,
+            "dev");
+    when(version.status()).thenReturn("REJECTED");
+    assertThatThrownBy(() -> service.submitAcceptance(delivery))
+        .isInstanceOf(BizException.class)
+        .hasMessageContaining("新版本");
+
+    when(version.status()).thenReturn("PUBLISHED");
+    var record = new AcceptanceRecordEntity();
+    record.setPurpose("TASK_DELIVERY");
+    record.setArtifactVersionIds("[\"ver-1\"]");
+    when(acceptanceRecordMapper.selectList(any())).thenReturn(List.of(record));
+    var other =
+        new SubmitAcceptanceCommand(
+            "team-1",
+            null,
+            "task-1",
+            "预案",
+            "SELF",
+            "DELIVERY",
+            null,
+            List.of("ver-1"),
+            "mem-dev",
+            "回滚条件",
+            null,
+            null,
+            null,
+            "dev");
+    assertThatThrownBy(() -> service.submitAcceptance(other))
+        .isInstanceOf(BizException.class)
+        .hasMessageContaining("其他验收清单");
+    verify(acceptanceRecordMapper, never()).insert(any(AcceptanceRecordEntity.class));
+  }
+
+  @Test
   void submitAcceptanceAndRejectReworkUpdatesWorkspaceArtifactVersion() {
     ArtifactVersionDto v1 =
         new ArtifactVersionDto(

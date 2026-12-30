@@ -65,6 +65,7 @@ public final class TaskStateMachineFactory {
         .addTransition(TaskStatus.IN_PROGRESS, TaskCommand.SUBMIT, TaskStatus.IN_REVIEW)
         .addTransition(TaskStatus.IN_PROGRESS, TaskCommand.COMPLETE, TaskStatus.COMPLETED)
         .addTransition(TaskStatus.IN_PROGRESS, TaskCommand.BLOCK, TaskStatus.BLOCKED)
+        .addTransition(TaskStatus.IN_PROGRESS, TaskCommand.FAIL, TaskStatus.FAILED)
         .addTransition(TaskStatus.IN_PROGRESS, TaskCommand.PAUSE, TaskStatus.PAUSED)
         .addTransition(TaskStatus.IN_PROGRESS, TaskCommand.CANCEL, TaskStatus.CANCELLED);
 
@@ -81,6 +82,15 @@ public final class TaskStateMachineFactory {
         .addTransition(TaskStatus.BLOCKED, TaskCommand.UNBLOCK, TaskStatus.READY)
         .addTransition(TaskStatus.BLOCKED, TaskCommand.PAUSE, TaskStatus.PAUSED)
         .addTransition(TaskStatus.BLOCKED, TaskCommand.CANCEL, TaskStatus.CANCELLED);
+
+    builder
+        .transition()
+        .from(TaskStatus.FAILED)
+        .on(TaskCommand.RETRY)
+        .to(TaskStatus.IN_PROGRESS)
+        .guard(ctx -> ctx != null && ctx.allUpstreamCompleted())
+        .and()
+        .addTransition(TaskStatus.FAILED, TaskCommand.CANCEL, TaskStatus.CANCELLED);
 
     // PAUSED 出边
     builder

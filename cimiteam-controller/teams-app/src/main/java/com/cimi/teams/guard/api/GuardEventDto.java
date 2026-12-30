@@ -9,7 +9,7 @@ import java.time.LocalDateTime;
  * @param teamId 所属团队 ID
  * @param teamSessionId 所属协作会话 ID
  * @param rule 命中规则编码（{@code CHAIN_DEPTH}/{@code ROUND_TRIP}/{@code TASK_FENCE}/{@code CONCURRENCY}）
- * @param action 动作（{@code BLOCK}/{@code WARN}）
+ * @param action 动作（{@code BLOCK}/{@code WARN}/{@code DEFER}）
  * @param subjectJson 上下文详情 JSON（成员、消息、阈值与当前值）
  * @param todoId 关联的 {@code GUARD_CONTINUE} 真人待办 ID
  * @param resolved 人工确认后是否已解决

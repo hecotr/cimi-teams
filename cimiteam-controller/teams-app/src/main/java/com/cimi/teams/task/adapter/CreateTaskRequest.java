@@ -31,4 +31,5 @@ public record CreateTaskRequest(
     String acceptanceMode,
     String priority,
     LocalDateTime dueAt,
-    Boolean autoStart) {}
+    Boolean autoStart,
+    String participationMode) {}

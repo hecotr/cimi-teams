@@ -21,6 +21,7 @@ import com.cimi.teams.task.api.TaskListQuery;
 import com.cimi.teams.task.api.TaskSubmitResultDto;
 import com.cimi.teams.task.api.UpdateTaskCommand;
 import com.cimi.teams.task.application.TaskApplicationService;
+import com.cimi.teams.task.application.TaskDeliveries;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Objects;
@@ -53,6 +54,7 @@ public class TaskController {
 
   private final TaskApplicationService taskService;
   private final CurrentUserResolver currentUserResolver;
+  private final TaskDeliveries deliveries;
 
   /**
    * 构造任务中心 REST 控制器。
@@ -61,7 +63,10 @@ public class TaskController {
    * @param currentUserResolver 当前登录主体解析器
    */
   public TaskController(
-      TaskApplicationService taskService, CurrentUserResolver currentUserResolver) {
+      TaskApplicationService taskService,
+      CurrentUserResolver currentUserResolver,
+      TaskDeliveries deliveries) {
+    this.deliveries = deliveries;
     this.taskService = Objects.requireNonNull(taskService, "taskService must not be null");
     this.currentUserResolver =
         Objects.requireNonNull(currentUserResolver, "currentUserResolver must not be null");
@@ -74,9 +79,11 @@ public class TaskController {
    * @return 创建后的任务 DTO
    */
   @PostMapping("/tasks")
-  public ApiResponse<TaskDto> createTask(@Valid @RequestBody CreateTaskRequest request) {
+  public ApiResponse<TaskDto> createTask(
+      @RequestHeader(name = IDEMPOTENCY_KEY_HEADER, required = false) String key,
+      @Valid @RequestBody CreateTaskRequest request) {
     TeamsPrincipal principal = currentUserResolver.requireCurrentUser();
-    TaskDto created = taskService.createTask(toCreateTaskCommand(request, principal.userId()));
+    TaskDto created = taskService.createTask(toCreateTaskCommand(request, principal.userId()), key);
     return ApiResponse.ok(created);
   }
 
@@ -89,8 +96,10 @@ public class TaskController {
    */
   @PostMapping("/tasks/{id}/subtasks")
   public ApiResponse<TaskDto> createSubtask(
-      @PathVariable("id") String id, @Valid @RequestBody CreateSubtaskRequest request) {
-    TeamsPrincipal principal = currentUserResolver.requireCurrentUser();
+      @RequestHeader(name = IDEMPOTENCY_KEY_HEADER, required = false) String key,
+      @PathVariable("id") String id,
+      @Valid @RequestBody CreateSubtaskRequest request) {
+    TeamsPrincipal principal = authorize(id, true);
     TaskDto created =
         taskService.createSubtask(
             id,
@@ -104,7 +113,9 @@ public class TaskController {
                 request.priority(),
                 request.dueAt(),
                 request.dependsOn(),
-                principal.userId()));
+                principal.userId(),
+                request.coordination()),
+            key);
     return ApiResponse.ok(created);
   }
 
@@ -131,11 +142,11 @@ public class TaskController {
       @RequestParam(name = "archived", required = false) Boolean archived,
       @RequestParam(name = "keyword", required = false) String keyword,
       @RequestParam(name = "sort", required = false) String sort) {
-    currentUserResolver.requireCurrentUser();
+    var principal = currentUserResolver.requireCurrentUser();
     TaskListQuery query =
         new TaskListQuery(
             teamId, rootOnly, status, assigneeMemberId, priority, archived, keyword, sort);
-    return ApiResponse.ok(taskService.listTasks(query));
+    return ApiResponse.ok(taskService.listVisibleTasks(query, principal.userId()));
   }
 
   /**
@@ -146,7 +157,7 @@ public class TaskController {
    */
   @GetMapping("/tasks/{id}")
   public ApiResponse<TaskDto> getTask(@PathVariable("id") String id) {
-    currentUserResolver.requireCurrentUser();
+    authorize(id, false);
     TaskDto task =
         taskService
             .findTaskById(id)
@@ -162,7 +173,7 @@ public class TaskController {
    */
   @GetMapping("/tasks/{id}/graph")
   public ApiResponse<TaskGraphDto> getTaskGraph(@PathVariable("id") String id) {
-    currentUserResolver.requireCurrentUser();
+    authorize(id, false);
     return ApiResponse.ok(taskService.getTaskGraph(id));
   }
 
@@ -176,7 +187,7 @@ public class TaskController {
   @PatchMapping("/tasks/{id}")
   public ApiResponse<TaskDto> updateTask(
       @PathVariable("id") String id, @RequestBody UpdateTaskRequest request) {
-    TeamsPrincipal principal = currentUserResolver.requireCurrentUser();
+    TeamsPrincipal principal = authorize(id, true);
     if (request == null) {
       throw new BizException(CommonErrorCode.COMMON_4000, "请求体不能为空");
     }
@@ -190,7 +201,8 @@ public class TaskController {
                 request.priority(),
                 request.dueAt(),
                 request.expectedVersion(),
-                principal.userId()));
+                principal.userId(),
+                request.coordination()));
     return ApiResponse.ok(updated);
   }
 
@@ -202,7 +214,7 @@ public class TaskController {
    */
   @DeleteMapping("/tasks/{id}")
   public ApiResponse<Void> deleteTask(@PathVariable("id") String id) {
-    TeamsPrincipal principal = currentUserResolver.requireCurrentUser();
+    TeamsPrincipal principal = authorize(id, true);
     taskService.deleteTask(id, principal.userId());
     return ApiResponse.ok();
   }
@@ -217,7 +229,7 @@ public class TaskController {
   @PostMapping("/tasks/{id}:archive")
   public ApiResponse<TaskDto> archiveTask(
       @PathVariable("id") String id, @RequestBody(required = false) VersionOnlyRequest request) {
-    TeamsPrincipal principal = currentUserResolver.requireCurrentUser();
+    TeamsPrincipal principal = authorize(id, true);
     Integer expectedVersion = request == null ? null : request.expectedVersion();
     return ApiResponse.ok(taskService.archiveTask(id, expectedVersion, principal.userId()));
   }
@@ -230,7 +242,7 @@ public class TaskController {
    */
   @GetMapping("/tasks/{id}/change-logs")
   public ApiResponse<List<TaskActivityDto>> listChangeLogs(@PathVariable("id") String id) {
-    currentUserResolver.requireCurrentUser();
+    authorize(id, false);
     return ApiResponse.ok(taskService.listActivities(id));
   }
 
@@ -242,7 +254,7 @@ public class TaskController {
    */
   @GetMapping("/tasks/{id}/source-messages")
   public ApiResponse<List<SourceMessageDto>> listSourceMessages(@PathVariable("id") String id) {
-    currentUserResolver.requireCurrentUser();
+    authorize(id, false);
     return ApiResponse.ok(taskService.listSourceMessages(id));
   }
 
@@ -256,7 +268,7 @@ public class TaskController {
   @PostMapping("/tasks/{id}:assign")
   public ApiResponse<TaskDto> assignTask(
       @PathVariable("id") String id, @Valid @RequestBody AssignTaskRequest request) {
-    TeamsPrincipal principal = currentUserResolver.requireCurrentUser();
+    TeamsPrincipal principal = authorize(id, true);
     return ApiResponse.ok(
         taskService.assignTask(
             id, request.assigneeMemberId(), request.expectedVersion(), principal.userId()));
@@ -272,7 +284,7 @@ public class TaskController {
   @PostMapping("/tasks/{id}:claim")
   public ApiResponse<TaskDto> claimTask(
       @PathVariable("id") String id, @RequestBody(required = false) VersionOnlyRequest request) {
-    TeamsPrincipal principal = currentUserResolver.requireCurrentUser();
+    TeamsPrincipal principal = authorize(id, true);
     Integer expectedVersion = request == null ? null : request.expectedVersion();
     return ApiResponse.ok(taskService.claimTask(id, principal.userId(), expectedVersion));
   }
@@ -287,7 +299,7 @@ public class TaskController {
   @PostMapping("/tasks/{id}:unclaim")
   public ApiResponse<TaskDto> unclaimTask(
       @PathVariable("id") String id, @RequestBody(required = false) VersionOnlyRequest request) {
-    TeamsPrincipal principal = currentUserResolver.requireCurrentUser();
+    TeamsPrincipal principal = authorize(id, true);
     Integer expectedVersion = request == null ? null : request.expectedVersion();
     return ApiResponse.ok(taskService.unclaimTask(id, principal.userId(), expectedVersion));
   }
@@ -302,7 +314,7 @@ public class TaskController {
   @PostMapping("/tasks/{id}:changeOwner")
   public ApiResponse<TaskDto> changeOwner(
       @PathVariable("id") String id, @Valid @RequestBody ChangeOwnerRequest request) {
-    TeamsPrincipal principal = currentUserResolver.requireCurrentUser();
+    TeamsPrincipal principal = authorize(id, true);
     return ApiResponse.ok(
         taskService.changeBusinessOwner(
             id, request.businessOwnerMemberId(), request.expectedVersion(), principal.userId()));
@@ -318,7 +330,7 @@ public class TaskController {
   @PostMapping("/tasks/{id}:changeAcceptor")
   public ApiResponse<TaskDto> changeAcceptor(
       @PathVariable("id") String id, @Valid @RequestBody ChangeAcceptorRequest request) {
-    TeamsPrincipal principal = currentUserResolver.requireCurrentUser();
+    TeamsPrincipal principal = authorize(id, true);
     return ApiResponse.ok(
         taskService.changeAcceptor(
             id, request.acceptorMemberId(), request.expectedVersion(), principal.userId()));
@@ -334,7 +346,7 @@ public class TaskController {
   @PostMapping("/tasks/{id}/dependencies")
   public ApiResponse<TaskDependencyDto> addDependency(
       @PathVariable("id") String id, @Valid @RequestBody AddDependencyRequest request) {
-    TeamsPrincipal principal = currentUserResolver.requireCurrentUser();
+    TeamsPrincipal principal = authorize(id, true);
     return ApiResponse.ok(
         taskService.addDependency(id, request.upstreamTaskId(), principal.userId()));
   }
@@ -349,7 +361,7 @@ public class TaskController {
   @DeleteMapping("/tasks/{id}/dependencies/{dependencyId}")
   public ApiResponse<Void> removeDependency(
       @PathVariable("id") String id, @PathVariable("dependencyId") String dependencyId) {
-    TeamsPrincipal principal = currentUserResolver.requireCurrentUser();
+    TeamsPrincipal principal = authorize(id, true);
     taskService.removeDependency(id, dependencyId, principal.userId());
     return ApiResponse.ok();
   }
@@ -364,7 +376,7 @@ public class TaskController {
   @PostMapping("/tasks/{id}:start")
   public ApiResponse<TaskDto> startTask(
       @PathVariable("id") String id, @RequestBody(required = false) VersionOnlyRequest request) {
-    TeamsPrincipal principal = currentUserResolver.requireCurrentUser();
+    TeamsPrincipal principal = authorize(id, true);
     Integer expectedVersion = request == null ? null : request.expectedVersion();
     return ApiResponse.ok(taskService.startTask(id, expectedVersion, principal.userId()));
   }
@@ -379,7 +391,7 @@ public class TaskController {
   @PostMapping("/tasks/{id}:block")
   public ApiResponse<TaskDto> blockTask(
       @PathVariable("id") String id, @RequestBody(required = false) ReasonVersionRequest request) {
-    TeamsPrincipal principal = currentUserResolver.requireCurrentUser();
+    TeamsPrincipal principal = authorize(id, true);
     String reason = request == null ? null : request.reason();
     Integer expectedVersion = request == null ? null : request.expectedVersion();
     return ApiResponse.ok(taskService.blockTask(id, reason, expectedVersion, principal.userId()));
@@ -395,7 +407,7 @@ public class TaskController {
   @PostMapping("/tasks/{id}:unblock")
   public ApiResponse<TaskDto> unblockTask(
       @PathVariable("id") String id, @RequestBody(required = false) VersionOnlyRequest request) {
-    TeamsPrincipal principal = currentUserResolver.requireCurrentUser();
+    TeamsPrincipal principal = authorize(id, true);
     Integer expectedVersion = request == null ? null : request.expectedVersion();
     return ApiResponse.ok(taskService.unblockTask(id, expectedVersion, principal.userId()));
   }
@@ -410,12 +422,12 @@ public class TaskController {
   @PostMapping("/tasks/{id}:submit")
   public ApiResponse<TaskSubmitResultDto> submitTask(
       @PathVariable("id") String id, @RequestBody(required = false) SubmitTaskRequest request) {
-    TeamsPrincipal principal = currentUserResolver.requireCurrentUser();
+    TeamsPrincipal principal = authorize(id, true);
     List<String> artifactVersionIds = request == null ? List.of() : request.artifactVersionIds();
     String note = request == null ? null : request.note();
     Integer expectedVersion = request == null ? null : request.expectedVersion();
     TaskSubmitResultDto result =
-        taskService.submitTask(
+        deliveries.submit(
             id,
             new SubmitTaskCommand(artifactVersionIds, note, expectedVersion, principal.userId()));
     return ApiResponse.ok(result);
@@ -431,7 +443,7 @@ public class TaskController {
   @PostMapping("/tasks/{id}:pause")
   public ApiResponse<TaskDto> pauseTask(
       @PathVariable("id") String id, @RequestBody(required = false) ReasonVersionRequest request) {
-    TeamsPrincipal principal = currentUserResolver.requireCurrentUser();
+    TeamsPrincipal principal = authorize(id, true);
     String reason = request == null ? null : request.reason();
     Integer expectedVersion = request == null ? null : request.expectedVersion();
     return ApiResponse.ok(taskService.pauseTask(id, reason, expectedVersion, principal.userId()));
@@ -447,7 +459,7 @@ public class TaskController {
   @PostMapping("/tasks/{id}:resume")
   public ApiResponse<TaskDto> resumeTask(
       @PathVariable("id") String id, @RequestBody(required = false) VersionOnlyRequest request) {
-    TeamsPrincipal principal = currentUserResolver.requireCurrentUser();
+    TeamsPrincipal principal = authorize(id, true);
     Integer expectedVersion = request == null ? null : request.expectedVersion();
     return ApiResponse.ok(taskService.resumeTask(id, expectedVersion, principal.userId()));
   }
@@ -462,7 +474,7 @@ public class TaskController {
   @PostMapping("/tasks/{id}:cancel")
   public ApiResponse<TaskDto> cancelTask(
       @PathVariable("id") String id, @RequestBody(required = false) ReasonVersionRequest request) {
-    TeamsPrincipal principal = currentUserResolver.requireCurrentUser();
+    TeamsPrincipal principal = authorize(id, true);
     String reason = request == null ? null : request.reason();
     Integer expectedVersion = request == null ? null : request.expectedVersion();
     return ApiResponse.ok(taskService.cancelTask(id, reason, expectedVersion, principal.userId()));
@@ -478,10 +490,18 @@ public class TaskController {
   @PostMapping("/tasks/{id}:fail")
   public ApiResponse<TaskDto> failTask(
       @PathVariable("id") String id, @RequestBody(required = false) ReasonVersionRequest request) {
-    TeamsPrincipal principal = currentUserResolver.requireCurrentUser();
+    TeamsPrincipal principal = authorize(id, true);
     String reason = request == null ? null : request.reason();
     Integer expectedVersion = request == null ? null : request.expectedVersion();
     return ApiResponse.ok(taskService.failTask(id, reason, expectedVersion, principal.userId()));
+  }
+
+  @PostMapping("/tasks/{id}:retry")
+  public ApiResponse<TaskDto> retryTask(
+      @PathVariable("id") String id, @RequestBody ReasonVersionRequest request) {
+    TeamsPrincipal principal = authorize(id, true);
+    return ApiResponse.ok(
+        taskService.retryTask(id, request.reason(), request.expectedVersion(), principal.userId()));
   }
 
   /**
@@ -492,7 +512,7 @@ public class TaskController {
    */
   @GetMapping("/tasks/{id}/allowed-actions")
   public ApiResponse<AllowedActionsDto> getAllowedActions(@PathVariable("id") String id) {
-    currentUserResolver.requireCurrentUser();
+    authorize(id, false);
     return ApiResponse.ok(taskService.getAllowedActions(id));
   }
 
@@ -525,8 +545,16 @@ public class TaskController {
             request.messageIds(),
             request.fileIds(),
             toCreateTaskCommand(request.task(), principal.userId()));
+    taskService.requireSourceAccess(
+        request.conversationId(), request.task().teamId(), principal.userId());
     return ApiResponse.ok(
         taskService.createTaskFromMessage(command, normalizedKey, principal.userId()));
+  }
+
+  private TeamsPrincipal authorize(String id, boolean write) {
+    var principal = currentUserResolver.requireCurrentUser();
+    taskService.requireAccess(id, principal.userId(), write);
+    return principal;
   }
 
   private static CreateTaskCommand toCreateTaskCommand(
@@ -544,6 +572,7 @@ public class TaskController {
         request.priority(),
         request.dueAt(),
         Boolean.TRUE.equals(request.autoStart()),
-        operatorId);
+        operatorId,
+        request.participationMode());
   }
 }

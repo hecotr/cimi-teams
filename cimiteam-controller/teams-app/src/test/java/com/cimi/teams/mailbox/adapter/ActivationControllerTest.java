@@ -58,6 +58,8 @@ class ActivationControllerTest {
         .thenReturn(
             new ActivationDetailDto(activation, List.of(), List.of(), List.of(), List.of()));
     mockMvc.perform(get("/api/v1/activations/other")).andExpect(status().isForbidden());
+    mockMvc.perform(post("/api/v1/activations/other:cancel")).andExpect(status().isForbidden());
+    mockMvc.perform(get("/api/v1/teams/other-team/activations")).andExpect(status().isForbidden());
   }
 
   @Test

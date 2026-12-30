@@ -15,7 +15,10 @@ public class AgentDefinitionEntity extends BaseEntity {
 
   private static final long serialVersionUID = 1L;
 
-  /** Agent 名称（未删除记录唯一）。 */
+  private String projectId;
+  private String clientKey;
+  private String privateUserId;
+
   @TableField("name")
   private String name;
 
@@ -51,6 +54,30 @@ public class AgentDefinitionEntity extends BaseEntity {
    */
   public String getName() {
     return name;
+  }
+
+  public String getProjectId() {
+    return projectId;
+  }
+
+  public void setProjectId(String projectId) {
+    this.projectId = projectId;
+  }
+
+  public String getClientKey() {
+    return clientKey;
+  }
+
+  public void setClientKey(String clientKey) {
+    this.clientKey = clientKey;
+  }
+
+  public String getPrivateUserId() {
+    return privateUserId;
+  }
+
+  public void setPrivateUserId(String privateUserId) {
+    this.privateUserId = privateUserId;
   }
 
   /**

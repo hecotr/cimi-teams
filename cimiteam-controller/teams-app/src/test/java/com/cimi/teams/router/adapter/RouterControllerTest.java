@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.cimi.teams.bootstrap.ConditionalOnTeamsRole;
 import com.cimi.teams.bootstrap.TeamsRole;
+import com.cimi.teams.im.api.ImFacade;
 import com.cimi.teams.platform.core.context.ActorType;
 import com.cimi.teams.platform.security.context.CurrentUserResolver;
 import com.cimi.teams.platform.security.principal.TeamsPrincipal;
@@ -17,6 +18,7 @@ import com.cimi.teams.router.api.RouteDecisionDto;
 import com.cimi.teams.router.api.RouterFacade;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,11 +38,22 @@ class RouterControllerTest {
     currentUserResolver = mock(CurrentUserResolver.class);
     when(currentUserResolver.requireCurrentUser())
         .thenReturn(new TeamsPrincipal("u1", "alice", "Alice", ActorType.HUMAN, Set.of("USER")));
-    RouterController controller = new RouterController(routerFacade, currentUserResolver);
+    ImFacade im = mock(ImFacade.class);
+    when(im.visibleConversation("conv-1", "u1"))
+        .thenReturn(Optional.of(new ImFacade.ConversationRef("team", "本组")));
+    RouterController controller = new RouterController(routerFacade, currentUserResolver, im);
     mockMvc =
         MockMvcBuilders.standaloneSetup(controller)
             .setControllerAdvice(new GlobalExceptionHandler())
             .build();
+  }
+
+  @Test
+  void routeHistoryRequiresActiveConversationMembership() throws Exception {
+    mockMvc
+        .perform(get("/api/v1/conversations/other/route-decisions"))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("COMMON_4030"));
   }
 
   @Test

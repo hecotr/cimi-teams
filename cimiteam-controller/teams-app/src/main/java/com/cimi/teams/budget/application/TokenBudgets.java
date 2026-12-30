@@ -3,6 +3,8 @@ package com.cimi.teams.budget.application;
 import com.cimi.teams.approval.api.ApprovalFacade;
 import com.cimi.teams.approval.api.CreateHumanTodoCommand;
 import com.cimi.teams.approval.api.DecideTodoCommand;
+import com.cimi.teams.audit.api.AuditFacade;
+import com.cimi.teams.audit.api.RecordAuditCommand;
 import com.cimi.teams.org.api.OrgFacade;
 import com.cimi.teams.platform.core.error.BizException;
 import com.cimi.teams.platform.core.error.CommonErrorCode;
@@ -15,7 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class TokenBudgets {
   private final JdbcTemplate db;
-  private final com.cimi.teams.audit.api.AuditFacade audit;
+  private final AuditFacade audit;
   private final OrgFacade org;
   private final TaskFacade tasks;
   private final ApprovalFacade approvals;
@@ -25,7 +27,7 @@ public class TokenBudgets {
       OrgFacade org,
       TaskFacade tasks,
       ApprovalFacade approvals,
-      com.cimi.teams.audit.api.AuditFacade audit) {
+      AuditFacade audit) {
     this.audit = audit;
     this.db = db;
     this.org = org;
@@ -33,7 +35,35 @@ public class TokenBudgets {
     this.approvals = approvals;
   }
 
-  public record Limit(String id, long tokens, int version, String todoId, long used) {}
+  public record ExecutionLimits(Long turns, Long activeExecMs) {
+    boolean exceeded(long turnsUsed, long activeMsUsed) {
+      return (turns != null && turnsUsed >= turns)
+          || (activeExecMs != null && activeMsUsed >= activeExecMs);
+    }
+
+    void validate() {
+      if ((turns != null && turns <= 0) || (activeExecMs != null && activeExecMs <= 0)) {
+        throw new BizException(CommonErrorCode.COMMON_4000, "执行次数和活跃时长上限必须为正数");
+      }
+    }
+  }
+
+  public record Limit(
+      String id,
+      long tokens,
+      int version,
+      String todoId,
+      long used,
+      ExecutionLimits execution,
+      long turnsUsed,
+      long activeMsUsed) {
+    boolean exhausted() {
+      return used >= tokens || execution.exceeded(turnsUsed, activeMsUsed);
+    }
+  }
+
+  private record BudgetRow(
+      String id, long tokens, int version, String todoId, ExecutionLimits execution) {}
 
   private void authorize(String team, String root, String actor) {
     if (org.findTeamById(team).filter(t -> actor.equals(t.ownerUserId())).isEmpty())
@@ -49,24 +79,49 @@ public class TokenBudgets {
     var rows =
         db.query(
 """
-select id,token_limit,version,todo_id from bg_token_budget where team_id=? and root_task_id is not distinct from cast(? as varchar) and is_delete=0
+select id,token_limit,version,todo_id,turn_limit,active_exec_limit_ms from bg_token_budget where team_id=? and root_task_id is not distinct from cast(? as varchar) and is_delete=0
 """
                 + (lock ? " for update" : ""),
-            (rs, n) -> new Limit(rs.getString(1), rs.getLong(2), rs.getInt(3), rs.getString(4), 0),
+            (rs, n) ->
+                new BudgetRow(
+                    rs.getString(1),
+                    rs.getLong(2),
+                    rs.getInt(3),
+                    rs.getString(4),
+                    new ExecutionLimits(rs.getObject(5, Long.class), rs.getObject(6, Long.class))),
             team,
             root);
     if (rows.isEmpty()) return null;
     var row = rows.get(0);
-    long used =
-        db.queryForObject(
-"""
-select coalesce(sum(input_tokens+output_tokens),0) from bg_usage_ledger where team_id=? and is_delete=0 and (cast(? as varchar) is null or root_task_id=?)
-""",
-            Long.class,
-            team,
-            root,
-            root);
-    return new Limit(row.id(), row.tokens(), row.version(), row.todoId(), used);
+    return db.queryForObject(
+        """
+        select coalesce(sum(input_tokens+output_tokens),0), count(*) filter (where kind='TURN'),
+               coalesce(sum(active_exec_ms),0)
+          from bg_usage_ledger
+         where team_id=? and is_delete=0 and (cast(? as varchar) is null or root_task_id=?)
+        """,
+        (rs, n) ->
+            new Limit(
+                row.id(),
+                row.tokens(),
+                row.version(),
+                row.todoId(),
+                rs.getLong(1),
+                row.execution(),
+                rs.getLong(2),
+                rs.getLong(3)),
+        team,
+        root,
+        root);
+  }
+
+  private static String description(Limit limit) {
+    if (limit == null) return "未设置";
+    var exec = limit.execution();
+    return limit.tokens()
+        + " Token"
+        + (exec.turns() == null ? "" : "、" + exec.turns() + " 次")
+        + (exec.activeExecMs() == null ? "" : "、" + exec.activeExecMs() + " ms");
   }
 
   public Limit read(String team, String root, String actor) {
@@ -76,26 +131,40 @@ select coalesce(sum(input_tokens+output_tokens),0) from bg_usage_ledger where te
 
   @Transactional(rollbackFor = Exception.class)
   public Limit set(String team, String root, long tokens, int version, String actor) {
+    return set(team, root, tokens, version, null, actor);
+  }
+
+  /** Omitted execution settings preserve existing caps for clients that only edit tokens. */
+  @Transactional(rollbackFor = Exception.class)
+  public Limit set(
+      String team, String root, long tokens, int version, ExecutionLimits execution, String actor) {
     authorize(team, root, actor);
     if (tokens <= 0) throw new BizException(CommonErrorCode.COMMON_4000, "预算必须为正数");
     var old = lookup(team, root, true);
+    if (execution == null)
+      execution = old == null ? new ExecutionLimits(null, null) : old.execution();
+    execution.validate();
     if (old == null) {
       if (version != 0
           || db.update(
 """
-insert into bg_token_budget(id,team_id,root_task_id,token_limit,create_by,update_by) values(?,?,?,?,?,?) on conflict do nothing
+insert into bg_token_budget(id,team_id,root_task_id,token_limit,turn_limit,active_exec_limit_ms,create_by,update_by) values(?,?,?,?,?,?,?,?) on conflict do nothing
 """,
                   IdGenerator.nextId(),
                   team,
                   root,
                   tokens,
+                  execution.turns(),
+                  execution.activeExecMs(),
                   actor,
                   actor)
               != 1) throw conflict();
     } else {
       if (old.version() != version) throw conflict();
       String todo = old.todoId();
-      if (todo != null && tokens > old.used()) {
+      if (todo != null
+          && tokens > old.used()
+          && !execution.exceeded(old.turnsUsed(), old.activeMsUsed())) {
         var request = approvals.findTodoById(todo).orElseThrow();
         if ("OPEN".equals(request.status()))
           approvals.decideTodo(
@@ -104,13 +173,36 @@ insert into bg_token_budget(id,team_id,root_task_id,token_limit,create_by,update
         todo = null;
       }
       db.update(
-          "update bg_token_budget set token_limit=?,version=version+1,todo_id=?,update_by=?,update_time=now() where id=?",
+          "update bg_token_budget set token_limit=?,turn_limit=?,active_exec_limit_ms=?,version=version+1,todo_id=?,update_by=?,update_time=now() where id=?",
           tokens,
+          execution.turns(),
+          execution.activeExecMs(),
           todo,
           actor,
           old.id());
     }
-    return lookup(team, root, false);
+    Limit updated = lookup(team, root, false);
+    audit.record(
+        new RecordAuditCommand(
+            actor,
+            "USER",
+            null,
+            "budget.configure",
+            "TOKEN_BUDGET",
+            updated.id(),
+            team,
+            (root == null ? "团队额度" : "任务 " + root + " 额度")
+                + " "
+                + description(old)
+                + " → "
+                + description(updated)
+                + " · 版本 "
+                + updated.version(),
+            null,
+            "WEB",
+            null,
+            "SUCCESS"));
+    return updated;
   }
 
   private BizException conflict() {
@@ -139,7 +231,7 @@ insert into bg_token_budget(id,team_id,root_task_id,token_limit,create_by,update
             q.version())
         != 1) throw conflict();
     audit.record(
-        new com.cimi.teams.audit.api.RecordAuditCommand(
+        new RecordAuditCommand(
             actor,
             "USER",
             null,
@@ -172,7 +264,7 @@ insert into bg_token_budget(id,team_id,root_task_id,token_limit,create_by,update
                   team)
               >= q.defaultTeamTokens()) return true;
     }
-    if (limit == null || limit.used() < limit.tokens()) return false;
+    if (limit == null || !limit.exhausted()) return false;
     if (limit.todoId() == null) {
       String owner = org.findTeamById(team).orElseThrow().ownerUserId();
       var todo =
@@ -180,7 +272,19 @@ insert into bg_token_budget(id,team_id,root_task_id,token_limit,create_by,update
               new CreateHumanTodoCommand(
                   "GENERAL_APPROVAL",
                   "预算已用尽，请追加额度",
-                  "{\"used\":" + limit.used() + ",\"limit\":" + limit.tokens() + "}",
+                  "{\"used\":"
+                      + limit.used()
+                      + ",\"limit\":"
+                      + limit.tokens()
+                      + ",\"turnsUsed\":"
+                      + limit.turnsUsed()
+                      + ",\"turnLimit\":"
+                      + limit.execution().turns()
+                      + ",\"activeMsUsed\":"
+                      + limit.activeMsUsed()
+                      + ",\"activeMsLimit\":"
+                      + limit.execution().activeExecMs()
+                      + "}",
                   team,
                   null,
                   root,
@@ -198,6 +302,29 @@ insert into bg_token_budget(id,team_id,root_task_id,token_limit,create_by,update
           "update bg_token_budget set todo_id=?,update_time=now() where id=?",
           todo.id(),
           limit.id());
+      audit.record(
+          new RecordAuditCommand(
+              "system",
+              "SYSTEM",
+              null,
+              "budget.blocked",
+              "TOKEN_BUDGET",
+              limit.id(),
+              team,
+              "已结算 "
+                  + limit.used()
+                  + " Token、"
+                  + limit.turnsUsed()
+                  + " 次、"
+                  + limit.activeMsUsed()
+                  + " ms · 上限 "
+                  + description(limit)
+                  + " · 待办 "
+                  + todo.id(),
+              null,
+              "SYSTEM",
+              null,
+              "DENIED"));
     }
     return true;
   }

@@ -27,4 +27,30 @@ public record CreateSubtaskCommand(
     String priority,
     LocalDateTime dueAt,
     List<String> dependsOn,
-    String operatorId) {}
+    String operatorId,
+    String coordination) {
+  public CreateSubtaskCommand(
+      String title,
+      String description,
+      String completionCriteria,
+      String assigneeMemberId,
+      String acceptorMemberId,
+      String acceptanceMode,
+      String priority,
+      LocalDateTime dueAt,
+      List<String> dependsOn,
+      String operatorId) {
+    this(
+        title,
+        description,
+        completionCriteria,
+        assigneeMemberId,
+        acceptorMemberId,
+        acceptanceMode,
+        priority,
+        dueAt,
+        dependsOn,
+        operatorId,
+        null);
+  }
+}

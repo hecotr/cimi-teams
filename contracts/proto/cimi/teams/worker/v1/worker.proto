@@ -190,6 +190,7 @@ message TaskContextSnapshot {
   string handoff_summary = 11;
   string handoff_progress = 12;
   repeated string handoff_artifact_version_ids = 13;
+  string coordination = 15; // Stage coordination preference. Never overrides the access policy.
   ReworkContext rework = 14; // 仅返工根任务会话，缺失时按普通任务处理
 }
 

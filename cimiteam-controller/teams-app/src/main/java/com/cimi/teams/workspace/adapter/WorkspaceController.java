@@ -14,6 +14,7 @@ import com.cimi.teams.workspace.api.FileLockDto;
 import com.cimi.teams.workspace.api.FileUploadInitDto;
 import com.cimi.teams.workspace.api.PublishArtifactCommand;
 import com.cimi.teams.workspace.api.PublishArtifactResultDto;
+import com.cimi.teams.workspace.api.TaskWorkspaceAccess;
 import com.cimi.teams.workspace.api.WorkspaceDto;
 import com.cimi.teams.workspace.api.WorkspaceFileDto;
 import com.cimi.teams.workspace.api.WorkspaceTreeItemDto;
@@ -56,6 +57,7 @@ public class WorkspaceController {
 
   private final WorkspaceApplicationService workspaceService;
   private final CurrentUserResolver currentUserResolver;
+  private final TaskWorkspaceAccess tasks;
 
   /**
    * 构造 Workspace 控制器。
@@ -64,7 +66,10 @@ public class WorkspaceController {
    * @param currentUserResolver 当前登录主体解析器
    */
   public WorkspaceController(
-      WorkspaceApplicationService workspaceService, CurrentUserResolver currentUserResolver) {
+      WorkspaceApplicationService workspaceService,
+      CurrentUserResolver currentUserResolver,
+      TaskWorkspaceAccess tasks) {
+    this.tasks = tasks;
     this.workspaceService = workspaceService;
     this.currentUserResolver = currentUserResolver;
   }
@@ -364,6 +369,7 @@ public class WorkspaceController {
       @PathVariable("id") String taskId,
       @RequestParam(name = "includeSubtasks", defaultValue = "true") boolean includeSubtasks) {
     TeamsPrincipal principal = currentUserResolver.requireCurrentUser();
+    tasks.requireAccess(taskId, principal.userId(), false);
     return ApiResponse.ok(
         workspaceService.listTaskArtifacts(
             taskId, includeSubtasks, principal.userId(), isSuperAdmin(principal)));
@@ -383,11 +389,16 @@ public class WorkspaceController {
       @RequestHeader(name = HEADER_IDEMPOTENCY_KEY, required = false) String idempotencyKey,
       @Valid @RequestBody PublishArtifactRequest request) {
     TeamsPrincipal principal = currentUserResolver.requireCurrentUser();
+    var scope = tasks.requireAccess(taskId, principal.userId(), true);
+    if (!request.workspaceId().equals(scope.workspaceId())
+        || (request.teamId() != null && !request.teamId().equals(scope.teamId()))
+        || (request.rootTaskId() != null && !request.rootTaskId().equals(scope.rootId())))
+      throw new BizException(CommonErrorCode.COMMON_4000, "任务与工作区不匹配");
     PublishArtifactCommand command =
         new PublishArtifactCommand(
-            request.teamId(),
+            scope.teamId(),
             taskId,
-            request.rootTaskId(),
+            scope.rootId(),
             request.workspaceId(),
             request.sourcePath(),
             request.artifactId(),
@@ -398,7 +409,15 @@ public class WorkspaceController {
             principal.userId(),
             null,
             idempotencyKey);
-    return ApiResponse.ok(workspaceService.publishArtifactVersion(command));
+    return ApiResponse.ok(workspaceService.publishForUser(command, isSuperAdmin(principal)));
+  }
+
+  @GetMapping("/artifact-versions/{versionId}:content")
+  public ApiResponse<Map<String, String>> artifactContent(
+      @PathVariable("versionId") String versionId) {
+    var principal = currentUserResolver.requireCurrentUser();
+    return ApiResponse.ok(
+        workspaceService.artifactContent(versionId, principal.userId(), isSuperAdmin(principal)));
   }
 
   /**

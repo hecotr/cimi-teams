@@ -19,21 +19,31 @@ public interface MailboxItemMapper extends BaseMapper<MailboxItemEntity> {
    * @param memberSessionId 成员会话 ID
    * @param now 当前时间
    * @param limit 最大条数
+   * @param after 前一批最后一项，仅当整批任务均未就绪时继续扫描
    * @return 到期可领待办列表
    */
   @Select(
-      "SELECT * FROM mb_mailbox_item"
-          + " WHERE member_session_id = #{memberSessionId}"
-          + " AND status = 'READY'"
-          + " AND available_at <= #{now}"
-          + " AND is_delete = 0"
-          + " AND NOT EXISTS (SELECT 1 FROM mb_activation a WHERE a.member_session_id=#{memberSessionId} AND a.suspended_todo_id IS NOT NULL AND a.is_delete=0)"
-          + " ORDER BY CASE WHEN trigger_type='PERMISSION_RESUME' THEN 0 WHEN trigger_type='STEER' THEN 1 ELSE 2 END, priority ASC, create_time ASC, id ASC"
-          + " LIMIT #{limit}")
+      """
+      <script>
+      select * from mb_mailbox_item
+       where member_session_id=#{memberSessionId} and status='READY'
+         and available_at &lt;= #{now} and is_delete=0
+         and not exists (select 1 from mb_activation a where a.member_session_id=#{memberSessionId}
+                         and a.suspended_todo_id is not null and a.is_delete=0)
+       <if test="after != null">
+         and trigger_type not in ('PERMISSION_RESUME','STEER')
+         and (priority,create_time,id) &gt; (#{after.priority},#{after.createTime},#{after.id})
+       </if>
+       order by case when trigger_type='PERMISSION_RESUME' then 0 when trigger_type='STEER' then 1 else 2 end,
+                priority,create_time,id
+       limit #{limit} for update
+      </script>
+      """)
   List<MailboxItemEntity> selectReadyBatch(
       @Param("memberSessionId") String memberSessionId,
       @Param("now") LocalDateTime now,
-      @Param("limit") int limit);
+      @Param("limit") int limit,
+      @Param("after") MailboxItemEntity after);
 
   /**
    * 统计指定成员会话下仍处于 {@code READY} 状态的待办条数。

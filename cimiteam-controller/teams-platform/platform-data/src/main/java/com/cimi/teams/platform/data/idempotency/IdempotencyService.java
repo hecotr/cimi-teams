@@ -14,7 +14,6 @@ import java.time.LocalDateTime;
 import java.util.HexFormat;
 import java.util.Objects;
 import java.util.Optional;
-import org.springframework.dao.DuplicateKeyException;
 
 /**
  * 平台通用幂等存储服务。
@@ -131,16 +130,15 @@ public class IdempotencyService {
     record.setStatus(IdempotencyStatus.PROCESSING.name());
     record.setExpiresAt(now.plus(effectiveTtl));
 
-    try {
-      mapper.insert(record);
+    if (mapper.insertIfAbsent(record) == 1) {
       return IdempotencyCheckResult.acquired(record);
-    } catch (DuplicateKeyException ex) {
-      IdempotencyRecordEntity concurrent = selectByKey(idemKey, principalId);
-      if (concurrent == null) {
-        throw new BizException(CommonErrorCode.COMMON_4092, "幂等键冲突，请重试", null, ex);
-      }
-      return evaluateExisting(concurrent, requestHash);
     }
+    // PostgreSQL 在唯一约束异常后会中止整个事务。无异常的冲突分支可在下一条语句回读提交结果。
+    IdempotencyRecordEntity concurrent = selectByKey(idemKey, principalId);
+    if (concurrent == null) {
+      throw new BizException(CommonErrorCode.COMMON_4091, "并发请求已释放占位，请重试");
+    }
+    return evaluateExisting(concurrent, requestHash);
   }
 
   /**

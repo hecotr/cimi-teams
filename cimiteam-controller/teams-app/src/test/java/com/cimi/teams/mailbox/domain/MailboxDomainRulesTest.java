@@ -100,6 +100,17 @@ class MailboxDomainRulesTest {
     assertThat(key1).startsWith("turn:act1:conv1:");
     assertThat(key1).isEqualTo(key2);
     assertThat(key1).isNotEqualTo(key3);
+    String activation = "a".repeat(36);
+    String conversation = "b".repeat(36);
+    String compact =
+        MailboxDomainRules.buildMcpPostMessageDedupKey(activation, conversation, "已核对");
+    assertThat(compact.length()).isLessThanOrEqualTo(64);
+    assertThat(compact)
+        .isEqualTo(MailboxDomainRules.buildMcpPostMessageDedupKey(activation, conversation, "已核对"))
+        .isNotEqualTo(
+            MailboxDomainRules.buildMcpPostMessageDedupKey(activation, "c".repeat(36), "已核对"))
+        .isNotEqualTo(
+            MailboxDomainRules.buildMcpPostMessageDedupKey("d".repeat(36), conversation, "已核对"));
   }
 
   @Test

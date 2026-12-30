@@ -24,6 +24,7 @@ import com.cimi.teams.workspace.api.FileDownloadUrlDto;
 import com.cimi.teams.workspace.api.FileLockDto;
 import com.cimi.teams.workspace.api.FileUploadInitDto;
 import com.cimi.teams.workspace.api.PublishArtifactResultDto;
+import com.cimi.teams.workspace.api.TaskWorkspaceAccess;
 import com.cimi.teams.workspace.api.WorkspaceDto;
 import com.cimi.teams.workspace.api.WorkspaceFileDto;
 import com.cimi.teams.workspace.api.WorkspaceTreeItemDto;
@@ -54,7 +55,11 @@ class WorkspaceControllerTest {
     currentUserResolver = mock(CurrentUserResolver.class);
     when(currentUserResolver.requireCurrentUser())
         .thenReturn(new TeamsPrincipal("u1", "alice", "Alice", ActorType.HUMAN, Set.of("USER")));
-    WorkspaceController controller = new WorkspaceController(workspaceService, currentUserResolver);
+    var tasks = mock(TaskWorkspaceAccess.class);
+    when(tasks.requireAccess("tk1", "u1", true))
+        .thenReturn(new TaskWorkspaceAccess.Scope("team-1", "tk1", "ws1"));
+    WorkspaceController controller =
+        new WorkspaceController(workspaceService, currentUserResolver, tasks);
     mockMvc =
         MockMvcBuilders.standaloneSetup(controller)
             .setControllerAdvice(new GlobalExceptionHandler())
@@ -254,7 +259,7 @@ class WorkspaceControllerTest {
         new FileDownloadUrlDto("v1", "design.md", "http://files/dl/art-1", 600);
 
     when(workspaceService.listTaskArtifacts("tk1", true, "u1", false)).thenReturn(List.of(art));
-    when(workspaceService.publishArtifactVersion(any())).thenReturn(pubRes);
+    when(workspaceService.publishForUser(any(), eq(false))).thenReturn(pubRes);
     when(workspaceService.getArtifact("a1", "u1", false)).thenReturn(art);
     when(workspaceService.updateArtifact("a1", "新说明", "TASK_MEMBERS", 0, "u1", false))
         .thenReturn(art);
@@ -265,6 +270,13 @@ class WorkspaceControllerTest {
         .perform(get("/api/v1/tasks/tk1/artifacts").param("includeSubtasks", "true"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data[0].id").value("a1"));
+
+    mockMvc
+        .perform(
+            post("/api/v1/tasks/tk1/artifacts:publish")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"workspaceId\":\"ws2\",\"sourcePath\":\"/design.md\"}"))
+        .andExpect(status().isBadRequest());
 
     mockMvc
         .perform(

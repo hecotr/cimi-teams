@@ -1,0 +1,13 @@
+version: v2
+clean: true
+plugins:
+  - local: protoc-gen-ts_proto
+    out: src/generated
+    opt:
+      - outputServices=nice-grpc
+      - outputServices=generic-definitions
+      - useExactTypes=false
+      - forceLong=bigint
+      - oneof=unions-value
+      - importSuffix=.js
+      - outputJsonMethods=false

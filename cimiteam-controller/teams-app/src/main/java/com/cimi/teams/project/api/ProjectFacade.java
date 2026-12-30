@@ -36,6 +36,10 @@ public interface ProjectFacade {
    */
   boolean isProjectMember(String projectId, String userId);
 
+  boolean isContributor(String projectId, String userId);
+
+  void acceptInvitation(String projectId, String userId, String role, String invitedBy);
+
   /**
    * 判断指定用户在该项目中是否拥有管理角色（{@code OWNER} 或 {@code ADMIN}）。
    *

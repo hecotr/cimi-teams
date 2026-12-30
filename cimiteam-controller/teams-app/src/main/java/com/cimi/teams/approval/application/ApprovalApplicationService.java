@@ -37,7 +37,6 @@ import com.cimi.teams.platform.core.response.CursorPageResponse;
 import com.cimi.teams.workspace.api.WorkspaceFacade;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -170,6 +169,44 @@ public class ApprovalApplicationService implements ApprovalFacade {
     this.orgFacade = Objects.requireNonNull(orgFacade);
     this.eventPublisher = Objects.requireNonNull(eventPublisher);
     this.objectMapper = objectMapper == null ? new ObjectMapper() : objectMapper;
+  }
+
+  @Override
+  @Transactional(rollbackFor = Exception.class)
+  public void cancelTaskRequests(String teamId, List<String> taskIds, String actor) {
+    var now = LocalDateTime.now(BEIJING_ZONE);
+    var pending =
+        humanTodoMapper.selectList(
+            new LambdaQueryWrapper<HumanTodoEntity>()
+                .eq(HumanTodoEntity::getTeamId, teamId)
+                .in(HumanTodoEntity::getTaskId, taskIds)
+                .eq(HumanTodoEntity::getStatus, HumanTodoStatus.OPEN.name())
+                .in(
+                    HumanTodoEntity::getKind,
+                    HumanTodoType.TASK_ACCEPTANCE.name(),
+                    HumanTodoType.GENERAL_APPROVAL.name()));
+    for (var todo : pending) {
+      if (humanTodoMapper.voidOpenById(todo.getId(), "TASK_CANCELLED", actor, now) != 1) continue;
+      if (HumanTodoType.TASK_ACCEPTANCE.name().equals(todo.getKind())) {
+        var record = acceptanceRecordMapper.selectById(todo.getTargetId());
+        if (record != null && AcceptanceStatus.PENDING.name().equals(record.getStatus())) {
+          record.setStatus(AcceptanceStatus.SUPERSEDED.name());
+          record.setUpdateBy(actor);
+          record.setUpdateTime(now);
+          acceptanceRecordMapper.updateById(record);
+        }
+      }
+      eventPublisher.publishEvent(
+          TodoVoidedEvent.of(
+              todo.getId(),
+              todo.getKind(),
+              teamId,
+              todo.getTaskId(),
+              todo.getActivationId(),
+              todo.getTargetType(),
+              todo.getTargetId(),
+              "TASK_CANCELLED"));
+    }
   }
 
   @Override
@@ -500,14 +537,10 @@ public class ApprovalApplicationService implements ApprovalFacade {
     List<String> artifactVersionIds = command.artifactVersionIds();
     String inputHash = TodoDomainRules.computeInputHash(artifactVersionIds);
 
-    List<String> cleanVersionIds = new ArrayList<>(artifactVersionIds.size());
-    for (String versionId : artifactVersionIds) {
-      String trimmed = versionId.trim();
-      if (workspaceFacade.getArtifactVersion(trimmed).isEmpty()) {
-        throw new BizException(CommonErrorCode.COMMON_4040, "绑定的产物版本不存在: " + trimmed);
-      }
-      cleanVersionIds.add(trimmed);
-    }
+    List<String> cleanVersionIds =
+        artifactVersionIds.stream().map(String::trim).distinct().toList();
+    if (cleanVersionIds.size() != artifactVersionIds.size())
+      throw new BizException(CommonErrorCode.COMMON_4000, "验收清单不能包含重复版本");
 
     if (ACCEPTANCE_METHOD_MANUAL.equals(method)) {
       TodoDomainRules.validateRequiredId(command.acceptorUserId(), "人工验收人用户 ID");
@@ -534,6 +567,29 @@ public class ApprovalApplicationService implements ApprovalFacade {
         if (!teamId.equals(prior.getTeamId()) || !method.equals(prior.getMethod()))
           throw new BizException(CommonErrorCode.COMMON_4090, "验收参数不匹配");
         return toAcceptanceDto(prior, readStringListJson(prior.getArtifactVersionIds()));
+      }
+    }
+    for (String id : cleanVersionIds) {
+      var version =
+          workspaceFacade
+              .getArtifactVersion(id)
+              .orElseThrow(
+                  () -> new BizException(CommonErrorCode.COMMON_4040, "绑定的产物版本不存在: " + id));
+      if (TASK_DELIVERY.equals(purpose) && !"PUBLISHED".equals(version.status()))
+        throw new BizException(CommonErrorCode.COMMON_4090, "请提交尚未验收的新版本");
+    }
+    if (!verification) {
+      var pending =
+          acceptanceRecordMapper.selectList(
+              new LambdaQueryWrapper<AcceptanceRecordEntity>()
+                  .eq(AcceptanceRecordEntity::getTaskId, taskId)
+                  .eq(AcceptanceRecordEntity::getStatus, AcceptanceStatus.PENDING.name())
+                  .notIn(AcceptanceRecordEntity::getPurpose, purpose, VERIFICATION));
+      for (var record : pending) {
+        if ((TASK_DELIVERY.equals(purpose) || TASK_DELIVERY.equals(record.getPurpose()))
+            && !Collections.disjoint(
+                readStringListJson(record.getArtifactVersionIds()), cleanVersionIds))
+          throw new BizException(CommonErrorCode.COMMON_4090, "该版本已在其他验收清单中");
       }
     }
     int nextRound =
@@ -994,5 +1050,10 @@ public class ApprovalApplicationService implements ApprovalFacade {
         entity.getTodoId(),
         entity.getVersion(),
         entity.getCreateTime());
+  }
+
+  @Override
+  public long pendingPermissions(List<String> activations) {
+    return activations.isEmpty() ? 0 : humanTodoMapper.pendingPermissions(activations);
   }
 }

@@ -5,6 +5,9 @@ import com.cimi.teams.bootstrap.TeamsRole;
 import com.cimi.teams.guard.api.GuardEventDto;
 import com.cimi.teams.guard.api.GuardFacade;
 import com.cimi.teams.guard.domain.GuardEvaluationRules;
+import com.cimi.teams.org.api.OrgFacade;
+import com.cimi.teams.platform.core.error.BizException;
+import com.cimi.teams.platform.core.error.CommonErrorCode;
 import com.cimi.teams.platform.core.response.ApiResponse;
 import com.cimi.teams.platform.security.context.CurrentUserResolver;
 import java.util.List;
@@ -27,6 +30,7 @@ public class GuardController {
 
   private final GuardFacade guardFacade;
   private final CurrentUserResolver currentUserResolver;
+  private final OrgFacade org;
 
   /**
    * 构造防护事件查询控制器。
@@ -34,7 +38,9 @@ public class GuardController {
    * @param guardFacade 防护门面服务
    * @param currentUserResolver 当前登录主体解析器
    */
-  public GuardController(GuardFacade guardFacade, CurrentUserResolver currentUserResolver) {
+  public GuardController(
+      GuardFacade guardFacade, CurrentUserResolver currentUserResolver, OrgFacade org) {
+    this.org = Objects.requireNonNull(org);
     this.guardFacade = Objects.requireNonNull(guardFacade, "guardFacade must not be null");
     this.currentUserResolver =
         Objects.requireNonNull(currentUserResolver, "currentUserResolver must not be null");
@@ -51,7 +57,9 @@ public class GuardController {
   public ApiResponse<List<GuardEventDto>> listTeamGuardEvents(
       @PathVariable("teamId") String teamId,
       @RequestParam(name = "limit", required = false, defaultValue = "50") Integer limit) {
-    currentUserResolver.requireCurrentUser();
+    if (!org.isTeamMember(teamId, currentUserResolver.requireCurrentUser().userId())) {
+      throw new BizException(CommonErrorCode.COMMON_4030);
+    }
     int effectiveLimit = limit == null ? GuardEvaluationRules.DEFAULT_LIMIT : limit;
     return ApiResponse.ok(guardFacade.listGuardEvents(teamId, effectiveLimit));
   }

@@ -33,4 +33,36 @@ public record CreateTaskCommand(
     String priority,
     LocalDateTime dueAt,
     boolean autoStart,
-    String operatorId) {}
+    String operatorId,
+    String participationMode) {
+  public CreateTaskCommand(
+      String teamId,
+      String teamSessionId,
+      String title,
+      String description,
+      String completionCriteria,
+      String businessOwnerMemberId,
+      String assigneeMemberId,
+      String acceptorMemberId,
+      String acceptanceMode,
+      String priority,
+      LocalDateTime dueAt,
+      boolean autoStart,
+      String operatorId) {
+    this(
+        teamId,
+        teamSessionId,
+        title,
+        description,
+        completionCriteria,
+        businessOwnerMemberId,
+        assigneeMemberId,
+        acceptorMemberId,
+        acceptanceMode,
+        priority,
+        dueAt,
+        autoStart,
+        operatorId,
+        "COLLABORATE");
+  }
+}

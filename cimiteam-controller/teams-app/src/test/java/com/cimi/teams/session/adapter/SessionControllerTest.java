@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.cimi.teams.bootstrap.ConditionalOnTeamsRole;
 import com.cimi.teams.bootstrap.TeamsRole;
+import com.cimi.teams.org.api.OrgFacade;
 import com.cimi.teams.platform.core.context.ActorType;
 import com.cimi.teams.platform.security.context.CurrentUserResolver;
 import com.cimi.teams.platform.security.principal.TeamsPrincipal;
@@ -38,11 +39,18 @@ class SessionControllerTest {
     currentUserResolver = mock(CurrentUserResolver.class);
     when(currentUserResolver.requireCurrentUser())
         .thenReturn(new TeamsPrincipal("u-1", "alice", "Alice", ActorType.HUMAN, Set.of("USER")));
-    SessionController controller = new SessionController(sessionFacade, currentUserResolver);
+    var org = mock(OrgFacade.class);
+    when(org.isTeamMember("team-1", "u-1")).thenReturn(true);
+    SessionController controller = new SessionController(sessionFacade, currentUserResolver, org);
     mockMvc =
         MockMvcBuilders.standaloneSetup(controller)
             .setControllerAdvice(new GlobalExceptionHandler())
             .build();
+  }
+
+  @Test
+  void rejectNonMember() throws Exception {
+    mockMvc.perform(get("/api/v1/teams/team-2/sessions")).andExpect(status().isForbidden());
   }
 
   @Test
@@ -108,6 +116,9 @@ class SessionControllerTest {
             1,
             now,
             now);
+    var teamSession = mock(TeamSessionDto.class);
+    when(teamSession.teamId()).thenReturn("team-1");
+    when(sessionFacade.findTeamSessionById("ts-1")).thenReturn(Optional.of(teamSession));
     when(sessionFacade.findMemberSessionById("ms-1")).thenReturn(Optional.of(dto));
     when(sessionFacade.findMemberSessionById("ms-missing")).thenReturn(Optional.empty());
 
@@ -118,6 +129,9 @@ class SessionControllerTest {
         .andExpect(jsonPath("$.data.id").value("ms-1"))
         .andExpect(jsonPath("$.data.providerSessionId").value("acp-sess-1"))
         .andExpect(jsonPath("$.data.consumedSeq").value(42));
+
+    when(teamSession.teamId()).thenReturn("team-2");
+    mockMvc.perform(get("/api/v1/member-sessions/ms-1")).andExpect(status().isForbidden());
 
     mockMvc
         .perform(get("/api/v1/member-sessions/ms-missing"))

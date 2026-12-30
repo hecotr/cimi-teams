@@ -9,6 +9,7 @@ import com.cimi.teams.im.api.MessageMentionDto;
 import com.cimi.teams.im.api.MessagePageDto;
 import com.cimi.teams.im.api.MessageRecalledEvent;
 import com.cimi.teams.im.api.MessageTaskLinkDto;
+import com.cimi.teams.im.api.ParticipationMode;
 import com.cimi.teams.im.api.SendMessageCommand;
 import com.cimi.teams.im.api.SendSystemOrCardCommand;
 import com.cimi.teams.im.domain.CausationType;
@@ -216,6 +217,9 @@ public class ImMessageService {
         requireActiveMemberByMemberId(command.conversationId(), command.senderMemberId());
 
     SenderType senderType = SenderType.parse(command.senderType());
+    if (senderType == SenderType.HUMAN) {
+      orgFacade.requireContributor(conv.getTeamId(), senderMember.getUserId());
+    }
     if (Boolean.TRUE.equals(conv.getAdminsOnly())
         && orgFacade
             .findMemberById(conv.getTeamId(), senderMember.getTeamMemberId())
@@ -233,6 +237,8 @@ public class ImMessageService {
         ImDomainRules.resolveInteractionMode(
             convType, InteractionMode.parseOrDefault(command.interactionMode()));
 
+    if (command.content() != null)
+      ParticipationMode.parse(command.content().get("participationMode"));
     String resolvedText = extractContentText(command.contentText(), command.content());
     if (messageType == MessageType.TEXT || messageType == MessageType.MARKDOWN) {
       ImDomainRules.validateTextContent(resolvedText);
@@ -240,6 +246,7 @@ public class ImMessageService {
 
     String clientMsgId = resolveClientMsgId(command, senderType, resolvedText);
     if (clientMsgId != null) {
+      dedupMapper.lockSend("im.send/" + senderMember.getTeamMemberId() + "/" + clientMsgId);
       MessageSendDedupEntity existingDedup =
           dedupMapper.selectOne(
               new LambdaQueryWrapper<MessageSendDedupEntity>()
@@ -610,7 +617,8 @@ public class ImMessageService {
             HistoryVisibility.parse(conv.getHistoryVisibility()), safeSeq(member.getJoinedSeq()));
 
     if (afterSeq != null) {
-      return readAfterSeqInternal(conv, afterSeq, minVisibleSeq, pageLimit, false);
+      return withOwnReceipts(
+          member, readAfterSeqInternal(conv, afterSeq, minVisibleSeq, pageLimit, false));
     }
     if (beforeSeq != null) {
       // R2: beforeSeq 模式倒序返回且 nextSeq=null
@@ -626,7 +634,7 @@ public class ImMessageService {
       List<MessageEntity> pageRows = hasMore ? raw.subList(0, pageLimit) : raw;
       List<MessageDto> items =
           pageRows.stream().map(e -> toDto(e, loadMentions(e.getId()))).toList();
-      return new MessagePageDto(items, null, hasMore, serverLastSeq);
+      return withOwnReceipts(member, new MessagePageDto(items, null, hasMore, serverLastSeq));
     }
 
     // 默认模式：拉取最新 pageLimit 条（升序展示），nextSeq 推进至已扫描最大 seq
@@ -643,7 +651,33 @@ public class ImMessageService {
     Collections.reverse(pageRows);
     List<MessageDto> items = pageRows.stream().map(e -> toDto(e, loadMentions(e.getId()))).toList();
     long nextSeq = pageRows.isEmpty() ? serverLastSeq : pageRows.get(pageRows.size() - 1).getSeq();
-    return new MessagePageDto(items, nextSeq, hasMore, serverLastSeq);
+    return withOwnReceipts(member, new MessagePageDto(items, nextSeq, hasMore, serverLastSeq));
+  }
+
+  // Match optimistic sends after a reload. Only the sender can read their own visible receipts.
+  private MessagePageDto withOwnReceipts(ConversationMemberEntity member, MessagePageDto page) {
+    String sender = member.getTeamMemberId();
+    if (sender == null || sender.isBlank()) return page;
+    var ids =
+        page.items().stream()
+            .filter(
+                item -> sender.equals(item.senderMemberId()) && "HUMAN".equals(item.senderType()))
+            .map(MessageDto::id)
+            .toList();
+    if (ids.isEmpty()) return page;
+    var receipts = new LinkedHashMap<String, String>();
+    for (var row :
+        dedupMapper.selectList(
+            new LambdaQueryWrapper<MessageSendDedupEntity>()
+                .select(
+                    MessageSendDedupEntity::getMessageId, MessageSendDedupEntity::getClientMsgId)
+                .eq(MessageSendDedupEntity::getConversationId, member.getConversationId())
+                .eq(MessageSendDedupEntity::getSenderMemberId, sender)
+                .in(MessageSendDedupEntity::getMessageId, ids))) {
+      receipts.put(row.getMessageId(), row.getClientMsgId());
+    }
+    return new MessagePageDto(
+        page.items(), page.nextSeq(), page.hasMore(), page.lastSeq(), Map.copyOf(receipts));
   }
 
   /**
@@ -1105,6 +1139,13 @@ public class ImMessageService {
     } catch (Exception e) {
       throw new IllegalStateException("Failed to serialize nullable JSON value", e);
     }
+  }
+
+  public ParticipationMode participationMode(String messageId) {
+    var message = messageMapper.selectById(messageId);
+    // Older non-IM wake-ups can have a MESSAGE reference without a persisted IM body.
+    if (message == null) return ParticipationMode.COLLABORATE;
+    return ParticipationMode.parse(deserializeMap(message.getContent()).get("participationMode"));
   }
 
   public Optional<String> verificationReference(String conversationId, String messageId) {

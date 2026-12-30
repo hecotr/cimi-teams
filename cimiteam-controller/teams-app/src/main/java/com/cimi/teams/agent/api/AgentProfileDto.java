@@ -38,4 +38,48 @@ public record AgentProfileDto(
     String limitsJson,
     boolean autoPostOutput,
     LocalDateTime createTime,
-    LocalDateTime updateTime) {}
+    LocalDateTime updateTime,
+    Scope scope) {
+  public record Scope(String projectId, String clientKey, String privateUserId) {
+    public boolean visibleTo(String project, String user) {
+      return projectId.equals(project) && (privateUserId == null || privateUserId.equals(user));
+    }
+  }
+
+  public AgentProfileDto(
+      String id,
+      String name,
+      String description,
+      String avatarUrl,
+      String providerCode,
+      String status,
+      int currentVersionNo,
+      int version,
+      String model,
+      String instructions,
+      String toolPolicyJson,
+      String extraMcpServersJson,
+      String limitsJson,
+      boolean autoPostOutput,
+      LocalDateTime createTime,
+      LocalDateTime updateTime) {
+    this(
+        id,
+        name,
+        description,
+        avatarUrl,
+        providerCode,
+        status,
+        currentVersionNo,
+        version,
+        model,
+        instructions,
+        toolPolicyJson,
+        extraMcpServersJson,
+        limitsJson,
+        autoPostOutput,
+        createTime,
+        updateTime,
+        null);
+  }
+}

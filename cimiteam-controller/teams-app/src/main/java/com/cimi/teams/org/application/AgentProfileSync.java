@@ -60,7 +60,11 @@ public class AgentProfileSync {
 
   @EventListener
   public void checkAdded(com.cimi.teams.org.api.TeamMemberAddedEvent event) {
-    if ("AGENT".equals(event.memberType())) requireActive(event.agentDefinitionId());
+    if (!"AGENT".equals(event.memberType())) return;
+    var scope = requireActive(event.agentDefinitionId()).scope();
+    if (scope != null && !scope.visibleTo(event.projectId(), event.operatorUserId()))
+      throw new com.cimi.teams.platform.core.error.BizException(
+          com.cimi.teams.platform.core.error.CommonErrorCode.COMMON_4030, "无权在此工作空间添加该 Bot");
   }
 
   @EventListener
@@ -68,9 +72,13 @@ public class AgentProfileSync {
     if (!event.paused()) requireActive(event.agentDefinitionId());
   }
 
-  private void requireActive(String id) {
-    if (agents.findActiveProfile(id).isEmpty())
-      throw new com.cimi.teams.platform.core.error.BizException(
-          com.cimi.teams.platform.core.error.CommonErrorCode.COMMON_4090, "Agent 已停用或不存在");
+  private com.cimi.teams.agent.api.AgentProfileDto requireActive(String id) {
+    return agents
+        .findActiveProfile(id)
+        .orElseThrow(
+            () ->
+                new com.cimi.teams.platform.core.error.BizException(
+                    com.cimi.teams.platform.core.error.CommonErrorCode.COMMON_4090,
+                    "Agent 已停用或不存在"));
   }
 }

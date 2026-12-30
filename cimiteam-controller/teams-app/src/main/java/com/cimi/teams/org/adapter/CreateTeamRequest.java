@@ -17,4 +17,5 @@ public record CreateTeamRequest(
     @NotBlank(message = "团队名称不能为空") @Size(max = 64, message = "团队名称长度不能超过 64") String name,
     @Size(max = 2000, message = "团队描述长度不能超过 2000") String description,
     @Size(max = 256, message = "团队图标长度不能超过 256") String icon,
-    String collabDefinitionId) {}
+    String collabDefinitionId,
+    @jakarta.validation.constraints.Pattern(regexp = "[A-Za-z0-9_-]{1,64}") String clientKey) {}

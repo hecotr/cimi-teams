@@ -160,6 +160,12 @@ public class BudgetApplicationService implements BudgetFacade {
   }
 
   @Override
+  public Consumption consumption(List<String> teams, LocalDateTime since) {
+    if (teams.isEmpty()) return new Consumption(0, 0, 0);
+    return usageLedgerMapper.consumption(teams, since);
+  }
+
+  @Override
   @Transactional(rollbackFor = Exception.class)
   public boolean schedulingBlocked(String teamId, String rootTaskId) {
     return budgets.blocked(teamId, null)

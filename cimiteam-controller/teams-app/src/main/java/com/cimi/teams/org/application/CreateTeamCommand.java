@@ -10,4 +10,14 @@ package com.cimi.teams.org.application;
  * @param collabDefinitionId 协作定义 ID（可选，缺省使用内置默认协作定义）
  */
 public record CreateTeamCommand(
-    String projectId, String name, String description, String icon, String collabDefinitionId) {}
+    String projectId,
+    String name,
+    String description,
+    String icon,
+    String collabDefinitionId,
+    String clientKey) {
+  public CreateTeamCommand(
+      String projectId, String name, String description, String icon, String collabDefinitionId) {
+    this(projectId, name, description, icon, collabDefinitionId, null);
+  }
+}

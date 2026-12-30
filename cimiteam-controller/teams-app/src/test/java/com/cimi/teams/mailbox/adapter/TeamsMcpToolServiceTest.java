@@ -74,6 +74,18 @@ class TeamsMcpToolServiceTest {
   }
 
   @Test
+  void agentCannotReadHistoryBeforeJoiningTask() {
+    when(mailboxFacade.validateMcpSessionAndGetActiveActivation("Bearer ok"))
+        .thenReturn(activeCtx(2));
+    when(imFacade.agentHistoryAfter("conv-1", "member-1")).thenReturn(33L);
+    when(imFacade.readMessagesAfterSeq("conv-1", 33L, 20, true))
+        .thenReturn(new MessagePageDto(List.of(), 33L, false, 33L));
+    var result = mcpToolService.readMessages("Bearer ok", null, 0L, 20);
+    assertThat(result.get("nextSeq")).isEqualTo(33L);
+    verify(imFacade).readMessagesAfterSeq("conv-1", 33L, 20, true);
+  }
+
+  @Test
   void readMessagesShouldReturnMessageIdAndNextSeqR3() {
     when(mailboxFacade.validateMcpSessionAndGetActiveActivation("Bearer ok"))
         .thenReturn(activeCtx(2));
@@ -136,7 +148,7 @@ class TeamsMcpToolServiceTest {
             "hi",
             null,
             null,
-            "MCP_POST_MESSAGE",
+            "ACTIVATION",
             "act-1",
             3,
             "act-1",
@@ -158,6 +170,7 @@ class TeamsMcpToolServiceTest {
 
     ArgumentCaptor<SendMessageCommand> captor = ArgumentCaptor.forClass(SendMessageCommand.class);
     verify(imFacade).sendMessage(captor.capture());
+    assertThat(captor.getValue().causationType()).isEqualTo("ACTIVATION");
     assertThat(captor.getValue().clientMsgId())
         .isEqualTo(MailboxDomainRules.buildMcpPostMessageDedupKey("act-1", "conv-1", "hi"));
     assertThat(captor.getValue().chainDepth()).isEqualTo(3);

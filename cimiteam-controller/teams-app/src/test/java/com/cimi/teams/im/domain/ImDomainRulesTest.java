@@ -12,6 +12,11 @@ import org.junit.jupiter.api.Test;
 class ImDomainRulesTest {
 
   @Test
+  void routineContinuationIsARecognizedMessageOrigin() {
+    assertThat(CausationType.parseNullable("ROUTINE")).isEqualTo(CausationType.ROUTINE);
+  }
+
+  @Test
   void validateContentRejectsBlankAndOversizedText() {
     assertThatThrownBy(() -> ImDomainRules.validateTextContent("   "))
         .isInstanceOf(BizException.class)

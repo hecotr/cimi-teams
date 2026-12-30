@@ -11,6 +11,7 @@ import com.cimi.teams.bootstrap.ConditionalOnTeamsRole;
 import com.cimi.teams.bootstrap.TeamsRole;
 import com.cimi.teams.guard.api.GuardEventDto;
 import com.cimi.teams.guard.api.GuardFacade;
+import com.cimi.teams.org.api.OrgFacade;
 import com.cimi.teams.platform.core.context.ActorType;
 import com.cimi.teams.platform.security.context.CurrentUserResolver;
 import com.cimi.teams.platform.security.principal.TeamsPrincipal;
@@ -36,11 +37,18 @@ class GuardControllerTest {
     currentUserResolver = mock(CurrentUserResolver.class);
     when(currentUserResolver.requireCurrentUser())
         .thenReturn(new TeamsPrincipal("u1", "alice", "Alice", ActorType.HUMAN, Set.of("USER")));
-    GuardController controller = new GuardController(guardFacade, currentUserResolver);
+    var org = mock(OrgFacade.class);
+    when(org.isTeamMember("team-1", "u1")).thenReturn(true);
+    GuardController controller = new GuardController(guardFacade, currentUserResolver, org);
     mockMvc =
         MockMvcBuilders.standaloneSetup(controller)
             .setControllerAdvice(new GlobalExceptionHandler())
             .build();
+  }
+
+  @Test
+  void rejectNonMember() throws Exception {
+    mockMvc.perform(get("/api/v1/teams/team-2/guard-events")).andExpect(status().isForbidden());
   }
 
   @Test

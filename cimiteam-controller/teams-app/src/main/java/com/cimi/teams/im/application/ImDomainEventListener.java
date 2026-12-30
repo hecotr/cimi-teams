@@ -4,6 +4,7 @@ import com.cimi.teams.iam.api.UserDisabledEvent;
 import com.cimi.teams.im.api.CreateTeamChannelCommand;
 import com.cimi.teams.org.api.TeamArchivedEvent;
 import com.cimi.teams.org.api.TeamCreatedEvent;
+import com.cimi.teams.org.api.TeamMemberAddedEvent;
 import com.cimi.teams.org.api.TeamMemberRemovedEvent;
 import java.util.List;
 import java.util.Objects;
@@ -36,6 +37,11 @@ public class ImDomainEventListener {
   public ImDomainEventListener(ImConversationService conversationService) {
     this.conversationService =
         Objects.requireNonNull(conversationService, "conversationService must not be null");
+  }
+
+  @EventListener
+  public void onTeamMemberAdded(TeamMemberAddedEvent event) {
+    conversationService.joinDefaultChannel(event.teamId(), event.memberId());
   }
 
   /**

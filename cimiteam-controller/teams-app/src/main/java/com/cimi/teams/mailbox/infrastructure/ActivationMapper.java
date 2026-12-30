@@ -14,6 +14,16 @@ import org.apache.ibatis.annotations.Update;
 /** Activation 投影表（{@code mb_activation}）持久化 Mapper（含 R7 非终态 CAS SQL）。 */
 @Mapper
 public interface ActivationMapper extends BaseMapper<ActivationEntity> {
+  @Select(
+      """
+    <script>
+    select id from mb_activation where is_delete=0
+       and status in ('CLAIMED','SUBMITTED','RUNNING','UNKNOWN') and team_id in
+       <foreach item="id" collection="teams" open="(" separator="," close=")">#{id}</foreach>
+    </script>
+    """)
+  List<String> inFlightIds(@Param("teams") List<String> teams);
+
   @Select("select * from mb_activation where id=#{id} and is_delete=0 for update")
   ActivationEntity lockForSteering(@Param("id") String id);
 

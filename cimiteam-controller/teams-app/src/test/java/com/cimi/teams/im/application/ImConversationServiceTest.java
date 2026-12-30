@@ -1,6 +1,7 @@
 package com.cimi.teams.im.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -24,6 +25,7 @@ import com.cimi.teams.im.infrastructure.WsSessionPushPort;
 import com.cimi.teams.org.api.OrgFacade;
 import com.cimi.teams.org.api.TeamMemberDto;
 import com.cimi.teams.org.api.TeamSummaryDto;
+import com.cimi.teams.platform.core.error.BizException;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -59,6 +61,34 @@ class ImConversationServiceTest {
             mentionMapper,
             orgFacade,
             wsPushPort);
+  }
+
+  @Test
+  void newTaskAgentJoinsOnlyTheAssignedThreadAtItsCurrentSequence() {
+    var conversation = activeConversation("thread", "team", 42, HistoryVisibility.ALL);
+    conversation.setType("TASK_THREAD");
+    when(conversationMapper.selectOne(any())).thenReturn(conversation);
+    when(conversationMapper.selectById("thread")).thenReturn(conversation);
+    var agent =
+        new TeamMemberDto(
+            "bot", "team", "AGENT", null, "profile", "worker", "MEMBER", false, null, "ACTIVE",
+            null, null, 1);
+    when(orgFacade.findMemberById("team", "bot")).thenReturn(Optional.of(agent));
+    service.ensureTaskAgent("team", "thread", "bot");
+    var added = ArgumentCaptor.forClass(ConversationMemberEntity.class);
+    verify(memberMapper).insert(added.capture());
+    assertThat(added.getValue().getJoinedSeq()).isEqualTo(42L);
+    assertThat(added.getValue().getConversationId()).isEqualTo("thread");
+    var cursor = ArgumentCaptor.forClass(ReadCursorEntity.class);
+    verify(readCursorMapper).insert(cursor.capture());
+    assertThat(cursor.getValue().getLastReadSeq()).isEqualTo(42L);
+    when(memberMapper.selectOne(any())).thenReturn(added.getValue());
+    assertThat(service.agentHistoryAfter("thread", "bot")).isEqualTo(42L);
+    added.getValue().setStatus("REMOVED");
+    assertThatThrownBy(() -> service.ensureTaskAgent("team", "thread", "bot"))
+        .isInstanceOf(BizException.class);
+    assertThatThrownBy(() -> service.agentHistoryAfter("thread", "bot"))
+        .isInstanceOf(BizException.class);
   }
 
   @Test

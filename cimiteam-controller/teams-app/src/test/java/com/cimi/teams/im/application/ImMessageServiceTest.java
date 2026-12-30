@@ -10,6 +10,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.cimi.teams.im.api.MentionInput;
 import com.cimi.teams.im.api.MessageCreatedEvent;
 import com.cimi.teams.im.api.MessageDto;
@@ -42,6 +44,7 @@ import com.cimi.teams.platform.core.error.CommonErrorCode;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -65,6 +68,10 @@ class ImMessageServiceTest {
 
   @BeforeEach
   void setUp() {
+    // The unit fixture has no Spring mapper scanner to register the projection's column names.
+    TableInfoHelper.initTableInfo(
+        new MapperBuilderAssistant(new MybatisConfiguration(), "im-message-test"),
+        MessageSendDedupEntity.class);
     conversationMapper = mock(ConversationMapper.class);
     memberMapper = mock(ConversationMemberMapper.class);
     messageMapper = mock(MessageMapper.class);
@@ -250,6 +257,22 @@ class ImMessageServiceTest {
     assertThat(page.nextSeq()).isEqualTo(12L);
     assertThat(page.hasMore()).isFalse();
     assertThat(page.lastSeq()).isEqualTo(12L);
+  }
+
+  @Test
+  void pageExposesClientIdsOnlyForOwnVisibleHumanMessages() {
+    when(conversationMapper.selectById("c1")).thenReturn(activeConv("c1", "t1", true, 10L));
+    when(memberMapper.selectOne(any())).thenReturn(activeMember("c1", "m1", "HUMAN", "u1"));
+    when(messageMapper.selectList(any())).thenReturn(List.of(simpleMsg("r1", "c1", 10L, true)));
+    var receipt = new MessageSendDedupEntity();
+    receipt.setMessageId("r1");
+    receipt.setClientMsgId("optimistic-1");
+    when(dedupMapper.selectList(any())).thenReturn(List.of(receipt));
+    assertThat(service.listMessages("c1", "u1", 0L, null, 50).clientMessageIds())
+        .containsExactlyEntriesOf(Map.of("r1", "optimistic-1"));
+    when(memberMapper.selectOne(any())).thenReturn(activeMember("c1", "m2", "HUMAN", "u2"));
+    assertThat(service.listMessages("c1", "u2", 0L, null, 50).clientMessageIds()).isEmpty();
+    assertThat(service.readMessagesAfterSeq("c1", 0L, 50, true).clientMessageIds()).isEmpty();
   }
 
   @Test

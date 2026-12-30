@@ -31,5 +31,9 @@ public interface BudgetFacade {
    */
   UsageSummaryDto summarizeTaskUsage(String rootTaskId);
 
+  record Consumption(long turns, long activeMs, long tokens) {}
+
+  Consumption consumption(java.util.List<String> teams, java.time.LocalDateTime since);
+
   boolean schedulingBlocked(String teamId, String rootTaskId);
 }

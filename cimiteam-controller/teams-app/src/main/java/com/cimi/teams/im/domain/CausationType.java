@@ -18,6 +18,8 @@ public enum CausationType {
   TASK,
   /** 由待办/审批触发。 */
   TODO,
+  /** 自动化规则续办已有任务。 */
+  ROUTINE,
   /** 快问路径预留（R28）。 */
   FAST_PATH;
 

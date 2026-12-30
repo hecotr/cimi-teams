@@ -18,6 +18,8 @@ import com.cimi.teams.platform.core.response.ApiResponse;
 import com.cimi.teams.platform.security.context.CurrentUserResolver;
 import com.cimi.teams.platform.security.principal.TeamsPrincipal;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import java.util.List;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -68,9 +70,23 @@ public class TeamController {
             request.name(),
             request.description(),
             request.icon(),
-            request.collabDefinitionId());
+            request.collabDefinitionId(),
+            request.clientKey());
     return ApiResponse.ok(
         orgService.createTeam(principal.userId(), isSuperAdmin(principal), command));
+  }
+
+  public record PersonalTeamRequest(
+      @NotBlank @Size(max = 64) String projectId,
+      @NotBlank @Size(max = 64) String agentDefinitionId,
+      @NotBlank @Size(max = 64) String displayName) {}
+
+  @PostMapping("/personal")
+  public ApiResponse<TeamSummaryDto> personalTeam(@Valid @RequestBody PersonalTeamRequest request) {
+    return ApiResponse.ok(
+        orgService.personalTeam(
+            currentUserResolver.requireCurrentUser().userId(), request.projectId(),
+            request.agentDefinitionId(), request.displayName()));
   }
 
   /**

@@ -449,6 +449,70 @@ public class ImConversationService {
       String conversationId, List<String> teamMemberIds, String operatorUserId) {
     ConversationEntity conv = requireConversation(conversationId);
     requireTeamAdmin(conv.getTeamId(), operatorUserId);
+    return addMembers(conv, teamMemberIds);
+  }
+
+  @Transactional
+  public void ensureTaskAgent(String teamId, String conversationId, String memberId) {
+    // Lock the sequence allocator until membership and its read cursor are committed.
+    var conversation =
+        conversationMapper.selectOne(
+            new LambdaQueryWrapper<ConversationEntity>()
+                .eq(ConversationEntity::getId, conversationId)
+                .eq(ConversationEntity::getTeamId, teamId)
+                .eq(ConversationEntity::getType, ConversationType.TASK_THREAD.name())
+                .eq(ConversationEntity::getStatus, ConversationStatus.ACTIVE.name())
+                .last("FOR UPDATE"));
+    if (conversation == null) throw new BizException(TeamsErrorCode.IM_4031);
+    var agent =
+        orgFacade
+            .findMemberById(teamId, memberId)
+            .filter(m -> "ACTIVE".equals(m.status()) && "AGENT".equals(m.memberType()))
+            .orElseThrow(() -> new BizException(TeamsErrorCode.IM_4031));
+    var existing = conversationMember(conversationId, memberId);
+    if (existing == null) {
+      insertNewConversationMember(
+          conversationId, agent, safeSeq(conversation.getLastSeq()), nowShanghai());
+    } else if (!ConversationMemberStatus.ACTIVE.name().equals(existing.getStatus())) {
+      // Assignment never undoes an explicit removal from the task conversation.
+      throw new BizException(TeamsErrorCode.IM_4031, "请先重新授权该 Bot 参与任务会话");
+    }
+  }
+
+  private ConversationMemberEntity conversationMember(String conversationId, String memberId) {
+    return memberMapper.selectOne(
+        new LambdaQueryWrapper<ConversationMemberEntity>()
+            .eq(ConversationMemberEntity::getConversationId, conversationId)
+            .eq(ConversationMemberEntity::getTeamMemberId, memberId));
+  }
+
+  public long agentHistoryAfter(String conversationId, String memberId) {
+    var conversation = requireConversation(conversationId);
+    var member = conversationMember(conversationId, memberId);
+    if (member == null
+        || !"AGENT".equals(member.getMemberType())
+        || !ConversationMemberStatus.ACTIVE.name().equals(member.getStatus()))
+      throw new BizException(TeamsErrorCode.IM_4031);
+    return ConversationType.TASK_THREAD.name().equals(conversation.getType())
+            || HistoryVisibility.SINCE_JOIN.name().equals(conversation.getHistoryVisibility())
+        ? safeSeq(member.getJoinedSeq())
+        : 0L;
+  }
+
+  @Transactional
+  public void joinDefaultChannel(String teamId, String teamMemberId) {
+    ConversationEntity channel =
+        conversationMapper.selectOne(
+            new LambdaQueryWrapper<ConversationEntity>()
+                .eq(ConversationEntity::getTeamId, teamId)
+                .eq(ConversationEntity::getIsDefault, true)
+                .eq(ConversationEntity::getStatus, ConversationStatus.ACTIVE.name()));
+    if (channel != null) addMembers(channel, List.of(teamMemberId));
+  }
+
+  private List<ConversationMemberDto> addMembers(
+      ConversationEntity conv, List<String> teamMemberIds) {
+    String conversationId = conv.getId();
     if (teamMemberIds == null || teamMemberIds.isEmpty()) {
       return List.of();
     }
@@ -481,11 +545,15 @@ public class ImConversationService {
         existing.setStatus(ConversationMemberStatus.ACTIVE.name());
         existing.setRemovedAt(null);
         existing.setJoinedAt(now);
-        if (sinceJoin) {
+        boolean resetHistory =
+            sinceJoin
+                || (ConversationType.TASK_THREAD.name().equals(conv.getType())
+                    && "AGENT".equals(teamMember.memberType()));
+        if (resetHistory) {
           existing.setJoinedSeq(currentLastSeq);
         }
         memberMapper.updateById(existing);
-        if (sinceJoin) {
+        if (resetHistory) {
           resetReadCursor(conversationId, teamMemberId, currentLastSeq, now);
         }
         added.add(toMemberDto(existing));

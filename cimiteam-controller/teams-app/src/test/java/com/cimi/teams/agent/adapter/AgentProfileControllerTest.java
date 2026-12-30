@@ -19,6 +19,7 @@ import com.cimi.teams.platform.core.context.ActorType;
 import com.cimi.teams.platform.security.context.CurrentUserResolver;
 import com.cimi.teams.platform.security.principal.TeamsPrincipal;
 import com.cimi.teams.platform.web.exception.GlobalExceptionHandler;
+import com.cimi.teams.project.api.ProjectFacade;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
@@ -34,20 +35,38 @@ class AgentProfileControllerTest {
   private AgentApplicationService agentService;
   private CurrentUserResolver currentUserResolver;
   private MockMvc mockMvc;
+  private ProjectFacade projects;
 
   @BeforeEach
   void setUp() {
     agentService = mock(AgentApplicationService.class);
+    projects = mock(ProjectFacade.class);
     currentUserResolver = mock(CurrentUserResolver.class);
     when(currentUserResolver.requireCurrentUser())
         .thenReturn(
             new TeamsPrincipal("u-admin", "admin", "Admin", ActorType.HUMAN, Set.of("ADMIN")));
     AgentProfileController controller =
-        new AgentProfileController(agentService, currentUserResolver);
+        new AgentProfileController(agentService, currentUserResolver, projects);
     mockMvc =
         MockMvcBuilders.standaloneSetup(controller)
             .setControllerAdvice(new GlobalExceptionHandler())
             .build();
+  }
+
+  @Test
+  void privateDefinitionAndItsPolicyStayWithOwnerEvenForOtherAdmins() throws Exception {
+    when(agentService.scope("private"))
+        .thenReturn(new AgentProfileDto.Scope("p", "client", "someone-else"));
+    when(projects.isProjectMember("p", "u-admin")).thenReturn(true);
+
+    mockMvc.perform(get("/api/v1/agents/private")).andExpect(status().isForbidden());
+    mockMvc
+        .perform(get("/api/v1/agent-definitions/private/policy"))
+        .andExpect(status().isForbidden());
+    mockMvc.perform(post("/api/v1/agents/private:disable")).andExpect(status().isForbidden());
+    mockMvc
+        .perform(get("/api/v1/agents").param("projectId", "other"))
+        .andExpect(status().isForbidden());
   }
 
   @Test

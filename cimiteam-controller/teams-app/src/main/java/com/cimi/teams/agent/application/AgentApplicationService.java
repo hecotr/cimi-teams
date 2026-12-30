@@ -183,12 +183,7 @@ public class AgentApplicationService
 
   @Override
   public List<AgentProfileDto> listActiveProfiles() {
-    List<AgentDefinitionEntity> defs =
-        definitionMapper.selectList(
-            new LambdaQueryWrapper<AgentDefinitionEntity>()
-                .eq(AgentDefinitionEntity::getStatus, AgentProfileStatus.ACTIVE.name())
-                .orderByDesc(AgentDefinitionEntity::getCreateTime));
-    return assembleProfileDtos(defs);
+    return listProfiles(null, null, false);
   }
 
   @Override
@@ -446,9 +441,26 @@ public class AgentApplicationService
    */
   public List<AgentProfileDto> listProfiles(
       String status, String keyword, boolean includeDisabled) {
+    return listProfiles(status, keyword, includeDisabled, null, null);
+  }
+
+  public List<AgentProfileDto> listProfiles(
+      String status, String keyword, boolean includeDisabled, String projectId, String userId) {
     LambdaQueryWrapper<AgentDefinitionEntity> query =
         new LambdaQueryWrapper<AgentDefinitionEntity>()
             .orderByDesc(AgentDefinitionEntity::getCreateTime);
+
+    if (projectId == null) {
+      query.isNull(AgentDefinitionEntity::getProjectId);
+    } else {
+      query
+          .eq(AgentDefinitionEntity::getProjectId, projectId)
+          .and(
+              q ->
+                  q.isNull(AgentDefinitionEntity::getPrivateUserId)
+                      .or()
+                      .eq(AgentDefinitionEntity::getPrivateUserId, userId));
+    }
 
     if (!includeDisabled) {
       query.eq(AgentDefinitionEntity::getStatus, AgentProfileStatus.ACTIVE.name());
@@ -496,6 +508,12 @@ public class AgentApplicationService
    */
   @Transactional(rollbackFor = Exception.class)
   public AgentProfileDto createProfile(CreateAgentProfileCommand command) {
+    return createProfile(command, null);
+  }
+
+  @Transactional(rollbackFor = Exception.class)
+  public AgentProfileDto createProfile(
+      CreateAgentProfileCommand command, AgentProfileDto.Scope scope) {
     if (command == null) {
       throw new BizException(CommonErrorCode.COMMON_4000, "创建 Agent 参数不能为空");
     }
@@ -505,7 +523,7 @@ public class AgentApplicationService
     String validatedInstructions = AgentDomainRules.validateInstructions(command.instructions());
 
     requireActiveProvider(providerType.name());
-    ensureUniqueName(validatedName, null);
+    ensureUniqueName(validatedName, null, scope);
 
     String policyJson =
         (command.toolPolicyJson() == null || command.toolPolicyJson().isBlank())
@@ -526,6 +544,11 @@ public class AgentApplicationService
     validateJsonSyntax(limitsJson, "limits JSON 格式不合法");
 
     AgentDefinitionEntity def = new AgentDefinitionEntity();
+    if (scope != null) {
+      def.setProjectId(scope.projectId());
+      def.setClientKey(scope.clientKey());
+      def.setPrivateUserId(scope.privateUserId());
+    }
     def.setId(IdGenerator.nextId());
     def.setName(validatedName);
     def.setDescription(command.description());
@@ -570,7 +593,7 @@ public class AgentApplicationService
     if (command.name() != null) {
       String validatedName = AgentDomainRules.validateName(command.name());
       if (!validatedName.equals(def.getName())) {
-        ensureUniqueName(validatedName, def.getId());
+        ensureUniqueName(validatedName, def.getId(), scopeOf(def));
       }
       def.setName(validatedName);
     }
@@ -953,9 +976,25 @@ public class AgentApplicationService
     }
   }
 
-  private void ensureUniqueName(String name, String excludeId) {
+  public AgentProfileDto.Scope scope(String id) {
+    return scopeOf(requireDefinition(id));
+  }
+
+  private static AgentProfileDto.Scope scopeOf(AgentDefinitionEntity def) {
+    return def.getProjectId() == null
+        ? null
+        : new AgentProfileDto.Scope(def.getProjectId(), def.getClientKey(), def.getPrivateUserId());
+  }
+
+  private void ensureUniqueName(String name, String excludeId, AgentProfileDto.Scope scope) {
     LambdaQueryWrapper<AgentDefinitionEntity> query =
         new LambdaQueryWrapper<AgentDefinitionEntity>().eq(AgentDefinitionEntity::getName, name);
+    if (scope == null) query.isNull(AgentDefinitionEntity::getProjectId);
+    else {
+      query.eq(AgentDefinitionEntity::getProjectId, scope.projectId());
+      if (scope.privateUserId() == null) query.isNull(AgentDefinitionEntity::getPrivateUserId);
+      else query.eq(AgentDefinitionEntity::getPrivateUserId, scope.privateUserId());
+    }
     if (excludeId != null) {
       query.ne(AgentDefinitionEntity::getId, excludeId);
     }
@@ -1016,7 +1055,8 @@ public class AgentApplicationService
         ver == null ? DEFAULT_LIMITS_JSON : ver.getLimits(),
         ver == null || !Boolean.FALSE.equals(ver.getAutoPostOutput()),
         def.getCreateTime(),
-        def.getUpdateTime());
+        def.getUpdateTime(),
+        scopeOf(def));
   }
 
   private AgentVersionDto toVersionDto(AgentDefinitionVersionEntity v) {

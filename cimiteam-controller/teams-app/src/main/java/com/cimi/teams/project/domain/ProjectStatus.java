@@ -7,12 +7,14 @@ import java.util.Locale;
 /**
  * 项目生命周期状态枚举。
  *
- * <p>对应 {@code prj_project.status} 字段取值：{@code ACTIVE}（活跃）与 {@code ARCHIVED}（已归档）。
+ * <p>对应 {@code prj_project.status} 字段取值：{@code ACTIVE}、{@code DISABLED}、{@code ARCHIVED}。
  */
 public enum ProjectStatus {
 
   /** 活跃状态，可正常编辑及管理成员与团队。 */
   ACTIVE,
+
+  DISABLED,
 
   /** 已归档状态，只读，禁止修改信息或变更成员。 */
   ARCHIVED;

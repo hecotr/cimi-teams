@@ -8,6 +8,7 @@ import com.cimi.teams.im.api.ImFacade;
 import com.cimi.teams.im.api.LinkMessageToTaskCommand;
 import com.cimi.teams.im.api.MessageDto;
 import com.cimi.teams.im.api.MessagePageDto;
+import com.cimi.teams.im.api.ParticipationMode;
 import com.cimi.teams.im.api.SendSystemOrCardCommand;
 import com.cimi.teams.org.api.OrgFacade;
 import com.cimi.teams.org.api.TeamMemberDto;
@@ -57,6 +58,7 @@ import com.cimi.teams.task.infrastructure.TaskDependencyEntity;
 import com.cimi.teams.task.infrastructure.TaskDependencyMapper;
 import com.cimi.teams.task.infrastructure.TaskEntity;
 import com.cimi.teams.task.infrastructure.TaskMapper;
+import com.cimi.teams.workspace.api.TaskWorkspaceAccess;
 import com.cimi.teams.workspace.api.WorkspaceDto;
 import com.cimi.teams.workspace.api.WorkspaceFacade;
 import java.time.Clock;
@@ -71,6 +73,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -88,7 +91,7 @@ import tools.jackson.databind.ObjectMapper;
  * 认领、状态机流转、消息转任务幂等与 R27/R14 领域事件发布。
  */
 @Service
-public class TaskApplicationService implements TaskFacade {
+public class TaskApplicationService implements TaskFacade, TaskWorkspaceAccess {
 
   private static final Logger log = LoggerFactory.getLogger(TaskApplicationService.class);
 
@@ -209,12 +212,29 @@ public class TaskApplicationService implements TaskFacade {
     return createRootTaskInternal(command, null, null);
   }
 
+  @Transactional(rollbackFor = Exception.class)
+  public TaskDto createTask(CreateTaskCommand command, String key) {
+    return createOnce(key, command.operatorId(), toJson(command), () -> createTask(command));
+  }
+
+  @Transactional(rollbackFor = Exception.class)
+  public TaskDto createSubtask(String parentId, CreateSubtaskCommand command, String key) {
+    return createOnce(
+        key,
+        command.operatorId(),
+        toJson(List.of(parentId, command)),
+        () -> createSubtask(parentId, command));
+  }
+
   @Override
   @Transactional(rollbackFor = Exception.class)
   public TaskDto createSubtask(String parentTaskId, CreateSubtaskCommand command) {
     Objects.requireNonNull(command, "command must not be null");
     TaskEntity parent = requireTask(parentTaskId);
     TaskStatus parentStatus = TaskStatus.fromName(parent.getStatus());
+    if (parentStatus == TaskStatus.FAILED) {
+      throw new BizException(TeamsErrorCode.TASK_4220, "请先核对失败原因并重试任务");
+    }
     if (parentStatus == TaskStatus.CANCELLED || parentStatus == TaskStatus.ARCHIVED) {
       throw new BizException(TeamsErrorCode.TASK_4220, "已取消或已归档的任务下不能创建子任务");
     }
@@ -291,6 +311,8 @@ public class TaskApplicationService implements TaskFacade {
     entity.setUpdateTime(now);
 
     entity.setWorkflowVersionId(creation.version());
+    entity.setCoordination(coordination(parent.getTeamId(), command.coordination()));
+    entity.setParticipationMode(ParticipationMode.parse(parent.getParticipationMode()).name());
     taskMapper.insert(entity);
 
     for (String upstreamId : dependsOn) {
@@ -367,7 +389,40 @@ public class TaskApplicationService implements TaskFacade {
    * @return 任务列表
    */
   public List<TaskDto> listTasks(TaskListQuery query) {
+    return listTasks(query, null);
+  }
+
+  @Override
+  public Scope requireAccess(String taskId, String user, boolean write) {
+    var task = requireTask(taskId);
+    var member =
+        orgFacade
+            .findHumanMember(task.getTeamId(), user)
+            .filter(m -> "ACTIVE".equals(m.status()))
+            .orElseThrow(() -> new BizException(CommonErrorCode.COMMON_4030, "无权查看此任务"));
+    if (write) {
+      if ("OBSERVER".equals(member.teamRole()))
+        throw new BizException(CommonErrorCode.COMMON_4030, "仅有任务查看权限");
+      orgFacade.requireActiveTeam(task.getTeamId());
+    }
+    return new Scope(task.getTeamId(), task.getRootId(), task.getWorkspaceId());
+  }
+
+  public void requireSourceAccess(String conversationId, String teamId, String user) {
+    if (imFacade
+        .visibleConversation(conversationId, user)
+        .filter(c -> teamId.equals(c.teamId()))
+        .isEmpty()) throw new BizException(CommonErrorCode.COMMON_4030, "来源会话不可用");
+  }
+
+  public List<TaskDto> listVisibleTasks(TaskListQuery query, String user) {
+    var teams = orgFacade.activeTeamIds(user);
+    return teams.isEmpty() ? List.of() : listTasks(query, teams);
+  }
+
+  private List<TaskDto> listTasks(TaskListQuery query, List<String> visibleTeams) {
     QueryWrapper<TaskEntity> wrapper = new QueryWrapper<>();
+    if (visibleTeams != null) wrapper.in("team_id", visibleTeams);
     if (query != null) {
       if (query.teamId() != null && !query.teamId().isBlank()) {
         wrapper.eq("team_id", query.teamId());
@@ -450,6 +505,15 @@ public class TaskApplicationService implements TaskFacade {
           change(
               "completionCriteria", entity.getCompletionCriteria(), command.completionCriteria()));
       entity.setCompletionCriteria(command.completionCriteria());
+    }
+    if (command.coordination() != null) {
+      if (entity.getParentId() == null)
+        throw new BizException(CommonErrorCode.COMMON_4000, "仅工作项可以调整阶段协作方式");
+      String mode = coordination(entity.getTeamId(), command.coordination());
+      if (!mode.equals(entity.getCoordination())) {
+        changes.add(change("coordination", entity.getCoordination(), mode));
+        entity.setCoordination(mode);
+      }
     }
     if (command.priority() != null && !command.priority().isBlank()) {
       TaskPriority priority = TaskPriority.fromName(command.priority());
@@ -681,6 +745,7 @@ public class TaskApplicationService implements TaskFacade {
   @Transactional(rollbackFor = Exception.class)
   public TaskDto claimTask(String taskId, String claimantMemberId, Integer expectedVersion) {
     TaskEntity entity = requireTask(taskId);
+    requireRootRunning(entity);
     requireNotArchived(entity);
     TaskDomainRules.verifyVersion(expectedVersion, entity.getVersion());
 
@@ -997,6 +1062,8 @@ public class TaskApplicationService implements TaskFacade {
     return switch (taskCommand) {
       case PAUSE -> pauseTask(taskId, reason, expectedVersion, operatorId);
       case RESUME -> resumeTask(taskId, expectedVersion, operatorId);
+      case FAIL -> failTask(taskId, reason, expectedVersion, operatorId);
+      case RETRY -> retryTask(taskId, reason, expectedVersion, operatorId);
       case CANCEL -> cancelTask(taskId, reason, expectedVersion, operatorId);
       case ARCHIVE -> archiveTask(taskId, expectedVersion, operatorId);
       case START -> startTask(taskId, expectedVersion, operatorId);
@@ -1017,6 +1084,7 @@ public class TaskApplicationService implements TaskFacade {
   @Transactional(rollbackFor = Exception.class)
   public TaskDto startTask(String taskId, Integer expectedVersion, String operatorId) {
     TaskEntity entity = requireTask(taskId);
+    requireRootRunning(entity);
     TaskDomainRules.verifyVersion(expectedVersion, entity.getVersion());
     TaskStatus current = TaskStatus.fromName(entity.getStatus());
 
@@ -1258,6 +1326,7 @@ public class TaskApplicationService implements TaskFacade {
   @Transactional(rollbackFor = Exception.class)
   public TaskDto resumeTask(String taskId, Integer expectedVersion, String operatorId) {
     TaskEntity entity = requireTask(taskId);
+    requireRootRunning(entity);
     TaskDomainRules.verifyVersion(expectedVersion, entity.getVersion());
     TaskStatus current = TaskStatus.fromName(entity.getStatus());
 
@@ -1268,6 +1337,8 @@ public class TaskApplicationService implements TaskFacade {
     if (!allUpstreamsDone) {
       targetStatus = TaskStatus.BLOCKED;
       entity.setBlockedReason("等待前置依赖任务完成");
+    } else if (TaskStatus.IN_REVIEW.name().equals(entity.getStatusBeforePause())) {
+      targetStatus = TaskStatus.IN_REVIEW;
     } else if (TaskStatus.IN_PROGRESS.name().equals(entity.getStatusBeforePause())) {
       targetStatus = TaskStatus.IN_PROGRESS;
     } else {
@@ -1275,10 +1346,7 @@ public class TaskApplicationService implements TaskFacade {
     }
 
     entity.setStatus(targetStatus.name());
-    entity.setStatusBeforePause(null);
-    entity.setPaused(false);
-    entity.setPausedAt(null);
-    entity.setPausedReason(null);
+    clearPause(entity);
     touchAndUpdate(entity, operatorId);
 
     recordActivity(
@@ -1323,7 +1391,8 @@ public class TaskApplicationService implements TaskFacade {
 
     LocalDateTime now = now();
     entity.setStatus(result.toState().name());
-    entity.setPaused(false);
+    clearPause(entity);
+    entity.setBlockedReason(null);
     entity.setCancelReason(reason);
     entity.setCompletedAt(now);
     touchAndUpdate(entity, operatorId);
@@ -1364,7 +1433,7 @@ public class TaskApplicationService implements TaskFacade {
   }
 
   /**
-   * 标记任务失败（TK-046：无法恢复时转为终态并记录失败原因）。
+   * 执行中的任务失败后保留原任务图，其他状态拒绝失败命令。
    *
    * @param taskId 任务 ID
    * @param reason 失败原因
@@ -1375,9 +1444,54 @@ public class TaskApplicationService implements TaskFacade {
   @Transactional(rollbackFor = Exception.class)
   public TaskDto failTask(
       String taskId, String reason, Integer expectedVersion, String operatorId) {
-    String failReason =
-        (reason == null || reason.isBlank()) ? "FAILED" : "FAILED: " + reason.trim();
-    return cancelTask(taskId, failReason, expectedVersion, operatorId);
+    TaskEntity task = requireTask(taskId);
+    TaskDomainRules.verifyVersion(expectedVersion, task.getVersion());
+    var detail = reason == null || reason.isBlank() ? "执行失败" : reason.strip();
+    return recordRecovery(task, TaskCommand.FAIL, detail, operatorId);
+  }
+
+  @Transactional(rollbackFor = Exception.class)
+  public TaskDto retryTask(
+      String taskId, String reason, Integer expectedVersion, String operatorId) {
+    requireAccess(taskId, operatorId, true);
+    if (expectedVersion == null || reason == null || reason.isBlank())
+      throw new BizException(CommonErrorCode.COMMON_4000, "请提供当前版本及人工核对说明");
+    var task = requireTask(taskId);
+    TaskDomainRules.verifyVersion(expectedVersion, task.getVersion());
+    requireRootRunning(task);
+    if (!areAllUpstreamsCompleted(taskId, task.getRootId()))
+      throw new BizException(TeamsErrorCode.TASK_4222, "前置依赖未完成，不能重试");
+    return recordRecovery(task, TaskCommand.RETRY, reason.strip(), operatorId);
+  }
+
+  private TaskDto recordRecovery(
+      TaskEntity task, TaskCommand command, String reason, String operator) {
+    if (reason.length() > 512)
+      throw new BizException(CommonErrorCode.COMMON_4000, "失败原因或核对说明不能超过 512 个字符");
+    var previous = TaskStatus.fromName(task.getStatus());
+    var next = stateMachine.fire(previous, command, TaskTransitionContext.of(true)).toState();
+    boolean failed = next == TaskStatus.FAILED;
+    String priorReason = task.getBlockedReason();
+    task.setStatus(next.name());
+    task.setPaused(failed);
+    task.setBlockedReason(failed ? reason : null);
+    touchAndUpdate(task, operator);
+    var changes = new ArrayList<Map<String, Object>>();
+    changes.add(change("status", previous.name(), next.name()));
+    changes.add(change("blockedReason", priorReason, task.getBlockedReason()));
+    if (!failed) changes.add(change("retryReason", null, reason));
+    recordActivity(task, command.name(), changes, operator, ACTOR_USER, SOURCE_WEB);
+    eventPublisher.publishEvent(
+        TaskStatusChangedEvent.of(
+            task.getId(),
+            task.getRootId(),
+            task.getTeamId(),
+            task.getConversationId(),
+            previous.name(),
+            next.name(),
+            failed ? "TASK_FAILED" : "TASK_RETRIED",
+            operator));
+    return toDto(task);
   }
 
   /**
@@ -1445,7 +1559,56 @@ public class TaskApplicationService implements TaskFacade {
 
     String effectivePrincipal =
         (principalId == null || principalId.isBlank()) ? command.task().operatorId() : principalId;
-    String requestHash = IdempotencyService.computeRequestHash(toJson(command));
+    return createOnce(
+        idempotencyKey,
+        effectivePrincipal,
+        toJson(command),
+        () -> {
+          TaskDto created = createRootTaskInternal(command.task(), sourceConvId, messageIds);
+
+          // 1. 逐条写入 SOURCE 关联（R12）
+          List<String> fileIds = command.fileIds() == null ? List.of() : command.fileIds();
+          for (String messageId : messageIds) {
+            imFacade.linkMessageToTask(
+                new LinkMessageToTaskCommand(
+                    messageId, sourceConvId, created.id(), LINK_TYPE_SOURCE, fileIds));
+          }
+
+          // 2. 在原会话发送任务卡片消息并写入 CARD 关联（R12）
+          Map<String, Object> cardContent = new LinkedHashMap<>();
+          cardContent.put("cardType", "TASK_CARD");
+          cardContent.put("taskId", created.id());
+          cardContent.put("title", created.title());
+          cardContent.put("status", created.status());
+          cardContent.put("priority", created.priority());
+          cardContent.put("taskConversationId", created.conversationId());
+
+          MessageDto cardMessage =
+              imFacade.sendSystemOrCardMessage(
+                  new SendSystemOrCardCommand(
+                      sourceConvId,
+                      MESSAGE_TYPE_CARD,
+                      INTERACTION_NORMAL,
+                      cardContent,
+                      "已从讨论创建任务：" + created.title(),
+                      CAUSATION_TASK,
+                      created.id(),
+                      created.id()));
+
+          if (cardMessage != null && cardMessage.id() != null) {
+            imFacade.linkMessageToTask(
+                new LinkMessageToTaskCommand(
+                    cardMessage.id(), sourceConvId, created.id(), LINK_TYPE_CARD, List.of()));
+          }
+
+          return created;
+        });
+  }
+
+  private TaskDto createOnce(
+      String idempotencyKey, String effectivePrincipal, String payload, Supplier<TaskDto> create) {
+    if (idempotencyKey == null) return create.get();
+    String requestHash = IdempotencyService.computeRequestHash(payload);
     IdempotencyCheckResult checkResult =
         idempotencyService.checkAndAcquire(idempotencyKey, effectivePrincipal, requestHash);
 
@@ -1457,47 +1620,11 @@ public class TaskApplicationService implements TaskFacade {
       }
     }
     if (checkResult.outcome() == IdempotencyCheckResult.Outcome.IN_PROGRESS) {
-      throw new BizException(CommonErrorCode.COMMON_4091, "相同 Idempotency-Key 的消息转任务请求正在处理中");
+      throw new BizException(CommonErrorCode.COMMON_4091, "相同 Idempotency-Key 的任务请求正在处理中");
     }
 
     try {
-      TaskDto created = createRootTaskInternal(command.task(), sourceConvId, messageIds);
-
-      // 1. 逐条写入 SOURCE 关联（R12）
-      List<String> fileIds = command.fileIds() == null ? List.of() : command.fileIds();
-      for (String messageId : messageIds) {
-        imFacade.linkMessageToTask(
-            new LinkMessageToTaskCommand(
-                messageId, sourceConvId, created.id(), LINK_TYPE_SOURCE, fileIds));
-      }
-
-      // 2. 在原会话发送任务卡片消息并写入 CARD 关联（R12）
-      Map<String, Object> cardContent = new LinkedHashMap<>();
-      cardContent.put("cardType", "TASK_CARD");
-      cardContent.put("taskId", created.id());
-      cardContent.put("title", created.title());
-      cardContent.put("status", created.status());
-      cardContent.put("priority", created.priority());
-      cardContent.put("taskConversationId", created.conversationId());
-
-      MessageDto cardMessage =
-          imFacade.sendSystemOrCardMessage(
-              new SendSystemOrCardCommand(
-                  sourceConvId,
-                  MESSAGE_TYPE_CARD,
-                  INTERACTION_NORMAL,
-                  cardContent,
-                  "已从讨论创建任务：" + created.title(),
-                  CAUSATION_TASK,
-                  created.id(),
-                  created.id()));
-
-      if (cardMessage != null && cardMessage.id() != null) {
-        imFacade.linkMessageToTask(
-            new LinkMessageToTaskCommand(
-                cardMessage.id(), sourceConvId, created.id(), LINK_TYPE_CARD, List.of()));
-      }
-
+      TaskDto created = create.get();
       idempotencyService.complete(idempotencyKey, effectivePrincipal, HTTP_OK, toJson(created));
       return created;
     } catch (RuntimeException ex) {
@@ -1514,6 +1641,7 @@ public class TaskApplicationService implements TaskFacade {
     String title = TaskDomainRules.requireValidTitle(command.title());
     TaskPriority priority = TaskPriority.fromName(command.priority());
 
+    var participation = ParticipationMode.parse(command.participationMode());
     // 校验团队存在且处于 ACTIVE 状态
     orgFacade.requireActiveTeam(teamId);
 
@@ -1583,6 +1711,7 @@ public class TaskApplicationService implements TaskFacade {
     entity.setUpdateTime(now);
 
     entity.setWorkflowVersionId(creation.version());
+    entity.setParticipationMode(participation.name());
     taskMapper.insert(entity);
 
     recordActivity(
@@ -1738,7 +1867,8 @@ public class TaskApplicationService implements TaskFacade {
       TaskStatus childStatus = TaskStatus.fromName(child.getStatus());
       if (!childStatus.isTerminal()) {
         child.setStatus(TaskStatus.CANCELLED.name());
-        child.setPaused(false);
+        clearPause(child);
+        child.setBlockedReason(null);
         child.setCancelReason(reason);
         child.setCompletedAt(now);
         touchAndUpdate(child, operatorId);
@@ -1779,6 +1909,18 @@ public class TaskApplicationService implements TaskFacade {
     return entity;
   }
 
+  String coordination(String team, String value) {
+    if (value == null) return "INHERIT";
+    if (!java.util.Set.of("INHERIT", "AUTO", "LEADER", "SELF_ORGANIZED", "ROUNDTABLE", "SWARM")
+        .contains(value)) throw new BizException(CommonErrorCode.COMMON_4000, "无效的阶段协作方式");
+    if ("LEADER".equals(value)
+        && orgFacade
+            .findLeaderMember(team)
+            .filter(m -> "AGENT".equals(m.memberType()) && "ACTIVE".equals(m.status()))
+            .isEmpty()) throw new BizException(CommonErrorCode.COMMON_4000, "请先为团队设置可用的 Leader");
+    return value;
+  }
+
   private void requireNotArchived(TaskEntity entity) {
     if (Boolean.TRUE.equals(entity.getArchived())
         || TaskStatus.ARCHIVED.name().equals(entity.getStatus())) {
@@ -1814,6 +1956,18 @@ public class TaskApplicationService implements TaskFacade {
   private List<TaskDependencyEntity> listDependenciesByRoot(String rootId) {
     return dependencyMapper.selectList(
         new QueryWrapper<TaskDependencyEntity>().eq("root_id", rootId));
+  }
+
+  private void requireRootRunning(TaskEntity task) {
+    if (task.getParentId() != null && isTaskPausedOrCancelled(task.getRootId()))
+      throw new BizException(TeamsErrorCode.TASK_4220, "请先恢复根任务");
+  }
+
+  private static void clearPause(TaskEntity task) {
+    task.setStatusBeforePause(null);
+    task.setPaused(false);
+    task.setPausedAt(null);
+    task.setPausedReason(null);
   }
 
   private void touchAndUpdate(TaskEntity entity, String operatorId) {
@@ -1925,7 +2079,9 @@ public class TaskApplicationService implements TaskFacade {
         entity.getArchivedAt(),
         entity.getVersion(),
         entity.getCreateTime(),
-        entity.getUpdateTime());
+        entity.getUpdateTime(),
+        ParticipationMode.parse(entity.getParticipationMode()).name(),
+        entity.getCoordination() == null ? "INHERIT" : entity.getCoordination());
   }
 
   private TaskDependencyDto toDependencyDto(TaskDependencyEntity entity) {

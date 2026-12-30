@@ -34,6 +34,7 @@ public class ProjectActiveTeamProviderImpl implements ProjectActiveTeamProvider 
         teamMapper.selectCount(
             new LambdaQueryWrapper<TeamEntity>()
                 .eq(TeamEntity::getProjectId, projectId)
+                .isNull(TeamEntity::getDirectAgentId)
                 .eq(TeamEntity::getStatus, TeamStatus.ACTIVE.name()));
     return count == null ? 0L : count;
   }
@@ -45,7 +46,9 @@ public class ProjectActiveTeamProviderImpl implements ProjectActiveTeamProvider 
     }
     Long count =
         teamMapper.selectCount(
-            new LambdaQueryWrapper<TeamEntity>().eq(TeamEntity::getProjectId, projectId));
+            new LambdaQueryWrapper<TeamEntity>()
+                .eq(TeamEntity::getProjectId, projectId)
+                .isNull(TeamEntity::getDirectAgentId));
     return count == null ? 0L : count;
   }
 }

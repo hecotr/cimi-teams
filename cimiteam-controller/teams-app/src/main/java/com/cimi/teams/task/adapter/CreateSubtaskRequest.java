@@ -26,4 +26,5 @@ public record CreateSubtaskRequest(
     String acceptanceMode,
     String priority,
     LocalDateTime dueAt,
-    List<String> dependsOn) {}
+    List<String> dependsOn,
+    String coordination) {}

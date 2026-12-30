@@ -8,6 +8,7 @@ import com.cimi.teams.im.api.LinkMessageToTaskCommand;
 import com.cimi.teams.im.api.MessageDto;
 import com.cimi.teams.im.api.MessagePageDto;
 import com.cimi.teams.im.api.MessageTaskLinkDto;
+import com.cimi.teams.im.api.ParticipationMode;
 import com.cimi.teams.im.api.SendMessageCommand;
 import com.cimi.teams.im.api.SendSystemOrCardCommand;
 import com.cimi.teams.im.api.StreamFrameCommand;
@@ -49,6 +50,21 @@ public class ImFacadeImpl implements ImFacade {
   @Override
   public ConversationDto createTaskThread(CreateTaskThreadCommand command) {
     return conversationService.createTaskThread(command);
+  }
+
+  @Override
+  public void ensureTaskAgent(String teamId, String conversationId, String memberId) {
+    conversationService.ensureTaskAgent(teamId, conversationId, memberId);
+  }
+
+  @Override
+  public long agentHistoryAfter(String conversationId, String memberId) {
+    return conversationService.agentHistoryAfter(conversationId, memberId);
+  }
+
+  @Override
+  public ParticipationMode participationMode(String messageId) {
+    return messageService.participationMode(messageId);
   }
 
   @Override

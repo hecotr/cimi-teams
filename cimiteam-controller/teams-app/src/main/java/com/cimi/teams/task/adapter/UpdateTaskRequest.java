@@ -18,4 +18,5 @@ public record UpdateTaskRequest(
     String completionCriteria,
     String priority,
     LocalDateTime dueAt,
-    Integer expectedVersion) {}
+    Integer expectedVersion,
+    String coordination) {}

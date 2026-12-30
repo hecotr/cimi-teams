@@ -1,5 +1,6 @@
 package com.cimi.teams.guard.api;
 
+import com.cimi.teams.guard.domain.GuardViolationType;
 import java.util.List;
 
 /**
@@ -9,6 +10,9 @@ import java.util.List;
  * R27、团队并发准入 BG-007）、手动记录防护事件及查询团队防护事件历史。
  */
 public interface GuardFacade {
+
+  /** 团队并发防护的持久化规则编码，供调度侧记录真实排队事件。 */
+  String CONCURRENCY_RULE = GuardViolationType.CONCURRENCY_LIMIT_EXCEEDED.dbRuleCode();
 
   /**
    * 校验本次 Agent 唤醒是否通过全部防护门禁。
@@ -24,7 +28,7 @@ public interface GuardFacade {
    * @param teamId 所属团队 ID
    * @param teamSessionId 所属协作会话 ID
    * @param rule 命中规则编码
-   * @param action 动作（{@code BLOCK}/{@code WARN}）
+   * @param action 动作（{@code BLOCK}/{@code WARN}/{@code DEFER}，排队等待使用 {@code DEFER}）
    * @param subjectJson 上下文详情 JSON
    * @param todoId 可选关联待办 ID
    * @return 已持久化的防护事件 DTO

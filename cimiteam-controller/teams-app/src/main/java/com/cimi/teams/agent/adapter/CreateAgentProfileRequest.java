@@ -27,4 +27,7 @@ public record CreateAgentProfileRequest(
     String toolPolicyJson,
     String extraMcpServersJson,
     String limitsJson,
-    Boolean autoPostOutput) {}
+    Boolean autoPostOutput,
+    @Size(max = 64) String projectId,
+    @jakarta.validation.constraints.Pattern(regexp = "[A-Za-z0-9_-]{1,64}") String clientKey,
+    Boolean personal) {}

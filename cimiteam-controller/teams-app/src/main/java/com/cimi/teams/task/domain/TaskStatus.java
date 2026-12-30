@@ -7,8 +7,8 @@ import com.cimi.teams.platform.core.error.CommonErrorCode;
  * 任务生命周期状态枚举。
  *
  * <p>涵盖待规划（{@code BACKLOG}）、就绪（{@code READY}）、进行中（{@code IN_PROGRESS}）、待验收（{@code
- * IN_REVIEW}）、阻塞（{@code BLOCKED}）、暂停（{@code PAUSED}）以及终态（{@code COMPLETED} / {@code CANCELLED} /
- * {@code ARCHIVED}）。
+ * IN_REVIEW}）、阻塞（{@code BLOCKED}）、执行失败（{@code FAILED}）、暂停（{@code PAUSED}）以及终态（{@code COMPLETED} /
+ * {@code CANCELLED} / {@code ARCHIVED}）。
  */
 public enum TaskStatus {
 
@@ -26,6 +26,9 @@ public enum TaskStatus {
 
   /** 已阻塞（等待前置依赖或外部条件）。 */
   BLOCKED,
+
+  /** 执行失败，停止调度，等待人工核对结果后重试或取消。 */
+  FAILED,
 
   /** 已暂停（停止新调度并拦截链式唤醒，R27）。 */
   PAUSED,
@@ -63,7 +66,7 @@ public enum TaskStatus {
    * @return 暂停或取消返回 {@code true}
    */
   public boolean isPausedOrCancelled() {
-    return this == PAUSED || this == CANCELLED;
+    return this == PAUSED || this == FAILED || this == CANCELLED;
   }
 
   /**

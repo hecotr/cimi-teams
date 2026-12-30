@@ -198,9 +198,13 @@ public class WorkflowPublisher implements WorkflowVersions {
     if (input.expectedVersion() != expected) throw conflict();
     if (Boolean.TRUE.equals(
         db.queryForObject(
-            "select exists(select 1 from def_collab_definition where name=? and is_delete=0 and id<>?)",
+            """
+            select exists(select 1 from def_collab_definition
+              where name=? and is_delete=0 and (team_id is null or team_id=?) and id<>?)
+            """,
             Boolean.class,
             input.name().strip(),
+            teamId,
             current.builtin() ? "" : current.definitionId()))) throw conflict();
     var old = taskPolicy(current.versionId());
     var defaults = input.taskDefaults() == null ? old.defaults() : input.taskDefaults();

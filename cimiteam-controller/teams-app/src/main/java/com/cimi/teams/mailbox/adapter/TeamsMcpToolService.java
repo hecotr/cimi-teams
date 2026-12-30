@@ -7,6 +7,7 @@ import com.cimi.teams.im.api.ImFacade;
 import com.cimi.teams.im.api.MentionInput;
 import com.cimi.teams.im.api.MessageDto;
 import com.cimi.teams.im.api.MessagePageDto;
+import com.cimi.teams.im.api.ParticipationMode;
 import com.cimi.teams.im.api.SendMessageCommand;
 import com.cimi.teams.mailbox.api.MailboxFacade;
 import com.cimi.teams.mailbox.api.McpActiveActivationDto;
@@ -93,7 +94,13 @@ public class TeamsMcpToolService {
       @ToolParam(description = "返回条数上限（最大 100）", required = false) Integer limit) {
     McpActiveActivationDto ctx = authenticate(authorization);
     String targetConversationId = resolveConversationId(conversationId, ctx);
-    long effectiveAfterSeq = afterSeq != null && afterSeq >= 0 ? afterSeq : 0L;
+    if (ParticipationMode.parse(ctx.participationMode()).readOnly()
+        && !targetConversationId.equals(ctx.conversationId()))
+      throw new BizException(CommonErrorCode.COMMON_4030, "咨询与评审仅可读取当前会话");
+    long effectiveAfterSeq =
+        Math.max(
+            afterSeq == null ? 0L : afterSeq,
+            imFacade.agentHistoryAfter(targetConversationId, ctx.teamMemberId()));
     int effectiveLimit =
         limit == null || limit <= 0 ? DEFAULT_READ_LIMIT : Math.min(limit, MAX_READ_LIMIT);
 
@@ -146,6 +153,12 @@ public class TeamsMcpToolService {
           String clientMsgId) {
     McpActiveActivationDto ctx = authenticate(authorization);
     String targetConversationId = resolveConversationId(conversationId, ctx);
+    var mode = ParticipationMode.parse(ctx.participationMode());
+    if (mode.readOnly()
+        && (!targetConversationId.equals(ctx.conversationId())
+            || (mentions != null && !mentions.isEmpty()))) {
+      throw new BizException(CommonErrorCode.COMMON_4030, "咨询与评审只能在原会话答复");
+    }
     if (markdown == null || markdown.isBlank()) {
       throw new BizException(TeamsErrorCode.IM_4222, "消息内容不能为空");
     }
@@ -167,6 +180,7 @@ public class TeamsMcpToolService {
 
     Map<String, Object> content = new LinkedHashMap<>();
     content.put("markdown", markdown);
+    content.put("participationMode", mode.name());
 
     // R25: Agent 经 MCP 发起动作产生的后续消息/待办 chain_depth = activation.chain_depth + 1
     int nextChainDepth = MailboxDomainRules.nextChainDepth(ctx.chainDepth());
@@ -185,7 +199,7 @@ public class TeamsMcpToolService {
                 mentionInputs,
                 replyToMessageId,
                 null,
-                "MCP_POST_MESSAGE",
+                "ACTIVATION",
                 ctx.activationId(),
                 nextChainDepth,
                 ctx.activationId(),
@@ -228,6 +242,7 @@ public class TeamsMcpToolService {
     if (effectiveParentId == null || effectiveParentId.isBlank()) {
       throw new BizException(CommonErrorCode.COMMON_4000, "缺少父任务 ID");
     }
+    ParticipationMode.parse(ctx.participationMode()).requireWrite();
     TaskDto created =
         taskFacade.createSubtask(
             effectiveParentId,
@@ -259,6 +274,7 @@ public class TeamsMcpToolService {
       @ToolParam(description = "目标任务 ID") String taskId,
       @ToolParam(description = "可选乐观锁期望版本", required = false) Integer expectedVersion) {
     McpActiveActivationDto ctx = authenticate(authorization);
+    ParticipationMode.parse(ctx.participationMode()).requireWrite();
     TaskDto claimed = taskFacade.claimTask(taskId, ctx.teamMemberId(), expectedVersion);
     Map<String, Object> result = new LinkedHashMap<>();
     result.put("taskId", claimed.id());
@@ -292,6 +308,10 @@ public class TeamsMcpToolService {
     if (effectiveTaskId == null || effectiveTaskId.isBlank()) {
       throw new BizException(CommonErrorCode.COMMON_4000, "缺少任务 ID");
     }
+    ParticipationMode.parse(ctx.participationMode()).requireWrite();
+    taskFacade
+        .findTaskById(effectiveTaskId)
+        .ifPresent(t -> ParticipationMode.parse(t.participationMode()).requireWrite());
     WorkspaceDto ws =
         workspaceFacade.ensureTaskWorkspace(ctx.teamId(), effectiveTaskId, ctx.teamMemberId());
     String idempotencyKey = "art:" + ctx.activationId() + ":" + sourcePath;
@@ -326,6 +346,8 @@ public class TeamsMcpToolService {
       @ToolParam(description = "操作名称") String operation,
       @ToolParam(description = "缺少确认时是否申请审批") boolean request) {
     var ctx = authenticate(authorization);
+    if (request || !"read".equals(operation))
+      ParticipationMode.parse(ctx.participationMode()).requireWrite();
     return access.check(
         new ResourceAccess.Execution(
             ctx.teamId(),

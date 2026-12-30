@@ -232,7 +232,8 @@ public final class MailboxDomainRules {
   /**
    * 生成 MCP {@code post_message} 未显式传 {@code clientMsgId} 时的自动去重键（R3）。
    *
-   * <p>格式：{@code turn:{activationId}:{conversationId}:{sha256前16位}}。
+   * <p>格式：{@code turn:{activationId}:{conversationId}:{sha256前16位}}。当实际 ID 使键超过 64
+   * 字符时，压缩会话与激活的组合标识。
    *
    * @param activationId 当前 Activation ID
    * @param conversationId 目标会话 ID
@@ -243,7 +244,10 @@ public final class MailboxDomainRules {
       String activationId, String conversationId, String markdown) {
     String safeContent = markdown == null ? "" : markdown;
     String hash = sha256HexPrefix(safeContent, AUTO_DEDUP_HASH_HEX_LENGTH);
-    return "turn:" + activationId + ":" + conversationId + ":" + hash;
+    String scope = activationId + ":" + conversationId;
+    String key = "turn:" + scope + ":" + hash;
+    // im_message_send_dedup.client_msg_id is varchar(64). Preserve existing short keys.
+    return key.length() <= 64 ? key : "turn:" + sha256HexPrefix(scope, 40) + ":" + hash;
   }
 
   private static String sha256HexPrefix(String input, int hexLength) {

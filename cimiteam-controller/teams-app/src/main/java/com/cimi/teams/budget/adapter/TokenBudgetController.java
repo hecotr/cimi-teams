@@ -25,7 +25,7 @@ public class TokenBudgetController {
     this.users = users;
   }
 
-  public record Update(long tokens, int expectedVersion) {}
+  public record Update(long tokens, int expectedVersion, TokenBudgets.ExecutionLimits execution) {}
 
   @GetMapping
   public ApiResponse<TokenBudgets.Limit> read(
@@ -45,6 +45,7 @@ public class TokenBudgetController {
             root,
             input.tokens(),
             input.expectedVersion(),
+            input.execution(),
             users.requireCurrentUser().userId()));
   }
 }

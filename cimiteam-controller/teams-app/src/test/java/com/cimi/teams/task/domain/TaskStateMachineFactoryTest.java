@@ -16,6 +16,27 @@ class TaskStateMachineFactoryTest {
       TaskStateMachineFactory.defaultInstance();
 
   @Test
+  void retriesOnlyFailedWorkWithCompletedDependencies() {
+    var ready = TaskTransitionContext.of(true);
+    var failed = stateMachine.fire(TaskStatus.IN_PROGRESS, TaskCommand.FAIL, ready).toState();
+    assertThat(failed).isEqualTo(TaskStatus.FAILED);
+    assertThat(failed.isTerminal()).isFalse();
+    assertThat(failed.isPausedOrCancelled()).isTrue();
+    assertThat(stateMachine.allowedCommands(failed))
+        .containsExactlyInAnyOrder(TaskCommand.RETRY, TaskCommand.CANCEL);
+    assertThat(stateMachine.canFire(failed, TaskCommand.RETRY, TaskTransitionContext.of(false)))
+        .isFalse();
+    assertThat(stateMachine.fire(failed, TaskCommand.RETRY, ready).toState())
+        .isEqualTo(TaskStatus.IN_PROGRESS);
+    assertThat(stateMachine.fire(failed, TaskCommand.CANCEL, ready).toState())
+        .isEqualTo(TaskStatus.CANCELLED);
+    for (var status : TaskStatus.values()) {
+      if (status != failed)
+        assertThat(stateMachine.canFire(status, TaskCommand.RETRY, ready)).isFalse();
+    }
+  }
+
+  @Test
   void shouldExecuteHappyPathLifecycleTransitions() {
     TaskTransitionContext readyCtx = TaskTransitionContext.of(true);
 

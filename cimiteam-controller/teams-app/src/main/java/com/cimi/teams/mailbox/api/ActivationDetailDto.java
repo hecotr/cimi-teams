@@ -20,4 +20,15 @@ public record ActivationDetailDto(
     List<ActivationTimelineEntryDto> timeline,
     List<Map<String, Object>> toolCalls,
     List<Map<String, Object>> permissionDecisions,
-    List<MailboxItemDto> triggers) {}
+    List<MailboxItemDto> triggers,
+    String participationMode,
+    List<String> allowedTools) {
+  public ActivationDetailDto(
+      ActivationDto activation,
+      List<ActivationTimelineEntryDto> timeline,
+      List<Map<String, Object>> toolCalls,
+      List<Map<String, Object>> permissionDecisions,
+      List<MailboxItemDto> triggers) {
+    this(activation, timeline, toolCalls, permissionDecisions, triggers, "COLLABORATE", List.of());
+  }
+}

@@ -240,6 +240,7 @@ public class ProjectApplicationService implements ProjectFacade {
       project.setDescription(command.description());
     }
 
+    if (command.discoverable() != null) project.setDiscoverable(command.discoverable());
     int updated = projectMapper.updateById(project);
     if (updated == 0) {
       throw new BizException(
@@ -248,8 +249,53 @@ public class ProjectApplicationService implements ProjectFacade {
           Map.of("currentVersion", project.getVersion() == null ? 0 : project.getVersion()));
     }
 
+    if (Boolean.FALSE.equals(command.discoverable())) {
+      projectMapper.cancelRequests(projectId, null, operatorUserId);
+    }
     String myRole = operatorMember == null ? null : operatorMember.getRole();
     return toSummaryDto(project, myRole, countTeams(projectId));
+  }
+
+  @Transactional
+  public ProjectSummaryDto setEnabled(String id, String user, int version, boolean enabled) {
+    ProjectEntity project = requireProjectEntity(id);
+    ProjectMemberEntity manager = requireManagerAccess(id, user, false);
+    ProjectDomainRules.requireVersionMatch(project.getVersion(), version);
+    if (ProjectStatus.fromCode(project.getStatus()).isArchived()) {
+      throw new BizException(CommonErrorCode.COMMON_4221, "请先恢复已归档的工作空间");
+    }
+    String next = (enabled ? ProjectStatus.ACTIVE : ProjectStatus.DISABLED).name();
+    if (!next.equals(project.getStatus())) {
+      project.setStatus(next);
+      if (projectMapper.updateById(project) != 1)
+        throw new BizException(CommonErrorCode.COMMON_4090);
+    }
+    if (!enabled) projectMapper.cancelRequests(id, null, user);
+    return toSummaryDto(project, manager.getRole(), countTeams(id));
+  }
+
+  @Transactional
+  public ProjectSummaryDto transferOwner(String id, String user, String target, int version) {
+    ProjectEntity project = requireProjectEntity(id);
+    ProjectMemberEntity owner = requireOwnerAccess(id, user, false);
+    ProjectDomainRules.requireActive(ProjectStatus.fromCode(project.getStatus()), id);
+    ProjectDomainRules.requireVersionMatch(project.getVersion(), version);
+    ProjectMemberEntity successor = findMemberEntity(id, target);
+    if (!user.equals(project.getOwnerUserId())
+        || user.equals(target)
+        || successor == null
+        || ProjectMemberRole.VIEWER.name().equals(successor.getRole())) {
+      throw new BizException(CommonErrorCode.COMMON_4221, "请由工作空间负责人交接给其他有效成员");
+    }
+    project.setOwnerUserId(target);
+    owner.setRole(ProjectMemberRole.ADMIN.name());
+    successor.setRole(ProjectMemberRole.OWNER.name());
+    owner.setPackManaged(false);
+    successor.setPackManaged(false);
+    if (projectMapper.updateById(project) != 1
+        || memberMapper.updateById(successor) != 1
+        || memberMapper.updateById(owner) != 1) throw new BizException(CommonErrorCode.COMMON_4090);
+    return toSummaryDto(project, owner.getRole(), countTeams(id));
   }
 
   /**
@@ -278,6 +324,7 @@ public class ProjectApplicationService implements ProjectFacade {
       throw new BizException(CommonErrorCode.COMMON_4090, "项目状态并发冲突，请重试");
     }
 
+    projectMapper.cancelRequests(projectId, null, operatorUserId);
     eventPublisher.publishEvent(
         ProjectArchivedEvent.of(projectId, project.getCode(), operatorUserId));
 
@@ -421,6 +468,7 @@ public class ProjectApplicationService implements ProjectFacade {
       entity.setRole(role.name());
       entity.setJoinedAt(now);
       memberMapper.insert(entity);
+      projectMapper.cancelRequests(projectId, targetUserId, operatorUserId);
       added.add(toMemberDto(entity));
     }
     return added;
@@ -540,6 +588,20 @@ public class ProjectApplicationService implements ProjectFacade {
 
   @Override
   @Transactional(readOnly = true)
+  public boolean isContributor(String projectId, String userId) {
+    ProjectMemberEntity member = findMemberEntity(projectId, userId);
+    return member != null
+        && ProjectMemberRole.fromCode(member.getRole()) != ProjectMemberRole.VIEWER;
+  }
+
+  @Override
+  @Transactional
+  public void acceptInvitation(String projectId, String userId, String role, String invitedBy) {
+    addMembers(projectId, invitedBy, false, List.of(new AddProjectMemberItem(userId, role)));
+  }
+
+  @Override
+  @Transactional(readOnly = true)
   public boolean hasProjectAdminRole(String projectId, String userId) {
     if (projectId == null || projectId.isBlank() || userId == null || userId.isBlank()) {
       return false;
@@ -636,7 +698,8 @@ public class ProjectApplicationService implements ProjectFacade {
         entity.getExternalRef(),
         entity.getCreateTime(),
         entity.getUpdateTime(),
-        entity.getVersion());
+        entity.getVersion(),
+        entity.isDiscoverable());
   }
 
   private static ProjectMemberDto toMemberDto(ProjectMemberEntity entity) {

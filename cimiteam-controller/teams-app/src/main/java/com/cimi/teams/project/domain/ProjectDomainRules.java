@@ -94,7 +94,7 @@ public final class ProjectDomainRules {
    */
   public static void requireActive(ProjectStatus status, String projectId) {
     if (status != ProjectStatus.ACTIVE) {
-      throw new BizException(CommonErrorCode.COMMON_4221, "项目已归档，禁止修改或变更成员: " + projectId);
+      throw new BizException(CommonErrorCode.COMMON_4221, "项目已停用或归档，禁止写入: " + projectId);
     }
   }
 

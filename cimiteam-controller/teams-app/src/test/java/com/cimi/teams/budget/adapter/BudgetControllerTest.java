@@ -1,6 +1,7 @@
 package com.cimi.teams.budget.adapter;
 
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -8,10 +9,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.cimi.teams.budget.api.BudgetFacade;
 import com.cimi.teams.budget.api.UsageSummaryDto;
+import com.cimi.teams.org.api.OrgFacade;
 import com.cimi.teams.platform.core.context.ActorType;
 import com.cimi.teams.platform.security.context.CurrentUserResolver;
 import com.cimi.teams.platform.security.principal.TeamsPrincipal;
 import com.cimi.teams.platform.web.exception.GlobalExceptionHandler;
+import com.cimi.teams.task.api.TaskDto;
+import com.cimi.teams.task.api.TaskFacade;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,11 +36,29 @@ class BudgetControllerTest {
     currentUserResolver = mock(CurrentUserResolver.class);
     when(currentUserResolver.requireCurrentUser())
         .thenReturn(new TeamsPrincipal("u1", "alice", "Alice", ActorType.HUMAN, Set.of("USER")));
-    BudgetController controller = new BudgetController(budgetFacade, currentUserResolver);
+    var org = mock(OrgFacade.class);
+    var tasks = mock(TaskFacade.class);
+    when(org.isTeamMember("team-1", "u1")).thenReturn(true);
+    for (String n : Set.of("1", "2")) {
+      var task = mock(TaskDto.class);
+      when(task.teamId()).thenReturn("team-" + n);
+      when(task.rootId()).thenReturn("task-" + n);
+      when(tasks.findTaskById("task-" + n)).thenReturn(Optional.of(task));
+    }
+    BudgetController controller =
+        new BudgetController(budgetFacade, currentUserResolver, org, tasks);
     mockMvc =
         MockMvcBuilders.standaloneSetup(controller)
             .setControllerAdvice(new GlobalExceptionHandler())
             .build();
+  }
+
+  @Test
+  void onlyMembersCanReadTeamOrTaskUsage() throws Exception {
+    mockMvc.perform(get("/api/v1/teams/team-2/usage")).andExpect(status().isForbidden());
+    mockMvc.perform(get("/api/v1/tasks/task-2/usage")).andExpect(status().isForbidden());
+    mockMvc.perform(get("/api/v1/tasks/unknown/usage")).andExpect(status().isForbidden());
+    verifyNoInteractions(budgetFacade);
   }
 
   @Test

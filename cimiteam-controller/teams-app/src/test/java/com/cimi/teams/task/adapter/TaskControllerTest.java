@@ -29,6 +29,7 @@ import com.cimi.teams.task.api.TaskGraphDto;
 import com.cimi.teams.task.api.TaskListQuery;
 import com.cimi.teams.task.api.TaskSubmitResultDto;
 import com.cimi.teams.task.application.TaskApplicationService;
+import com.cimi.teams.task.application.TaskDeliveries;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -44,6 +45,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 class TaskControllerTest {
 
   private TaskApplicationService taskService;
+  private final TaskDeliveries deliveries = mock(TaskDeliveries.class);
   private CurrentUserResolver currentUserResolver;
   private MockMvc mockMvc;
 
@@ -53,7 +55,7 @@ class TaskControllerTest {
     currentUserResolver = mock(CurrentUserResolver.class);
     when(currentUserResolver.requireCurrentUser())
         .thenReturn(new TeamsPrincipal("u1", "alice", "Alice", ActorType.HUMAN, Set.of("USER")));
-    TaskController controller = new TaskController(taskService, currentUserResolver);
+    TaskController controller = new TaskController(taskService, currentUserResolver, deliveries);
     mockMvc =
         MockMvcBuilders.standaloneSetup(controller)
             .setControllerAdvice(new GlobalExceptionHandler())
@@ -91,9 +93,10 @@ class TaskControllerTest {
             "RECALLED",
             LocalDateTime.of(2026, 12, 12, 11, 0));
 
-    when(taskService.createTask(any())).thenReturn(root);
-    when(taskService.createSubtask(eq("task-1"), any())).thenReturn(sub);
-    when(taskService.listTasks(any(TaskListQuery.class))).thenReturn(List.of(root));
+    when(taskService.createTask(any(), any())).thenReturn(root);
+    when(taskService.createSubtask(eq("task-1"), any(), any())).thenReturn(sub);
+    when(taskService.listVisibleTasks(any(TaskListQuery.class), eq("u1")))
+        .thenReturn(List.of(root));
     when(taskService.findTaskById("task-1")).thenReturn(Optional.of(root));
     when(taskService.findTaskById("missing")).thenReturn(Optional.empty());
     when(taskService.getTaskGraph("task-1"))
@@ -294,7 +297,7 @@ class TaskControllerTest {
         .thenThrow(new BizException(TeamsErrorCode.TASK_4222, "前置依赖未完成，不能开始任务"));
     when(taskService.blockTask("task-1", "等待评审", 1, "u1")).thenReturn(blocked);
     when(taskService.unblockTask("task-1", 2, "u1")).thenReturn(inProgress);
-    when(taskService.submitTask(eq("task-1"), any()))
+    when(deliveries.submit(eq("task-1"), any()))
         .thenReturn(new TaskSubmitResultDto(completed, List.of("ver-1"), "已提交", null));
     when(taskService.pauseTask("task-1", "人工介入", 3, "u1")).thenReturn(paused);
     when(taskService.resumeTask("task-1", 4, "u1")).thenReturn(inProgress);

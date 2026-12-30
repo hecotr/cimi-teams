@@ -17,6 +17,7 @@ import java.time.LocalDateTime;
  * @param externalRef 外部系统引用（二期预留）
  * @param createdAt 创建时间（北京时间）
  * @param updatedAt 更新时间（北京时间）
+ * @param discoverable 是否开放组织内发现与申请
  * @param version 乐观锁版本号
  */
 public record ProjectSummaryDto(
@@ -32,4 +33,36 @@ public record ProjectSummaryDto(
     String externalRef,
     LocalDateTime createdAt,
     LocalDateTime updatedAt,
-    Integer version) {}
+    Integer version,
+    boolean discoverable) {
+  public ProjectSummaryDto(
+      String id,
+      String code,
+      String name,
+      String description,
+      String ownerUserId,
+      String status,
+      String myRole,
+      long teamCount,
+      LocalDateTime archivedAt,
+      String externalRef,
+      LocalDateTime createdAt,
+      LocalDateTime updatedAt,
+      Integer version) {
+    this(
+        id,
+        code,
+        name,
+        description,
+        ownerUserId,
+        status,
+        myRole,
+        teamCount,
+        archivedAt,
+        externalRef,
+        createdAt,
+        updatedAt,
+        version,
+        false);
+  }
+}

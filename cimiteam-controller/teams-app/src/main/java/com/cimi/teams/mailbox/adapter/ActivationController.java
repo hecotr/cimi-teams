@@ -10,7 +10,6 @@ import com.cimi.teams.platform.core.error.BizException;
 import com.cimi.teams.platform.core.error.CommonErrorCode;
 import com.cimi.teams.platform.core.response.ApiResponse;
 import com.cimi.teams.platform.security.context.CurrentUserResolver;
-import com.cimi.teams.platform.security.principal.TeamsPrincipal;
 import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -75,7 +74,10 @@ public class ActivationController {
   public ApiResponse<ActivationDto> cancelActivation(
       @PathVariable("id") String activationId,
       @RequestBody(required = false) CancelActivationRequest request) {
-    String operatorId = currentUserResolver.resolve().map(TeamsPrincipal::userId).orElse("system");
+    String operatorId = currentUserResolver.requireCurrentUser().userId();
+    var activation = mailboxFacade.getActivationDetail(activationId).activation();
+    if (!org.isTeamMember(activation.teamId(), operatorId))
+      throw new BizException(CommonErrorCode.COMMON_4030, "无权取消此执行");
     String reason = request != null ? request.reason() : null;
     return ApiResponse.ok(mailboxFacade.cancelActivation(activationId, reason, operatorId));
   }
@@ -93,6 +95,8 @@ public class ActivationController {
       @PathVariable("teamId") String teamId,
       @RequestParam(value = "status", required = false) String status,
       @RequestParam(value = "limit", required = false, defaultValue = "50") int limit) {
+    if (!org.isTeamMember(teamId, currentUserResolver.requireCurrentUser().userId()))
+      throw new BizException(CommonErrorCode.COMMON_4030, "无权查看团队执行记录");
     return ApiResponse.ok(mailboxFacade.listTeamActivations(teamId, status, limit));
   }
 }

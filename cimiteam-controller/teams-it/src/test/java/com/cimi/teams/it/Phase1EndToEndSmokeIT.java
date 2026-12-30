@@ -1586,7 +1586,17 @@ class Phase1EndToEndSmokeIT {
             null,
             0,
             java.time.LocalDateTime.now().minusDays(1));
-    mailboxFacade.enqueueItems(List.of(item));
+    // A stale assignment cannot consume a slot or create a budget request.
+    var stale = mailboxFacade.enqueueItems(List.of(item)).get(0);
+    assertThat(mailboxFacade.claimBatch(member.id(), "budget-worker", 1).isEmpty()).isTrue();
+    assertThat(
+            database.queryForObject(
+                "select result_note from mb_mailbox_item where id=? and status='CANCELLED'",
+                String.class,
+                stale.id()))
+        .isEqualTo("TASK_REASSIGNED");
+    // Let the real assignment event produce the pending item for the budget checks below.
+    taskFacade.assignTask(id, devAgentMemberId, task.version(), aliceUserId);
     assertThatThrownBy(() -> limits.set(teamId, id, 10, 0, bobUserId))
         .isInstanceOf(BizException.class);
     limits.set(teamId, id, 10, 0, aliceUserId);
@@ -4707,5 +4717,146 @@ class Phase1EndToEndSmokeIT {
     database.update(
         "update nt_external_delivery set due_at=now()-interval '1 minute' where notification_id=?",
         notification);
+  }
+
+  @Test
+  @Order(51)
+  void participationLimitsRealMcpWritesWhileRetainingHumanEditsAndInThreadReplies() {
+    var team =
+        orgService.createTeam(
+            aliceUserId, false, new CreateTeamCommand(projectId, "参与方式与权限隔离", null, null, null));
+    var actor = orgFacade.findHumanMember(team.id(), aliceUserId).orElseThrow();
+    var bot =
+        orgService
+            .addMembers(
+                team.id(),
+                aliceUserId,
+                false,
+                List.of(
+                    new AddTeamMemberItem("AGENT", null, devAgentDefId, "复核助手", "MEMBER", "独立复核")))
+            .get(0);
+    var other =
+        imFacade.createTeamChannel(
+            new CreateTeamChannelCommand(
+                team.id(),
+                null,
+                "普通讨论",
+                "同队不同会话",
+                false,
+                "ALL",
+                List.of(actor.id(), bot.id()),
+                aliceUserId));
+    for (String mode : List.of("CONSULT", "REVIEW")) {
+      // A restrictive task and a restrictive message must independently narrow the Agent turn.
+      boolean taskReview = "REVIEW".equals(mode);
+      var root =
+          taskFacade.createTask(
+              new CreateTaskCommand(
+                  team.id(),
+                  null,
+                  "变更评审 " + mode,
+                  null,
+                  "出具意见",
+                  null,
+                  null,
+                  actor.id(),
+                  "MANUAL",
+                  "MEDIUM",
+                  null,
+                  false,
+                  aliceUserId,
+                  taskReview ? "REVIEW" : "AUTONOMOUS"));
+      var session =
+          sessionFacade.ensureTeamSession(team.id(), "TASK", root.conversationId(), root.id());
+      var ms = sessionFacade.ensureMemberSession(session.id(), bot.id());
+      var message =
+          imFacade.sendMessage(
+              new SendMessageCommand(
+                  root.conversationId(),
+                  "participation-" + mode,
+                  actor.id(),
+                  "HUMAN",
+                  "TEXT",
+                  "NORMAL",
+                  Map.of(
+                      "text", "核对指定版本", "participationMode", taskReview ? "AUTONOMOUS" : "CONSULT"),
+                  "核对指定版本",
+                  List.of(new MentionInput("MEMBER", bot.id())),
+                  null,
+                  null,
+                  "USER",
+                  null,
+                  0,
+                  null,
+                  null,
+                  null,
+                  false));
+      database.update(
+          "update mb_mailbox_item set available_at=now()-interval '1 second' where member_session_id=?",
+          ms.id());
+      var batch = mailboxFacade.claimBatch(ms.id(), "participation-worker", 10);
+      assertThat(batch.items()).extracting(MailboxItemDto::triggerRefId).contains(message.id());
+      var id = batch.activationId();
+      long token = batch.fencingToken();
+      mailboxFacade.reportActivationState(id, token, 1, "RUNNING", "participation-" + mode, null);
+      assertThat(mailboxFacade.getActivationDetail(id).participationMode()).isEqualTo(mode);
+      assertThat(mailboxFacade.getActivationContext(id, token, true).availableMcpTools())
+          .contains("read_messages", "post_message")
+          .doesNotContain("publish_artifact", "create_subtask", "claim_task");
+      var auth =
+          sessionFacade
+              .issueMcpCredential(ms.id(), "participation-worker", Duration.ofMinutes(5))
+              .rawToken();
+      var permission =
+          mailboxFacade.requestPermission(
+              new PermissionRequestCommand(
+                  id, token, "edit-" + mode, "edit", "修改原件", "", List.of("ALLOW_ONCE"), null));
+      assertThat(permission.decision()).isEqualTo("REJECT_ONCE");
+      assertThat(permission.todoId()).isNull();
+      assertThatThrownBy(
+              () -> tools.createSubtask(auth, root.id(), "不应创建", null, null, null, null, List.of()))
+          .isInstanceOfSatisfying(
+              BizException.class, e -> assertThat(e.getCode()).isEqualTo("COMMON_4030"));
+      assertThatThrownBy(() -> tools.claimTask(auth, root.id(), root.version()))
+          .isInstanceOfSatisfying(
+              BizException.class, e -> assertThat(e.getCode()).isEqualTo("COMMON_4030"));
+      assertThatThrownBy(
+              () -> tools.publishArtifact(auth, root.id(), "review.md", "不可写入", null, null, null))
+          .isInstanceOfSatisfying(
+              BizException.class, e -> assertThat(e.getCode()).isEqualTo("COMMON_4030"));
+      assertThatThrownBy(() -> tools.resourceAccess(auth, "REPOSITORY", "repo", "write", true))
+          .isInstanceOfSatisfying(
+              BizException.class, e -> assertThat(e.getCode()).isEqualTo("COMMON_4030"));
+      assertThatThrownBy(() -> tools.postMessage(auth, other.id(), "跨会话发送", List.of(), null, null))
+          .isInstanceOfSatisfying(
+              BizException.class, e -> assertThat(e.getCode()).isEqualTo("COMMON_4030"));
+      assertThatThrownBy(() -> tools.readMessages(auth, other.id(), 0L, 10))
+          .isInstanceOfSatisfying(
+              BizException.class, e -> assertThat(e.getCode()).isEqualTo("COMMON_4030"));
+      var reply =
+          tools.postMessage(auth, root.conversationId(), "已核对", List.of(), message.id(), null);
+      assertThat(reply).containsKey("messageId");
+      assertThat(
+              tools.postMessage(auth, root.conversationId(), "已核对", List.of(), message.id(), null))
+          .isEqualTo(reply);
+      assertThat(taskFacade.findTaskById(root.id()).orElseThrow().version())
+          .isEqualTo(root.version());
+      var child =
+          taskFacade.createSubtask(
+              root.id(),
+              new CreateSubtaskCommand(
+                  "真人补充清单",
+                  null,
+                  null,
+                  null,
+                  null,
+                  "SELF",
+                  "MEDIUM",
+                  null,
+                  List.of(),
+                  aliceUserId));
+      assertThat(child.participationMode()).isEqualTo(root.participationMode());
+      finishMixedTurn(batch);
+    }
   }
 }

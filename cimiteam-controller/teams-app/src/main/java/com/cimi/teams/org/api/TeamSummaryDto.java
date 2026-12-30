@@ -38,4 +38,44 @@ public record TeamSummaryDto(
     Integer version,
     long memberCount,
     LocalDateTime createTime,
-    LocalDateTime updateTime) {}
+    LocalDateTime updateTime,
+    String clientKey,
+    String directAgentId) {
+  public TeamSummaryDto(
+      String id,
+      String projectId,
+      String name,
+      String description,
+      String icon,
+      String status,
+      String ownerUserId,
+      String currentVersionId,
+      String collabDefinitionId,
+      String defaultConversationId,
+      boolean hasRun,
+      LocalDateTime archivedAt,
+      Integer version,
+      long memberCount,
+      LocalDateTime createTime,
+      LocalDateTime updateTime) {
+    this(
+        id,
+        projectId,
+        name,
+        description,
+        icon,
+        status,
+        ownerUserId,
+        currentVersionId,
+        collabDefinitionId,
+        defaultConversationId,
+        hasRun,
+        archivedAt,
+        version,
+        memberCount,
+        createTime,
+        updateTime,
+        null,
+        null);
+  }
+}

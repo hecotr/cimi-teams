@@ -27,6 +27,12 @@ public enum TaskCommand {
   /** 解除阻塞（回到就绪）。 */
   UNBLOCK,
 
+  /** 记录执行失败，保留任务及已有工作项。 */
+  FAIL,
+
+  /** 人工核对后继续原任务。 */
+  RETRY,
+
   /** 暂停任务。 */
   PAUSE,
 

@@ -195,7 +195,7 @@ is_delete=0,enabled=true,update_by=excluded.update_by,update_time=now()
       throw new BizException(CommonErrorCode.COMMON_4000, "请求标识或成员无效");
     if (task.paused()
         || task.archived()
-        || java.util.Set.of("COMPLETED", "CANCELLED", "BLOCKED").contains(task.status()))
+        || java.util.Set.of("COMPLETED", "CANCELLED", "BLOCKED", "FAILED").contains(task.status()))
       throw new BizException(CommonErrorCode.COMMON_4090, "任务不可唤醒");
     String key = "MANUAL:" + id + ":" + member + ":" + request;
     db.queryForObject(

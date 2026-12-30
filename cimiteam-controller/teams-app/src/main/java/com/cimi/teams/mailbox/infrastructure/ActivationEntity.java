@@ -11,6 +11,19 @@ public class ActivationEntity extends BaseEntity {
 
   private static final long serialVersionUID = 1L;
 
+  @TableField(
+      value = "participation_mode",
+      updateStrategy = com.baomidou.mybatisplus.annotation.FieldStrategy.NEVER)
+  private String participationMode;
+
+  public String getParticipationMode() {
+    return participationMode;
+  }
+
+  public void setParticipationMode(String value) {
+    participationMode = value;
+  }
+
   /** 执行提供方稳定请求 ID（全局唯一）。 */
   @TableField("request_id")
   private String requestId;

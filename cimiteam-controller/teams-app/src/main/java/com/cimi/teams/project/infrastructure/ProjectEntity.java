@@ -44,6 +44,17 @@ public class ProjectEntity extends BaseEntity {
   @TableField("external_ref")
   private String externalRef;
 
+  @TableField("discoverable")
+  private boolean discoverable;
+
+  public boolean isDiscoverable() {
+    return discoverable;
+  }
+
+  public void setDiscoverable(boolean discoverable) {
+    this.discoverable = discoverable;
+  }
+
   /** 乐观锁版本号。 */
   @Version
   @TableField("version")

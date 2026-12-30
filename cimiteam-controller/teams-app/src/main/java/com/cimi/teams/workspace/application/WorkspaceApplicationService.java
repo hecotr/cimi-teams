@@ -929,6 +929,48 @@ public class WorkspaceApplicationService implements WorkspaceFacade {
     return artifacts.stream().map(this::toArtifactDtoWithLatestVersion).toList();
   }
 
+  @Transactional
+  public PublishArtifactResultDto publishForUser(
+      PublishArtifactCommand command, boolean superAdmin) {
+    var ws = requireWorkspace(command.workspaceId());
+    WorkspacePathRules.assertWorkspaceActive(WorkspaceStatus.fromCode(ws.getStatus()));
+    requireWriteMemberId(ws.getTeamId(), command.publishedByMemberId(), superAdmin);
+    if ((command.teamId() != null && !ws.getTeamId().equals(command.teamId()))
+        || (ws.getTaskId() != null
+            && !ws.getTaskId()
+                .equals(command.rootTaskId() == null ? command.taskId() : command.rootTaskId())))
+      throw new BizException(CommonErrorCode.COMMON_4000, "任务与工作区不匹配");
+    if (command.artifactId() != null) {
+      var target = requireArtifact(command.artifactId());
+      if (!target.getTeamId().equals(ws.getTeamId())
+          || !target.getTaskId().equals(command.taskId()))
+        throw new BizException(CommonErrorCode.COMMON_4000, "成果与任务不匹配");
+    }
+    return publishArtifactVersion(command);
+  }
+
+  public Map<String, String> artifactContent(String versionId, String user, boolean superAdmin) {
+    var version = requireArtifactVersion(versionId);
+    var artifact = requireArtifact(version.getArtifactId());
+    requireTeamMember(artifact.getTeamId(), user, superAdmin);
+    WorkspacePathRules.validateFileSize(
+        version.getSizeBytes(), WorkspacePathRules.MAX_PREVIEW_SIZE_BYTES);
+    var bytes =
+        fileStorageAdapter
+            .loadContent(version.getFileServiceId())
+            .orElseThrow(() -> new BizException(CommonErrorCode.COMMON_4040, "此版本的文件内容不可用"));
+    if (!fileStorageAdapter.computeSha256(bytes).equals(version.getContentHash()))
+      throw new BizException(CommonErrorCode.COMMON_4090, "文件内容与成果版本不一致");
+    if (version.getMimeType() != null && version.getMimeType().startsWith("text/"))
+      return Map.of("content", new String(bytes, StandardCharsets.UTF_8));
+    return Map.of(
+        "content",
+        "",
+        "binary",
+        "data:application/octet-stream;base64,"
+            + java.util.Base64.getEncoder().encodeToString(bytes));
+  }
+
   @Override
   @Transactional
   public PublishArtifactResultDto publishArtifactVersion(PublishArtifactCommand command) {

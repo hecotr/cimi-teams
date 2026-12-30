@@ -444,6 +444,55 @@ class TaskApplicationServiceTest {
   }
 
   @Test
+  void restrictsTaskReadsAndUpdatesToTeamMembers() {
+    var task = sampleTask("task-1", "task-1", null, 0, TaskStatus.IN_PROGRESS);
+    when(taskMapper.selectById("task-1")).thenReturn(task);
+    assertThatThrownBy(() -> service.requireAccess("task-1", "other", false))
+        .isInstanceOf(BizException.class);
+    var observer =
+        new TeamMemberDto(
+            "m",
+            "team-1",
+            "HUMAN",
+            "reader",
+            null,
+            "Reader",
+            "OBSERVER",
+            false,
+            null,
+            "ACTIVE",
+            LocalDateTime.now(),
+            null,
+            0);
+    when(orgFacade.findHumanMember("team-1", "reader")).thenReturn(Optional.of(observer));
+    service.requireAccess("task-1", "reader", false);
+    assertThatThrownBy(() -> service.requireAccess("task-1", "reader", true))
+        .isInstanceOf(BizException.class);
+    assertThat(service.listVisibleTasks(null, "other")).isEmpty();
+  }
+
+  @Test
+  void replaysSubtaskCreationWithoutDuplicatingWork() {
+    var task = sampleTask("root", "root", null, 0, TaskStatus.IN_PROGRESS);
+    when(taskMapper.selectById("root")).thenReturn(task);
+    when(orgFacade.findHumanMember("team-1", "user-1"))
+        .thenReturn(Optional.of(sampleMember("mem-1", "team-1", "HUMAN", "user-1")));
+    var request =
+        new CreateSubtaskCommand(
+            "Task", null, null, null, null, "SELF", "HIGH", null, List.of(), "user-1");
+    var record = new IdempotencyRecordEntity();
+    when(idempotencyService.checkAndAcquire(eq("attempt-1"), eq("user-1"), anyString()))
+        .thenReturn(IdempotencyCheckResult.acquired(record))
+        .thenReturn(IdempotencyCheckResult.replay(record));
+    var first = service.createSubtask("root", request, "attempt-1");
+    var body = ArgumentCaptor.forClass(String.class);
+    verify(idempotencyService).complete(eq("attempt-1"), eq("user-1"), eq(200), body.capture());
+    record.setResponseBody(body.getValue());
+    assertThat(service.createSubtask("root", request, "attempt-1")).isEqualTo(first);
+    verify(taskMapper).insert(any(TaskEntity.class));
+  }
+
+  @Test
   void shouldRequireArtifactVersionsOnManualSubmit() {
     TaskEntity task = sampleTask("task-1", "task-1", null, 0, TaskStatus.IN_PROGRESS);
     task.setAcceptanceMode("MANUAL");

@@ -156,6 +156,60 @@ class ProjectApplicationServiceTest {
   }
 
   @Test
+  void discoveryIsPrivateByDefaultAndOnlyExplicitlyClosingItCancelsPendingRequests() {
+    var active = projectEntity("p1", "PRJ-1", "测试空间", ProjectStatus.ACTIVE, 1);
+    when(projectMapper.selectById("p1")).thenReturn(active);
+    when(memberMapper.selectOne(any()))
+        .thenReturn(memberEntity("m", "p1", "user-2", ProjectMemberRole.ADMIN));
+    when(projectMapper.updateById(any(ProjectEntity.class))).thenReturn(1);
+    assertThat(active.isDiscoverable()).isFalse();
+    assertThat(
+            service
+                .updateProject("p1", "user-2", false, new UpdateProjectCommand(null, null, 1, true))
+                .discoverable())
+        .isTrue();
+    assertThat(
+            service
+                .updateProject("p1", "user-2", false, new UpdateProjectCommand(null, "更新说明", 1))
+                .discoverable())
+        .isTrue();
+    assertThat(
+            service
+                .updateProject(
+                    "p1", "user-2", false, new UpdateProjectCommand(null, null, 1, false))
+                .discoverable())
+        .isFalse();
+    verify(projectMapper).cancelRequests("p1", null, "user-2");
+  }
+
+  @Test
+  void disabledWorkspaceStopsWritesUntilManagerEnablesIt() {
+    var workspace = projectEntity("p1", "PRJ-1", "示例", ProjectStatus.ACTIVE, 2);
+    var owner = memberEntity("m1", "p1", "user-1", ProjectMemberRole.OWNER);
+    when(projectMapper.selectById("p1")).thenReturn(workspace);
+    when(memberMapper.selectOne(any())).thenReturn(owner);
+    when(projectMapper.updateById(any(ProjectEntity.class))).thenReturn(1);
+    assertThat(service.setEnabled("p1", "user-1", 2, false).status()).isEqualTo("DISABLED");
+    assertThatThrownBy(() -> service.requireActiveProject("p1")).isInstanceOf(BizException.class);
+    assertThat(service.setEnabled("p1", "user-1", 2, true).status()).isEqualTo("ACTIVE");
+  }
+
+  @Test
+  void transferOwnerUpdatesProjectAndBothRoles() {
+    var workspace = projectEntity("p1", "PRJ-1", "示例", ProjectStatus.ACTIVE, 2);
+    var owner = memberEntity("m1", "p1", "user-1", ProjectMemberRole.OWNER);
+    var successor = memberEntity("m2", "p1", "user-2", ProjectMemberRole.MEMBER);
+    when(projectMapper.selectById("p1")).thenReturn(workspace);
+    when(memberMapper.selectOne(any())).thenReturn(owner, successor);
+    when(projectMapper.updateById(any(ProjectEntity.class))).thenReturn(1);
+    when(memberMapper.updateById(any(ProjectMemberEntity.class))).thenReturn(1);
+    var transfer = service.transferOwner("p1", "user-1", "user-2", 2);
+    assertThat(transfer.ownerUserId()).isEqualTo("user-2");
+    assertThat(transfer.myRole()).isEqualTo("ADMIN");
+    assertThat(successor.getRole()).isEqualTo("OWNER");
+  }
+
+  @Test
   void archiveProjectPublishesEventWhenNoActiveTeams() {
     ProjectEntity active = projectEntity("p1", "PRJ-1", "测试项目", ProjectStatus.ACTIVE, 1);
     ProjectMemberEntity owner = memberEntity("m1", "p1", "user-1", ProjectMemberRole.OWNER);

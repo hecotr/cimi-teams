@@ -102,6 +102,32 @@ class OrgApplicationServiceTest {
   }
 
   @Test
+  void personalTeamsRejectNonMembersAndChangesToTheirAudience() {
+    TeamEntity personal = sampleTeam("direct", "p1", "ACTIVE", false);
+    personal.setDirectAgentId("bot");
+    personal.setOwnerUserId("u1");
+    when(projectFacade.isProjectMember("p1", "u1")).thenReturn(true);
+    when(projectFacade.isProjectMember("p1", "u2")).thenReturn(true);
+    when(teamMapper.selectById("direct")).thenReturn(personal);
+    var owner = sampleHumanMember("m1", "direct", "u1", "张三", "OWNER", false);
+    when(memberMapper.selectOne(any())).thenReturn(owner);
+    when(memberMapper.selectList(any())).thenReturn(List.of(owner));
+    var human = new AddTeamMemberItem("HUMAN", "u2", null, "张四", null, null);
+    assertThatThrownBy(() -> service.addMembers("direct", "u1", false, List.of(human)))
+        .isInstanceOf(BizException.class)
+        .extracting("code")
+        .isEqualTo("COMMON_4030");
+    assertThatThrownBy(() -> service.listMembers("direct", "u2", true, null, null))
+        .isInstanceOf(BizException.class)
+        .extracting("code")
+        .isEqualTo("COMMON_4030");
+    assertThatThrownBy(() -> service.personalTeam("outsider", "p1", "bot", "助手"))
+        .isInstanceOf(BizException.class)
+        .extracting("code")
+        .isEqualTo("COMMON_4030");
+  }
+
+  @Test
   void createTeamRejectsNonProjectAdminOrDuplicateName() {
     when(projectFacade.requireActiveProject("p1")).thenReturn(sampleProject("p1"));
     when(projectFacade.hasProjectAdminRole("p1", "u2")).thenReturn(false);

@@ -170,13 +170,57 @@ public class OrgApplicationService implements OrgFacade {
   @Transactional(rollbackFor = Exception.class)
   public TeamSummaryDto createTeam(
       String operatorUserId, boolean superAdmin, CreateTeamCommand command) {
+    return createTeam(operatorUserId, superAdmin, command, null);
+  }
+
+  @Transactional(rollbackFor = Exception.class)
+  public TeamSummaryDto personalTeam(
+      String user, String project, String agent, String displayName) {
+    requireOperator(user);
+    projectFacade.requireActiveProject(project);
+    if (!projectFacade.isContributor(project, user))
+      throw new BizException(CommonErrorCode.COMMON_4030);
+    teamMapper.lockPersonalTeam("DIRECT:" + project + ":" + user + ":" + agent);
+    TeamEntity existing =
+        teamMapper.selectOne(
+            new LambdaQueryWrapper<TeamEntity>()
+                .eq(TeamEntity::getProjectId, project)
+                .eq(TeamEntity::getOwnerUserId, user)
+                .eq(TeamEntity::getDirectAgentId, agent));
+    if (existing != null) {
+      if (!isTeamMember(existing.getId(), user))
+        throw new BizException(CommonErrorCode.COMMON_4030);
+      // 私聊只有一名固定 Bot。用户重新发起私聊时，恢复已重新启用的 Bot。
+      if (TeamStatus.ACTIVE.name().equals(existing.getStatus())) {
+        TeamMemberEntity paused =
+            memberMapper.selectOne(
+                new LambdaQueryWrapper<TeamMemberEntity>()
+                    .eq(TeamMemberEntity::getTeamId, existing.getId())
+                    .eq(TeamMemberEntity::getAgentDefinitionId, agent)
+                    .eq(TeamMemberEntity::getStatus, TeamMemberStatus.PAUSED.name()));
+        if (paused != null) resumeMember(existing.getId(), paused.getId(), user, false, "重新发起私聊");
+      }
+      return toTeamDto(existing, countPresentMembers(existing.getId()));
+    }
+    var command = new CreateTeamCommand(project, "私聊 " + IdGenerator.nextId(), null, null, null);
+    String id = createTeam(user, false, command, agent).id();
+    var bot = new AddTeamMemberItem("AGENT", null, agent, displayName, "MEMBER", null);
+    TeamMemberDto member = addMembers(id, user, false, List.of(bot)).get(0);
+    setLeader(id, member.id(), user, false);
+    return getTeamDetail(id, user, false);
+  }
+
+  private TeamSummaryDto createTeam(
+      String operatorUserId, boolean superAdmin, CreateTeamCommand command, String directAgentId) {
     requireOperator(operatorUserId);
     if (command == null || command.projectId() == null || command.projectId().isBlank()) {
       throw new BizException(CommonErrorCode.COMMON_4000, "所属项目 ID 不能为空");
     }
     String projectId = command.projectId().trim();
     projectFacade.requireActiveProject(projectId);
-    if (!superAdmin && !projectFacade.hasProjectAdminRole(projectId, operatorUserId)) {
+    if (directAgentId == null
+        && !superAdmin
+        && !projectFacade.hasProjectAdminRole(projectId, operatorUserId)) {
       throw new BizException(CommonErrorCode.COMMON_4030, "仅项目 OWNER 或 ADMIN 可以创建团队");
     }
 
@@ -206,6 +250,8 @@ public class OrgApplicationService implements OrgFacade {
     TeamEntity team = new TeamEntity();
     team.setId(teamId);
     team.setProjectId(projectId);
+    team.setClientKey(command.clientKey());
+    team.setDirectAgentId(directAgentId);
     team.setName(validatedName);
     team.setDescription(command.description());
     team.setIcon(command.icon());
@@ -306,6 +352,7 @@ public class OrgApplicationService implements OrgFacade {
       LambdaQueryWrapper<TeamEntity> wrapper =
           new LambdaQueryWrapper<TeamEntity>()
               .eq(TeamEntity::getProjectId, projectId)
+              .isNull(TeamEntity::getDirectAgentId)
               .orderByDesc(TeamEntity::getCreateTime);
       if (statusFilter != null) {
         wrapper.eq(TeamEntity::getStatus, statusFilter.name());
@@ -646,6 +693,14 @@ public class OrgApplicationService implements OrgFacade {
     TeamDomainRules.assertNotArchived(TeamStatus.fromCode(team.getStatus()));
 
     List<TeamMemberEntity> existingPresent = listPresentMemberEntities(teamId);
+    if (team.getDirectAgentId() != null
+        && (!team.getOwnerUserId().equals(operatorUserId)
+            || existingPresent.size() != 1
+            || items.size() != 1
+            || !"AGENT".equals(items.get(0).type())
+            || !team.getDirectAgentId().equals(items.get(0).agentDefinitionId()))) {
+      throw new BizException(CommonErrorCode.COMMON_4030, "私聊不能添加其他成员");
+    }
     Set<String> existingHumanUserIds = new HashSet<>();
     Set<String> existingDisplayNames = new HashSet<>();
     for (TeamMemberEntity m : existingPresent) {
@@ -1029,6 +1084,8 @@ public class OrgApplicationService implements OrgFacade {
       String teamId, String memberId, String operatorUserId, boolean superAdmin) {
     requireOperator(operatorUserId);
     TeamEntity team = requireTeamEntity(teamId);
+    if (team.getDirectAgentId() != null)
+      throw new BizException(CommonErrorCode.COMMON_4030, "不能移除私聊成员");
     TeamMemberEntity operatorMember =
         requireTeamManagePermission(teamId, operatorUserId, superAdmin);
     TeamDomainRules.assertNotArchived(TeamStatus.fromCode(team.getStatus()));
@@ -1297,6 +1354,7 @@ public class OrgApplicationService implements OrgFacade {
   @Override
   public TeamSummaryDto requireActiveTeam(String teamId) {
     TeamEntity team = requireTeamEntity(teamId);
+    projectFacade.requireActiveProject(team.getProjectId());
     if (!TeamStatus.fromCode(team.getStatus()).isActive()) {
       throw new BizException(TeamsErrorCode.TEAM_4222, "团队未处于活跃状态，不允许执行该操作: " + teamId);
     }
@@ -1332,6 +1390,13 @@ public class OrgApplicationService implements OrgFacade {
                 .eq(TeamMemberEntity::getLeader, true)
                 .eq(TeamMemberEntity::getStatus, TeamMemberStatus.ACTIVE.name()));
     return Optional.ofNullable(leader).map(this::toMemberDto);
+  }
+
+  @Override
+  public void requireContributor(String teamId, String userId) {
+    TeamSummaryDto team = requireActiveTeam(teamId);
+    if (!projectFacade.isContributor(team.projectId(), userId))
+      throw new BizException(CommonErrorCode.COMMON_4030, "请联系工作空间负责人开通发言权限");
   }
 
   @Override
@@ -1435,6 +1500,11 @@ public class OrgApplicationService implements OrgFacade {
   }
 
   private void requireReadAccess(TeamEntity team, String operatorUserId, boolean superAdmin) {
+    if (team.getDirectAgentId() != null) {
+      if (team.getOwnerUserId().equals(operatorUserId)
+          && isTeamMember(team.getId(), operatorUserId)) return;
+      throw new BizException(CommonErrorCode.COMMON_4030);
+    }
     if (superAdmin) {
       return;
     }
@@ -1599,7 +1669,9 @@ public class OrgApplicationService implements OrgFacade {
         entity.getVersion(),
         memberCount,
         entity.getCreateTime(),
-        entity.getUpdateTime());
+        entity.getUpdateTime(),
+        entity.getClientKey(),
+        entity.getDirectAgentId());
   }
 
   private TeamMemberDto toMemberDto(TeamMemberEntity entity) {
@@ -1650,9 +1722,24 @@ public class OrgApplicationService implements OrgFacade {
   }
 
   @Override
+  public List<String> projectTeamIds(String projectId) {
+    return teamMapper
+        .selectList(
+            new LambdaQueryWrapper<TeamEntity>()
+                .select(TeamEntity::getId)
+                .eq(TeamEntity::getProjectId, projectId))
+        .stream()
+        .map(TeamEntity::getId)
+        .toList();
+  }
+
+  @Override
   public List<TeamSummaryDto> allTeams() {
     return teamMapper
-        .selectList(new LambdaQueryWrapper<TeamEntity>().orderByDesc(TeamEntity::getCreateTime))
+        .selectList(
+            new LambdaQueryWrapper<TeamEntity>()
+                .isNull(TeamEntity::getDirectAgentId)
+                .orderByDesc(TeamEntity::getCreateTime))
         .stream()
         .map(t -> toTeamDto(t, countPresentMembers(t.getId())))
         .toList();

@@ -16,6 +16,7 @@ import com.cimi.teams.platform.core.error.CommonErrorCode;
 import com.cimi.teams.platform.core.response.ApiResponse;
 import com.cimi.teams.platform.security.context.CurrentUserResolver;
 import com.cimi.teams.platform.security.principal.TeamsPrincipal;
+import com.cimi.teams.project.api.ProjectFacade;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Map;
@@ -45,6 +46,7 @@ public class AgentProfileController {
 
   private final AgentApplicationService agentService;
   private final CurrentUserResolver currentUserResolver;
+  private final ProjectFacade projects;
 
   /**
    * 构造 Agent 管理控制器。
@@ -53,9 +55,12 @@ public class AgentProfileController {
    * @param currentUserResolver 当前登录主体解析器
    */
   public AgentProfileController(
-      AgentApplicationService agentService, CurrentUserResolver currentUserResolver) {
+      AgentApplicationService agentService,
+      CurrentUserResolver currentUserResolver,
+      ProjectFacade projects) {
     this.agentService = agentService;
     this.currentUserResolver = currentUserResolver;
+    this.projects = projects;
   }
 
   // ==================== 执行提供方 (AG-062) ====================
@@ -99,8 +104,17 @@ public class AgentProfileController {
   @GetMapping({"/agents", "/agent-definitions"})
   public ApiResponse<List<AgentProfileDto>> listProfiles(
       @RequestParam(name = "status", required = false) String status,
+      @RequestParam(name = "projectId", required = false) String projectId,
       @RequestParam(name = "keyword", required = false) String keyword) {
     TeamsPrincipal principal = currentUserResolver.requireCurrentUser();
+    if (projectId != null) {
+      if (!projects.isProjectMember(projectId, principal.userId())) {
+        throw new BizException(CommonErrorCode.COMMON_4030);
+      }
+      return ApiResponse.ok(
+          agentService.listProfiles(
+              status, keyword, isAgentAdmin(principal), projectId, principal.userId()));
+    }
     return ApiResponse.ok(agentService.listProfiles(status, keyword, isAgentAdmin(principal)));
   }
 
@@ -112,7 +126,7 @@ public class AgentProfileController {
    */
   @GetMapping({"/agents/{id}", "/agent-definitions/{id}"})
   public ApiResponse<AgentProfileDto> getProfile(@PathVariable("id") String id) {
-    TeamsPrincipal principal = currentUserResolver.requireCurrentUser();
+    TeamsPrincipal principal = requireProfileAccess(id, false);
     return ApiResponse.ok(agentService.getProfile(id, isAgentAdmin(principal)));
   }
 
@@ -125,7 +139,7 @@ public class AgentProfileController {
   @PostMapping({"/agents", "/agent-definitions"})
   public ApiResponse<AgentProfileDto> createProfile(
       @Valid @RequestBody CreateAgentProfileRequest request) {
-    requireAgentAdmin();
+    TeamsPrincipal principal = requireAgentAdmin();
     CreateAgentProfileCommand command =
         new CreateAgentProfileCommand(
             request.name(),
@@ -138,6 +152,22 @@ public class AgentProfileController {
             request.extraMcpServersJson(),
             request.limitsJson(),
             request.autoPostOutput());
+    if (request.projectId() != null
+        || request.clientKey() != null
+        || Boolean.TRUE.equals(request.personal())) {
+      if (request.clientKey() == null
+          || request.projectId() == null
+          || request.projectId().isBlank()) {
+        throw new BizException(CommonErrorCode.COMMON_4000, "工作空间 Bot 需要 projectId 和 clientKey");
+      }
+      var scope =
+          new AgentProfileDto.Scope(
+              request.projectId(),
+              request.clientKey(),
+              Boolean.TRUE.equals(request.personal()) ? principal.userId() : null);
+      checkScope(scope, principal.userId(), true);
+      return ApiResponse.ok(agentService.createProfile(command, scope));
+    }
     return ApiResponse.ok(agentService.createProfile(command));
   }
 
@@ -151,7 +181,7 @@ public class AgentProfileController {
   @PatchMapping({"/agents/{id}", "/agent-definitions/{id}"})
   public ApiResponse<AgentProfileDto> updateProfile(
       @PathVariable("id") String id, @Valid @RequestBody UpdateAgentProfileRequest request) {
-    requireAgentAdmin();
+    requireProfileAccess(id, true);
     UpdateAgentProfileCommand command =
         new UpdateAgentProfileCommand(
             request.name(), request.description(), request.avatarUrl(), request.expectedVersion());
@@ -168,7 +198,7 @@ public class AgentProfileController {
    */
   @GetMapping({"/agents/{id}/policy", "/agent-definitions/{id}/policy"})
   public ApiResponse<Map<String, String>> getToolPolicy(@PathVariable("id") String id) {
-    currentUserResolver.requireCurrentUser();
+    requireProfileAccess(id, false);
     String policyJson = agentService.getToolPolicyJson(id);
     return ApiResponse.ok(Map.of("agentId", id, "toolPolicyJson", policyJson));
   }
@@ -183,7 +213,7 @@ public class AgentProfileController {
   @PatchMapping({"/agents/{id}/policy", "/agent-definitions/{id}/policy"})
   public ApiResponse<AgentProfileDto> updateToolPolicy(
       @PathVariable("id") String id, @Valid @RequestBody UpdateAgentPolicyRequest request) {
-    requireAgentAdmin();
+    requireProfileAccess(id, true);
     return ApiResponse.ok(
         agentService.updateToolPolicy(
             id, request.toolPolicyJson(), request.changeNote(), request.expectedVersion()));
@@ -201,7 +231,7 @@ public class AgentProfileController {
   @PostMapping({"/agents/{id}/versions", "/agent-definitions/{id}/versions"})
   public ApiResponse<AgentProfileDto> createVersion(
       @PathVariable("id") String id, @Valid @RequestBody CreateAgentVersionRequest request) {
-    requireAgentAdmin();
+    requireProfileAccess(id, true);
     CreateAgentVersionCommand command =
         new CreateAgentVersionCommand(
             request.model(),
@@ -223,7 +253,7 @@ public class AgentProfileController {
    */
   @GetMapping({"/agents/{id}/versions", "/agent-definitions/{id}/versions"})
   public ApiResponse<List<AgentVersionDto>> listVersions(@PathVariable("id") String id) {
-    requireAgentAdmin();
+    requireProfileAccess(id, true);
     return ApiResponse.ok(agentService.listVersions(id));
   }
 
@@ -238,7 +268,9 @@ public class AgentProfileController {
   public ApiResponse<AgentProfileDto> copyProfile(
       @PathVariable("id") String id,
       @RequestParam(name = "name", required = false) String newName) {
-    requireAgentAdmin();
+    requireProfileAccess(id, true);
+    if (agentService.scope(id) != null)
+      throw new BizException(CommonErrorCode.COMMON_4030, "请在原工作空间内复制 Agent");
     return ApiResponse.ok(agentService.copyProfile(id, newName));
   }
 
@@ -250,7 +282,7 @@ public class AgentProfileController {
    */
   @PostMapping({"/agents/{id}:disable", "/agent-definitions/{id}:disable"})
   public ApiResponse<AgentProfileDto> disableProfile(@PathVariable("id") String id) {
-    requireAgentAdmin();
+    requireProfileAccess(id, true);
     return ApiResponse.ok(agentService.setProfileStatus(id, AgentProfileStatus.DISABLED));
   }
 
@@ -262,7 +294,7 @@ public class AgentProfileController {
    */
   @PostMapping({"/agents/{id}:enable", "/agent-definitions/{id}:enable"})
   public ApiResponse<AgentProfileDto> enableProfile(@PathVariable("id") String id) {
-    requireAgentAdmin();
+    requireProfileAccess(id, true);
     return ApiResponse.ok(agentService.setProfileStatus(id, AgentProfileStatus.ACTIVE));
   }
 
@@ -292,6 +324,26 @@ public class AgentProfileController {
       @PathVariable("ruleId") String ruleId) {
     TeamsPrincipal principal = currentUserResolver.requireCurrentUser();
     return ApiResponse.ok(agentService.revokeSessionRule(ruleId, principal.userId()));
+  }
+
+  private TeamsPrincipal requireProfileAccess(String id, boolean write) {
+    TeamsPrincipal principal =
+        write ? requireAgentAdmin() : currentUserResolver.requireCurrentUser();
+    AgentProfileDto.Scope scope = agentService.scope(id);
+    if (scope != null) checkScope(scope, principal.userId(), write);
+    return principal;
+  }
+
+  private void checkScope(AgentProfileDto.Scope scope, String user, boolean write) {
+    String project = scope.projectId();
+    if (!scope.visibleTo(project, user)
+        || !projects.isProjectMember(project, user)
+        || (write
+            && scope.privateUserId() == null
+            && !projects.hasProjectAdminRole(project, user))) {
+      throw new BizException(CommonErrorCode.COMMON_4030);
+    }
+    if (write) projects.requireActiveProject(project);
   }
 
   private TeamsPrincipal requireAgentAdmin() {

@@ -15,6 +15,16 @@ import org.apache.ibatis.annotations.Update;
 public interface HumanTodoMapper extends BaseMapper<HumanTodoEntity> {
   @org.apache.ibatis.annotations.Select(
       """
+     <script>
+     select count(distinct activation_id) from ap_human_todo
+      where kind='PERMISSION_APPROVAL' and status='OPEN' and is_delete=0 and activation_id in
+      <foreach item="id" collection="ids" open="(" separator="," close=")">#{id}</foreach>
+     </script>
+     """)
+  long pendingPermissions(@Param("ids") java.util.List<String> ids);
+
+  @org.apache.ibatis.annotations.Select(
+      """
     select * from ap_human_todo where activation_id=#{id} and is_delete=0 and kind='PERMISSION_APPROVAL'
     order by create_time,id for update
     """)
