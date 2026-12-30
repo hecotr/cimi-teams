@@ -1,3 +1,9 @@
+import { SharedDirectory, JoinRequests } from './live/WorkspaceSharing'
+import { RuntimeActivity } from './live/RuntimeActivity'
+import { live, seeded, standalone } from './live/api'
+import { ServiceStatus } from './live/ServiceStatus'
+import { GovernanceMonitor } from './live/GovernanceMonitor'
+import { GovernancePermissions } from './live/GovernancePermissions'
 import React, { useState } from 'react'
 import {
   Archive,
@@ -246,7 +252,7 @@ function TeamCreator({ close, from, editing }) {
   const cancel = useDiscard([spec, firstMember], close)
   const change = (key) => (value) => set((prev) => ({ ...prev, [key]: value }))
   const source = from?.id ? from : spec.template ? templateTeam : null
-  const bots = (source?.bots || []).filter((b) => b.status === '已启用' && b.scope !== 'private')
+  const bots = live && !db.allowAgentCreation ? [] : (source?.bots || []).filter((b) => b.status === '已启用' && b.scope !== 'private')
   const duplicate = db.teams.some(
     (g) => g.name === spec.name.trim() && !g.removed && (!editing || g.id !== from.id),
   )
@@ -269,8 +275,11 @@ function TeamCreator({ close, from, editing }) {
       status: draft ? '草稿' : '已启用',
       main: 'cimi',
     })
-    if (firstMember.trim())
-      group.members.push({ id: uid(), name: firstMember.trim(), role: 'member', job: '协作成员' })
+    if (firstMember.trim()) {
+      const invited = { id: uid(), name: firstMember.trim(), role: 'member', job: '协作成员' }
+      if (live) group.invites = [invited]
+      else group.members.push(invited)
+    }
     group.bots = [...group.bots.filter((b) => b.id === 'cimi'), ...bots.filter((b) => b.id !== 'cimi')].map(
       (b) => ({
         id: b.id,
@@ -372,7 +381,7 @@ function TeamCreator({ close, from, editing }) {
               placeholder="描述工作空间要处理的工作，可据此推荐初始配置"
             />
           </Field>
-          {!from?.id && (
+          {!from?.id && (!live || db.allowAgentCreation) && (
             <div className="between wrap">
               <div className="subtle">可编辑建议的名称、成员和规则</div>
               <Btn size="sm" onClick={suggest}>
@@ -386,14 +395,14 @@ function TeamCreator({ close, from, editing }) {
                 <input disabled value={from.name} />
               ) : (
                 <Options
-                  values={{ '': '空白工作空间', design: '产品与研发协作' }}
+                  values={live && !db.allowAgentCreation ? { '': '空白工作空间' } : { '': '空白工作空间', design: '产品与研发协作' }}
                   value={spec.template}
                   onChange={(v) => set({ ...spec, template: v, main: v ? 'cimi' : '' })}
                 />
               )}
             </Field>
             <Field label="私人助理">
-              <input disabled value="Main Bot · 工作记录按空间隔离" />
+              <input disabled value={live && !db.allowAgentCreation ? '创建后按权限绑定' : 'Main Bot · 工作记录按空间隔离'} />
             </Field>
           </div>
           <Field label="工作空间规则">
@@ -407,7 +416,7 @@ function TeamCreator({ close, from, editing }) {
               value={firstMember}
               onChange={invite}
               maxLength={30}
-              placeholder="输入模拟成员姓名，也可稍后添加"
+              placeholder={standalone ? '输入账号或唯一姓名，也可稍后邀请' : '输入模拟成员姓名，也可稍后添加'}
             />
           </Field>
           <div className="grid2">
@@ -418,7 +427,7 @@ function TeamCreator({ close, from, editing }) {
                 onChange={change('defaultAuth')}
               />
             </Field>
-            <Field label="预算上限（模拟点）">
+            <Field label={standalone ? '工作空间规划额度（仅用于任务分配）' : '预算上限（模拟点）'}>
               <Text required type="number" min="1" value={spec.budget} onChange={change('budget')} />
             </Field>
           </div>
@@ -435,17 +444,17 @@ function TeamCreator({ close, from, editing }) {
                 '仅所有者，可稍后邀请成员'}
             </dd>
             <dt>Main Bot</dt>
-            <dd>私人助理 · 保留个人偏好</dd>
+            <dd>{live && !db.allowAgentCreation ? '不复制 Bot、团队、成员、消息或授权，创建后需重新绑定。' : '私人助理 · 保留个人偏好'}</dd>
             <dt>规则</dt>
             <dd>{spec.rules}</dd>
             <dt>可见范围</dt>
             <dd>
-              成员可见 · {spec.defaultAuth} · {spec.budget} 模拟点
+              成员可见 · {spec.defaultAuth} · {spec.budget} {standalone ? '规划额度' : '模拟点'}
             </dd>
           </dl>
           <Note>
             {source
-              ? '仅复用职责与小队组合。私聊、任务、文件、原工作空间成员和个人授权不会复制。新 Bot 初始仅提供建议。'
+              ? live && !db.allowAgentCreation ? '仅复制工作空间用途、规则和规划额度。私聊、任务、成员、授权和文件留在原空间。' : '仅复用职责与小队组合。私聊、任务、文件、原工作空间成员和个人授权不会复制。新 Bot 初始仅提供建议。'
               : '工作空间资料默认仅成员可见。可在工作空间设置中邀请成员。'}
           </Note>
         </div>
@@ -467,7 +476,7 @@ function TeamHub() {
     tab === '模板'
       ? templates
       : tab === '组织共享'
-        ? [
+        ? standalone ? hidden : [
             ...hidden,
             {
               id: 'catalog-legal',
@@ -510,110 +519,126 @@ function TeamHub() {
     >
       <div className="stack">
         <div className="adm-toolbar">
-          <Tabs value={tab} onChange={setTab} items={['我的工作空间', '组织共享', '模板', '已归档']} />
+          <Tabs
+            value={tab}
+            onChange={setTab}
+            items={[
+              '我的工作空间',
+              '组织共享',
+              ...(!live || db.allowAgentCreation ? ['模板'] : []),
+              '已归档',
+            ]}
+          />
           <Search value={q} onChange={setQ} placeholder="搜索工作空间" />
         </div>
-        <div>
-          {filtered.map((g) => {
-            const shared = tab === '组织共享',
-              template = tab === '模板',
-              canManage = !template && !shared && hasAccess(g, user)
-            const pending = t.requests?.some((r) => r.teamId === g.id && r.userId === user.id)
-            const body = (
-              <>
-                <div className="adm-stamp">
-                  {template ? <Layers size={21} /> : shared ? <LockKeyhole size={20} /> : <Users size={21} />}
-                </div>
-                <Info
-                  title={g.name}
-                  desc={
-                    template || shared
-                      ? g.description
-                      : [
-                          g.description || '未填写工作空间用途',
-                          g.members.length + ' 人',
-                          g.bots.length + ' 个 Bot',
-                          g.rooms.length + ' 个小队',
-                        ].join(' · ')
-                  }
-                >
-                  {g.id === t.id ? <span className="adm-current">当前工作空间</span> : null}
-                  {!shared && !template && g.status !== '已启用' && <Status value={g.status} />}
-                </Info>
-              </>
-            )
-            return (
-              <div key={g.id || g.name} className="adm-line">
-                {template || shared || g.status !== '已启用' ? (
-                  <div className="adm-row-main">{body}</div>
-                ) : (
-                  <button
-                    className="adm-row-main"
-                    onClick={() => (g.id === t.id ? go('settings') : switchTeam(g.id))}
-                  >
-                    {body}
-                  </button>
-                )}
-                <div className="row wrap">
-                  {template ? (
-                    !viewer && <Btn onClick={() => setForm(g)}>使用模板</Btn>
-                  ) : shared ? (
-                    <Btn
-                      disabled={pending}
-                      onClick={() =>
-                        ask(
-                          '申请受邀访问',
-                          '只申请工作空间接入资格。审批通过后仍须逐项获得资源授权。此操作仅在本地记录。',
-                          () => {
-                            commit(
-                              (team) => team.requests.push({ teamId: g.id, userId: user.id, time: now() }),
-                              '申请访问共享工作空间',
-                            )
-                            setRequested(true)
-                          },
-                          '提交申请',
-                        )
+        {standalone && tab === '组织共享' ? (
+          <SharedDirectory query={q} />
+        ) : (
+          <>
+            <div>
+              {filtered.map((g) => {
+                const shared = tab === '组织共享',
+                  template = tab === '模板',
+                  canManage = !template && !shared && hasAccess(g, user)
+                const pending = t.requests?.some((r) => r.teamId === g.id && r.userId === user.id)
+                const body = (
+                  <>
+                    <div className="adm-stamp">
+                      {template ? <Layers size={21} /> : shared ? <LockKeyhole size={20} /> : <Users size={21} />}
+                    </div>
+                    <Info
+                      title={g.name}
+                      desc={
+                        template || shared
+                          ? g.description
+                          : [
+                              g.description || '未填写工作空间用途',
+                              g.members.length + ' 人',
+                              g.bots.length + ' 个 Bot',
+                              g.rooms.length + ' 个小队',
+                            ].join(' · ')
                       }
                     >
-                      {pending ? '已申请' : '申请访问'}
-                    </Btn>
-                  ) : (
-                    <>
-                      <IconBtn
-                        label={g.starred ? '取消收藏' : '收藏工作空间'}
-                        icon={Star}
-                        className={g.starred ? 'adm-star' : ''}
-                        onClick={() =>
-                          commit(() => {
-                            g.starred = !g.starred
-                          })
-                        }
-                      />
-                      {!viewer && canManage && (
-                        <IconBtn icon={Copy} label="复制工作空间" onClick={() => setForm(g)} />
-                      )}
-                      {g.status === '草稿' && canManage && (
-                        <Btn onClick={() => setForm({ draft: g })}>继续编辑</Btn>
-                      )}
-                      {g.status !== '已启用' && canManage ? (
-                        <Btn onClick={() => restore(g)}>启用</Btn>
-                      ) : g.id === t.id ? (
-                        <Btn onClick={() => go('settings')}>管理</Btn>
+                      {g.id === t.id ? <span className="adm-current">当前工作空间</span> : null}
+                      {!shared && !template && g.status !== '已启用' && <Status value={g.status} />}
+                    </Info>
+                  </>
+                )
+                return (
+                  <div key={g.id || g.name} className="adm-line">
+                    {template || shared || g.status !== '已启用' ? (
+                      <div className="adm-row-main">{body}</div>
+                    ) : (
+                      <button
+                        className="adm-row-main"
+                        onClick={() => (g.id === t.id ? go('settings') : switchTeam(g.id))}
+                      >
+                        {body}
+                      </button>
+                    )}
+                    <div className="row wrap">
+                      {template ? (
+                        !viewer &&
+                        (!live || db.allowAgentCreation) && <Btn onClick={() => setForm(g)}>使用模板</Btn>
+                      ) : shared ? (
+                        <Btn
+                          disabled={pending}
+                          onClick={() =>
+                            ask(
+                              '申请受邀访问',
+                              '只申请工作空间接入资格。审批通过后仍须逐项获得资源授权。此操作仅在本地记录。',
+                              () => {
+                                commit(
+                                  (team) => team.requests.push({ teamId: g.id, userId: user.id, time: now() }),
+                                  '申请访问共享工作空间',
+                                )
+                                setRequested(true)
+                              },
+                              '提交申请',
+                            )
+                          }
+                        >
+                          {pending ? '已申请' : '申请访问'}
+                        </Btn>
                       ) : (
-                        <Btn onClick={() => switchTeam(g.id)}>进入</Btn>
+                        <>
+                          <IconBtn
+                            label={g.starred ? '取消收藏' : '收藏工作空间'}
+                            icon={Star}
+                            className={g.starred ? 'adm-star' : ''}
+                            onClick={() =>
+                              commit(() => {
+                                g.starred = !g.starred
+                              })
+                            }
+                          />
+                          {!viewer && canManage && (
+                            <IconBtn icon={Copy} label="复制工作空间" onClick={() => setForm(g)} />
+                          )}
+                          {g.status === '草稿' && canManage && (
+                            <Btn onClick={() => setForm({ draft: g })}>继续编辑</Btn>
+                          )}
+                          {g.status !== '已启用' && canManage ? (
+                            <Btn onClick={() => restore(g)}>启用</Btn>
+                          ) : g.id === t.id ? (
+                            <Btn onClick={() => go('settings')}>管理</Btn>
+                          ) : (
+                            <Btn onClick={() => switchTeam(g.id)}>进入</Btn>
+                          )}
+                        </>
                       )}
-                    </>
-                  )}
-                </div>
-              </div>
-            )
-          })}
-          {!filtered.length && <EmptyResults />}
-        </div>
-        {tab === '组织共享' && (
-          <Note>
-            {requested ? '申请已保存在本地。外部审批服务尚未接入。' : '仅展示已允许在组织内申请的工作空间。'}
-          </Note>
+                    </div>
+                  </div>
+                )
+              })}
+              {!filtered.length && <EmptyResults />}
+            </div>
+            {tab === '组织共享' && (
+              <Note>
+                {requested ? '申请已保存在本地。外部审批服务尚未接入。' : '仅展示已允许在组织内申请的工作空间。'}
+              </Note>
+            )}
+          </>
         )}
         {tab === '模板' && <Note>模板不携带会话、文件、密钥、成员授权和在途任务。</Note>}
       </div>
@@ -764,7 +789,7 @@ function MemberForm({ member, close }) {
                   disabled={!!member}
                   value={edit.name}
                   onChange={change('name')}
-                  placeholder="输入模拟成员姓名"
+                  placeholder={live ? '输入唯一的姓名或工号' : '输入模拟成员姓名'}
                 />
               </Field>
               <Field label="职责">
@@ -783,7 +808,10 @@ function MemberForm({ member, close }) {
               标记为临时成员
             </label>
             <Note>
-              此操作仅新增本地示例身份，不发送邀请。成员可使用获准的 Bot 与小队，观察员仅能阅读公开工作。
+              {live
+                ? !member && '对方接受工作空间邀请后才能加入。'
+                : '此操作仅新增本地示例身份，不发送邀请。'}
+              成员可使用获准的 Bot 与小队，观察员仅能阅读公开工作。
             </Note>
             {canRemove && (
               <div className="between wrap">
@@ -980,6 +1008,9 @@ function Settings() {
             <dd>{t.rules || '未设置'}</dd>
           </dl>
         </Section>
+        {standalone && canEdit && t.remoteId && t.status === '已启用' && t.groupAccess === '组织内可申请' && (
+          <JoinRequests key={t.remoteId} workspace={t} />
+        )}
         <Section
           title={'工作空间成员 · ' + t.members.length}
           action={
@@ -995,14 +1026,14 @@ function Settings() {
               <div className="adm-line" key={m.id}>
                 <Info title={m.name} desc={roles[m.role] + ' · 等待接受'} />
                 <div className="row wrap">
-                  {['模拟接受', '撤回邀请'].map((action, i) => (
+                  {(live ? ['撤回邀请'] : ['模拟接受', '撤回邀请']).map((action) => (
                     <Btn
                       key={action}
                       size="sm"
                       onClick={() =>
                         commit(
                           () => {
-                            if (!i) t.members.push({ ...m, job: m.job || '受邀成员' })
+                            if (action === '模拟接受') t.members.push({ ...m, job: m.job || '受邀成员' })
                             t.invites = t.invites.filter((x) => x.id !== m.id)
                           },
                           action + ' · ' + m.name,
@@ -1454,7 +1485,8 @@ function PublishForm({ service, close, source }) {
       ? {
           ...service,
           version: nextVersion(service.version),
-          kind: Object.keys(labels).find((k) => labels[k] === service.type),
+          kind:
+            service.type === '小队' ? 'room' : Object.keys(labels).find((k) => labels[k] === service.type),
         }
       : {
           kind: sourceObj ? (sourceObj.members ? 'room' : 'bot') : 'team',
@@ -1888,7 +1920,22 @@ function Delegation({ job }) {
     </div>
   )
 }
+import { nativeHandoffs, TeamHandoffServices } from './live/TeamHandoff.jsx'
+import { TaskAssistance } from './live/TeamHandoffHelpers.jsx'
+
 function Services() {
+  const { t, id, viewer } = useApp()
+  if (!nativeHandoffs) return <ReviewServices />
+  const job = pick(t.tasks, id)
+  return (
+    <div className="stack">
+      {!job && !viewer && t.remoteId && <TaskAssistance key={t.remoteId} t={t} />}
+      <TeamHandoffServices key={id} t={t} job={job} roomId={id} />
+    </div>
+  )
+}
+
+function ReviewServices() {
   const { t, user, admin, viewer, id } = useApp()
   const job = pick(t.tasks, id)
   const [tab, select] = useState('已发布入口')
@@ -2292,7 +2339,7 @@ function BudgetForm({ close }) {
       footer={<Actions close={close} onSave={apply} disabled={invalid} />}
     >
       <div className="stack">
-        {field('budget', '工作空间预算上限（模拟点）')}
+        {field('budget', standalone ? '工作空间规划额度' : '工作空间预算上限（模拟点）')}
         <div className="grid2">
           {field('maxParallel', '最大并发工作数')}
           {field('maxSteps', '任务步骤与重试上限')}
@@ -2321,7 +2368,7 @@ function inRange(date, range) {
 function Monitor() {
   const { t, viewer, admin } = useApp()
   const [budget, setBudget] = useState(false)
-  const [tab, change] = useState('运行活动')
+  const [tab, change] = useState(live ? '执行记录' : '运行活动')
   const [filter, choose] = useState('全部成员'),
     [q, search] = useState(''),
     [period, range] = useState('全部时间')
@@ -2437,77 +2484,87 @@ function Monitor() {
         )}
       </Section>
       <div className="stack">
-        <div className="between wrap">
-          <Tabs value={tab} onChange={change} items={['运行活动', '异常与恢复', '交付效能']} />
+        <div className="between wrap monitor-tabs">
+          <Tabs
+            value={tab}
+            onChange={change}
+            items={[...(live ? ['执行记录'] : []), '运行活动', '异常与恢复', '交付效能']}
+          />
           <Btn icon={CircleHelp} variant="ghost" onClick={() => help(true)}>
             统计口径
           </Btn>
         </div>
-        <div className="adm-toolbar">
-          <Search value={q} onChange={search} placeholder="搜索任务或事件" />
-          <div className="adm-options">
-            <Options
-              label="工作成员或小队"
-              value={filter}
-              onChange={choose}
-              values={{
-                全部成员: '全部成员与小队',
-                ...Object.fromEntries([...t.members, ...t.rooms, ...t.bots].map((x) => [x.id, x.name])),
-              }}
-            />
-            <Options
-              label="按协作版本筛选"
-              value={version}
-              onChange={setVersion}
-              values={['全部版本', ...new Set(visible.map((j) => 'v' + (j.policy?.version || '1.0')))]}
-            />
-            <Options
-              label="按更新时间筛选"
-              value={period}
-              onChange={range}
-              values={['全部时间', '今天', '近 7 天', '近 30 天']}
-            />
-          </div>
-        </div>
-        {tab === '交付效能' ? (
-          <div>
-            {stats.map(([k, v, d]) => (
-              <div className="adm-line" key={k}>
-                <Info title={k} desc={d} />
-                <strong>{v}</strong>
-              </div>
-            ))}
-          </div>
+        {tab === '执行记录' ? (
+          <RuntimeActivity t={t} />
         ) : (
-          <div>
-            {list.map((j) => (
-              <button
-                className="adm-job"
-                key={j.id}
-                onClick={() => openTeamTask(t.tasks.find((q) => q.id === j.id))}
-              >
-                <Avatar id={j.executor} size={30} />
-                <Info title={j.title} desc={j.issue || j.events[0]?.text || person(t, j.executor).name} />
-                <div className="adm-job-info">
-                  <Status value={j.status} />
-                  <span className="subtle">{j.spent ?? '未知'} 点</span>
-                  <time>{j.updated}</time>
-                </div>
-                <ChevronRight size={16} />
-              </button>
-            ))}
-            {!list.length && (
-              <Empty
-                title={tab === '异常与恢复' ? '没有匹配的异常工作' : '没有匹配的活动记录'}
-                icon={ShieldCheck}
-              />
+          <>
+            <div className="adm-toolbar">
+              <Search value={q} onChange={search} placeholder="搜索任务或事件" />
+              <div className="adm-options">
+                <Options
+                  label="工作成员或小队"
+                  value={filter}
+                  onChange={choose}
+                  values={{
+                    全部成员: '全部成员与小队',
+                    ...Object.fromEntries([...t.members, ...t.rooms, ...t.bots].map((x) => [x.id, x.name])),
+                  }}
+                />
+                <Options
+                  label="按协作版本筛选"
+                  value={version}
+                  onChange={setVersion}
+                  values={['全部版本', ...new Set(visible.map((j) => 'v' + (j.policy?.version || '1.0')))]}
+                />
+                <Options
+                  label="按更新时间筛选"
+                  value={period}
+                  onChange={range}
+                  values={['全部时间', '今天', '近 7 天', '近 30 天']}
+                />
+              </div>
+            </div>
+            {tab === '交付效能' ? (
+              <div>
+                {stats.map(([k, v, d]) => (
+                  <div className="adm-line" key={k}>
+                    <Info title={k} desc={d} />
+                    <strong>{v}</strong>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div>
+                {list.map((j) => (
+                  <button
+                    className="adm-job"
+                    key={j.id}
+                    onClick={() => openTeamTask(t.tasks.find((q) => q.id === j.id))}
+                  >
+                    <Avatar id={j.executor} size={30} />
+                    <Info title={j.title} desc={j.issue || j.events[0]?.text || person(t, j.executor).name} />
+                    <div className="adm-job-info">
+                      <Status value={j.status} />
+                      <span className="subtle">{j.spent ?? '未知'} 点</span>
+                      <time>{j.updated}</time>
+                    </div>
+                    <ChevronRight size={16} />
+                  </button>
+                ))}
+                {!list.length && (
+                  <Empty
+                    title={tab === '异常与恢复' ? '没有匹配的异常工作' : '没有匹配的活动记录'}
+                    icon={ShieldCheck}
+                  />
+                )}
+              </div>
             )}
-          </div>
+            <Note>
+              基于当前身份可见的 {jobs.length} 项{live ? '' : '模拟'}
+              任务，按最近更新时间筛选。记录缺失时显示未知，执行耗时与实际外部费用未接入。
+            </Note>
+          </>
         )}
-        <Note>
-          基于当前身份可见的 {jobs.length}{' '}
-          项模拟任务，按最近更新时间筛选。记录缺失时显示未知，执行耗时与实际外部费用未接入。
-        </Note>
       </div>
       {budget && <BudgetForm close={() => setBudget(false)} />}
       {explain && (
@@ -2535,10 +2592,10 @@ export default function Admin() {
   const View =
     {
       settings: Settings,
-      permissions: Permissions,
+      permissions: live && !seeded ? GovernancePermissions : Permissions,
       services: Services,
-      environments: Environments,
-      monitor: Monitor,
+      environments: standalone ? ServiceStatus : Environments,
+      monitor: live && !seeded ? GovernanceMonitor : Monitor,
     }[page] || Settings
   return (
     <Page

@@ -1,3 +1,4 @@
+import { live, standalone } from './live/api.js'
 import {
   uid,
   now,
@@ -11,6 +12,26 @@ import {
 } from './store.js'
 
 export const terminal = (q) => ['已完成', '已取消'].includes(q.status)
+export const connectedTask = (q) => live && !q.sample
+
+export function queueTask(q, kind, fields = {}) {
+  if (q.pendingTask) return
+  q.pendingTask = { kind, ...fields }
+  delete q.syncError
+}
+
+export function taskAction(q, kind, fields) {
+  commit(() => queueTask(q, kind, fields))
+}
+
+export function queueCreation(q) {
+  queueTask(q, 'create', {
+    start: q.status === '执行中',
+    approval: q.status === '待审批',
+  })
+  q.status = '创建中'
+}
+
 export const currentArtifact = (t, q) => t.artifacts.find((a) => a.taskId === q.id)
 
 // Times in the prototype only include MM-DD and HH:mm. Handle the Dec/Jan boundary.
@@ -91,6 +112,7 @@ export const issueFor = (q) =>
   ''
 export function needsAttention(q) {
   const { user, viewer } = getApp()
+  if (q.remoteId && ['待审批', '待验收'].includes(q.status) && !q.attentionUser) return false
   return (
     !!user &&
     !viewer &&
@@ -144,7 +166,13 @@ export function guard(t, q, step = false) {
     return '可用预算不足，请调整任务或工作空间预算'
   if ((t.maxSteps && q.nodes.length > t.maxSteps) || q.attempts > (t.maxSteps || 20))
     return '已达到工作空间步骤上限，请调整计划'
-  if (t.maxParallel && t.tasks.filter((x) => x.id !== q.id && x.status === '执行中').length >= t.maxParallel)
+  // The prototype counts open tasks. In production the scheduler counts active turns at dispatch.
+  if (
+    !standalone &&
+    !step &&
+    t.maxParallel &&
+    t.tasks.filter((x) => x.id !== q.id && x.status === '执行中').length >= t.maxParallel
+  )
     return '已达到工作空间并发上限'
   return ''
 }
@@ -219,7 +247,7 @@ export function plan(t, q) {
     nodes.push({
       id: uid(),
       title,
-      assignee: ids[i % ids.length] || q.executor,
+      assignee: ids[i % ids.length] || (isRoom(t, q.executor) ? q.owner : q.executor),
       criteria: i === titles.length - 1 ? q.criteria : '形成可追溯的' + title + '记录',
       done: false,
       deps: !i
@@ -276,11 +304,14 @@ export function createTask(t, data) {
     rule: policy.rule,
   }
   q.nodes = plan(t, q)
+  if (live && (t.seedWork || t.tasks.some((parent) => parent.id === q.parentId && parent.sample)))
+    q.sample = true
   q.planPending = data.status !== '待开始' && data.status !== '草稿' && needsPlan(q)
   if (!['待开始', '草稿'].includes(data.status)) launch(t, q)
   if (data.status && ['草稿', '待开始', '已取消', '失败', '已阻塞', '等待中'].includes(data.status))
     setStatus(q, data.status, data.issue)
-  event(q, '从' + q.source + '创建任务 · ' + q.status, q.owner || t.owner)
+  if (connectedTask(q) && q.status !== '草稿') queueCreation(q)
+  else event(q, '从' + q.source + '创建任务 · ' + q.status, q.owner || t.owner)
   t.tasks.unshift(q)
   if (!t.seedWork && q.status !== '草稿') ensureTaskConversation(t, q)
   return q
@@ -289,6 +320,12 @@ export function submitFile(t, taskId, data = {}) {
   const q = t.tasks.find((x) => x.id === taskId)
   if (!q || q.status !== '执行中' || guard(t, q, true)) return null
   if (q.nodes.some((n) => !n.done && waitingFor(q, n))) return null
+  if (connectedTask(q)) {
+    if (q.pendingTask || (!data.content && !data.binary) || !q.remoteId) return null
+    const item = { ...data, id: uid(), title: data.title || q.title }
+    queueTask(q, 'submit', { items: [item], note: data.sourceFile || q.criteria })
+    return item
+  }
   const prev = currentArtifact(t, q)
   const series = taskId + ':' + (data.title || 'main')
   const prior = t.artifacts.find(
@@ -656,6 +693,7 @@ export function ensureTaskConversation(t, q) {
       mode: q.mode,
     }
     t.sessions.push(s)
+    if (connectedTask(q)) return s
     appendMessage(s, q.owner, q.title)
     const plan = q.nodes.map((n) => person(t, n.assignee).name + '负责' + n.title).join('，')
     appendMessage(
@@ -702,6 +740,23 @@ export function handleTaskMessage(t, q, s, m) {
   const split = /拆为子任务|拆成子任务|委托.{0,8}团队|交给平台/.test(text)
   const improve = /以后|下次|记住|别再/.test(text)
   if (!progress && !changes && !ctrl && !help && !split && !improve) return false
+  if (connectedTask(q)) {
+    if (changes && !terminal(q))
+      commit(() => {
+        q.changeProposal = { id: m.id, text: changes, by: user.id, time: now() }
+      })
+    if (!mayEdit || !ctrl) return !!changes
+    if (/^(暂停|停止执行)$/.test(text) && q.status === '执行中') taskAction(q, 'pause')
+    else if (/^(恢复|继续执行)$/.test(text) && q.status === '已暂停') taskAction(q, 'resume')
+    else if (/^(开始执行|立即执行|确认计划|同意计划)$/.test(text) && q.status === '待开始') {
+      if (needsPlan(q) && !q.planPending)
+        commit(() => {
+          q.planPending = true
+        })
+      else taskAction(q, 'start')
+    } else return false
+    return true
+  }
   commit(() => {
     const answer = (msg, tab = 'graph', action = '查看任务图') => announce(t, q, msg, tab, action)
     if (progress) {

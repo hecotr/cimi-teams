@@ -944,3 +944,17 @@ button.wk-nrow:hover {
 .wk-sidebar .wk-action.is-done:not(:has(.wk-inline)) > .grow.stack {
   min-width: 95%;
 }
+
+@media (max-width: 520px) {
+  .wk-selects.row {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .wk-selects.row > select {
+    min-width: 0;
+    text-overflow: ellipsis;
+  }
+  .wk-selects > .wk-toggle {
+    flex-shrink: 0;
+  }
+}

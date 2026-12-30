@@ -1,4 +1,6 @@
 import React, { useState } from 'react'
+import { api, live, standalone } from './live/api'
+import { canManageAgents, incomingInvitations, respondToTeamInvitation } from './live/directory'
 import {
   ArrowRight,
   LayoutGrid,
@@ -40,6 +42,7 @@ import {
   now,
   useApp,
   commit,
+  flushWorkbench,
   openModal,
   ask,
   toast,
@@ -48,19 +51,25 @@ import {
   addDiscussion,
   postToTeam,
 } from './store'
-import { isLive, isRoom, chatLink, canJoin, botVisible } from './conversation'
+import { isLive, isRoom, chatLink, canJoin, botVisible, fromHome } from './conversation'
 import { AgentPicker, MemberSearch, Partners, changeMemberIds, findMember } from './chatV5People'
 import './directory.css'
 
 const toggle = (arr, value) => (arr.includes(value) ? arr.filter((k) => k !== value) : [...arr, value])
 const labels = { bot: 'Bot', room: '团队' }
+
+function canConfigure(t, room, x, admin) {
+  if (room) return x ? x.canManage : admin
+  return canManageAgents(t) && !x?.memberOnly && !x?.global && (!x || x.scope === 'private' || admin)
+}
+
 function DirectoryRow({ x, type }) {
   const { admin, t, viewer, user } = useApp()
   const room = type === 'room',
     active = isLive(x)
   const qs = t.tasks.filter((v) => v.executor === x.id && canSeeTask(v) && v.status === '执行中')
   const join = room && !canJoin(x, user.id)
-  const invited = room && x.invites?.includes(user.id)
+  const invited = !live && room && x.invites?.includes(user.id)
   return (
     <div className="directory-row">
       <button
@@ -129,7 +138,7 @@ function DirectoryRow({ x, type }) {
           <Btn onClick={() => go(chatLink(t, x.id), x.id)}>{room ? '公共讨论' : '开始对话'}</Btn>
         ) : (
           <Btn
-            disabled={!admin || viewer}
+            disabled={viewer || !(live ? canConfigure(t, room, x, admin) : admin)}
             onClick={() =>
               active
                 ? openModal(type, { id: x.id })
@@ -144,7 +153,7 @@ function DirectoryRow({ x, type }) {
   )
 }
 export default function Directory() {
-  const { page, t, viewer, id, user } = useApp()
+  const { page, t, viewer, id, user, admin } = useApp()
   const [cards, layout] = useState(false)
   const [q, search] = useState(''),
     [tab, select] = useState(
@@ -152,6 +161,22 @@ export default function Directory() {
     )
   const bots = page === 'bots',
     type = bots ? 'bot' : 'room'
+  const invites = live && !bots ? incomingInvitations(t) : []
+  const visibleInvites = ['全部', '邀请'].includes(tab)
+    ? invites.filter((i) => i.teamName.toLowerCase().includes(q.toLowerCase()))
+    : []
+  const [responding, setResponding] = useState('')
+  const respond = async (invite, accept) => {
+    setResponding(invite.id)
+    try {
+      await flushWorkbench()
+      await respondToTeamInvitation(invite.id, accept)
+      location.reload()
+    } catch (error) {
+      setResponding('')
+      toast(error.message)
+    }
+  }
   const objects = bots
     ? t.bots
         .filter((b) => botVisible(b, user.id))
@@ -169,7 +194,7 @@ export default function Directory() {
             (tab === '收藏' && x.fav) ||
             (tab === '临时团队' && x.temporary))),
   )
-  const create = !viewer
+  const create = !viewer && (!live || canConfigure(t, !bots, null, admin))
   return (
     <Page
       title={bots ? 'Bots' : 'Teams'}
@@ -180,16 +205,18 @@ export default function Directory() {
           : '每个 Team 有一个公共讨论区。创建任务后，在独立会话里跟进进度和成果。'
       }
       actions={
-        create && (
+        !viewer && (
           <>
             {bots && (
               <Btn icon={UploadCloud} onClick={() => select('Agent Hub')}>
                 引用已有 Agent
               </Btn>
             )}
-            <Btn variant="primary" icon={Plus} onClick={() => openModal(type)}>
-              {bots ? '添加 Bot' : '创建团队'}
-            </Btn>
+            {create && (
+              <Btn variant="primary" icon={Plus} onClick={() => openModal(type)}>
+                {bots ? '添加 Bot' : '创建团队'}
+              </Btn>
+            )}
           </>
         )
       }
@@ -201,7 +228,10 @@ export default function Directory() {
           items={[
             '全部',
             ...(!bots
-              ? ['已加入', ...(t.rooms.some((r) => r.invites?.includes(user.id)) ? ['邀请'] : [])]
+              ? [
+                  '已加入',
+                  ...(invites.length || t.rooms.some((r) => r.invites?.includes(user.id)) ? ['邀请'] : []),
+                ]
               : []),
             '收藏',
             ...(bots ? ['Agent Hub', '草稿'] : ['临时团队', '可用服务']),
@@ -230,6 +260,21 @@ export default function Directory() {
           </div>
         )}
       </div>
+      {visibleInvites.map((invite) => (
+        <div className="list-row" key={invite.id}>
+          <Avatar item={{ name: invite.teamName }} type="room" size={36} />
+          <div className="grow">
+            <strong>{invite.teamName}</strong>
+            <p className="subtle">接受后可以查看团队公共讨论。</p>
+          </div>
+          <Btn size="sm" disabled={!!responding} onClick={() => respond(invite, false)}>
+            拒绝
+          </Btn>
+          <Btn size="sm" disabled={!!responding} variant="primary" onClick={() => respond(invite, true)}>
+            接受邀请
+          </Btn>
+        </div>
+      ))}
       {tab === '可用服务' ? (
         <section className="stack">
           <div className="notice">
@@ -290,7 +335,7 @@ export default function Directory() {
           {list.map((x) => (
             <DirectoryRow key={x.id} x={x} type={type} />
           ))}
-          {!list.length && (
+          {!list.length && !visibleInvites.length && (
             <Empty
               title={q ? '未找到匹配的内容' : '这里暂时没有' + (bots ? ' Bot' : '团队')}
               description={q ? '可以尝试其他关键词。' : '切换筛选条件，或创建新的成员。'}
@@ -317,6 +362,9 @@ export function InfoDialog({ data, close }) {
   const room = isRoom(t, x.id),
     type = room ? 'room' : 'bot',
     active = isLive(x)
+  const manage = live
+    ? canConfigure(t, room, x, admin)
+    : admin || user.id === x.createdBy || user.id === x.owner
   const pending = t.tasks.filter(
     (q) => canSeeTask(q) && q.executor === x.id && !['已取消', '已完成'].includes(q.status),
   )
@@ -353,7 +401,7 @@ export function InfoDialog({ data, close }) {
       width={540}
       footer={
         <>
-          {(admin || user.id === x.createdBy || user.id === x.owner) && !viewer && !x.local && (
+          {manage && !viewer && !x.local && !x.global && (
             <Btn variant="ghost" icon={Settings2} onClick={() => openModal(type, { id: x.id })}>
               {room ? '团队设置' : '编辑 Agent'}
             </Btn>
@@ -393,9 +441,9 @@ export function InfoDialog({ data, close }) {
           <>
             <div className="notice">{x.instructions || x.job}</div>
             <div className="subtle">
-              {x.origin || 'Agent Hub'} · v{x.version} · {x.env === '云端' ? 'Cimi Harness' : x.env} ·{' '}
-              {x.auth || 'A1'}
-              <p>Agent ID　{x.agentId || x.id}</p>
+              {x.origin || 'Agent Hub'} · v{x.version} ·{' '}
+              {x.providerCode || (x.env === '云端' ? 'Cimi Harness' : x.env)} · {x.auth || 'A1'}
+              <p>Agent ID　{x.remoteId || x.agentId || x.id}</p>
               {x.local && <p>本地定义由 Cimi Code 维护，当前设备{t.localOnline ? '在线' : '离线'}。</p>}
             </div>
             <p>{x.skills?.join('　·　') || '未附加技能'}</p>
@@ -429,7 +477,7 @@ export function InfoDialog({ data, close }) {
             )}
           </div>
         )}
-        {(admin || x.createdBy === user.id) && !viewer && (
+        {(live ? manage : admin || x.createdBy === user.id) && !viewer && (
           <div className="row wrap">
             <Btn size="sm" variant="ghost" onClick={() => go('evolution')}>
               改进记录
@@ -448,7 +496,7 @@ export function InfoDialog({ data, close }) {
             <Btn variant="ghost" size="sm" icon={Share2} onClick={() => go('services', x.id)}>
               发布与分享
             </Btn>
-            {active && (
+            {active && !x.global && (
               <Btn variant="ghost" size="sm" icon={Archive} onClick={disable}>
                 {room ? '归档' : '停用'}
               </Btn>
@@ -481,11 +529,67 @@ function saveTemplate(t, type, x) {
   }, '保存模板 ' + name)
   toast('已保存，可在' + (type === 'room' ? '全部 Teams' : '全部 Bot') + ' 的模板中复用')
 }
+const trialService = 'Teams 内置核算 · 本机 Teams 服务'
+
+function DraftTrial() {
+  const [text, setText] = useState('')
+  const [answer, setAnswer] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function run() {
+    if (busy || !text.trim()) return
+    setBusy(true)
+    setAnswer('')
+    setError('')
+    try {
+      const result = await api('/agents:draft-trial', { method: 'POST', body: { text } })
+      setAnswer(result.answer)
+    } catch (e) {
+      setError(e.status ? e.message : '试聊服务暂时不可用，明细已保留，请重试。')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <section className="stack" aria-label="草稿试聊">
+      <Field label="试聊" hint="首行填写「门店,有效订单,退货单」或「订单号,支付流水号,支付状态」，每条明细另起一行。">
+        <textarea
+          aria-label="试聊明细"
+          rows={4}
+          maxLength={8192}
+          placeholder="粘贴带表头的退货台账或支付流水"
+          value={text}
+          disabled={busy}
+          onChange={(e) => {
+            setText(e.target.value)
+            setAnswer('')
+            setError('')
+          }}
+        />
+      </Field>
+      <div className="row wrap">
+        <Btn icon={Play} onClick={run} disabled={busy || !text.trim()}>
+          {busy ? '核算中' : '开始试聊'}
+        </Btn>
+        <span className="subtle">仅用本次明细进行 Teams 内置核算，不读取指令或资源，不保存会话或发布配置。</span>
+      </div>
+      {error && <p role="alert" className="form-err">{error}</p>}
+      {answer && (
+        <div role="status" className="notice" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+          {answer}
+        </div>
+      )}
+    </section>
+  )
+}
+
 export function Builder({ name: type, data, close }) {
   const { t, user, admin, viewer } = useApp()
   const room = type === 'room',
     group = room ? 'rooms' : 'bots'
-  const x = t[group].find((i) => i.id === data.id)
+  const [saving, setSaving] = useState(false)
+  const [pendingId, setPendingId] = useState(data.id)
+  const x = t[group].find((i) => i.id === pendingId)
   const template = data.template || data.initial || {}
   const base = x || template
   const [method, methodTo] = useState(room || x || data.template || data.initial ? 'manual' : '')
@@ -503,7 +607,8 @@ export function Builder({ name: type, data, close }) {
     access: x?.access || (base.draftId ? base.access : []) || [],
     env: base.env || '云端',
     auth: x?.auth || 'A1',
-    model: base.model || '通用模型',
+    model: base.model || (standalone ? 'teams-calculator' : '通用模型'),
+    scope: !room && live && (x || admin) ? base.scope || 'private' : 'private',
     memory: x?.memory || (base.draftId ? base.memory : '') || '仅当前会话',
     strategy: strategies.includes(base.strategy) ? base.strategy : '自动选择',
     partnerIds: x?.partnerIds || [],
@@ -544,12 +649,15 @@ export function Builder({ name: type, data, close }) {
           placeholder={placeholder}
           value={v[key]}
           onChange={(e) => update(key, e.target.value)}
-          maxLength={key === 'name' ? 48 : 200}
+          maxLength={key === 'name' ? 48 : live && key === 'model' ? 128 : 200}
         />
       )}
     </Field>
   )
-  if (viewer || (x && ((!admin && x.owner !== user.id && x.createdBy !== user.id) || x.local)))
+  const manage = live
+    ? canConfigure(t, room, x, admin)
+    : !x || admin || x.owner === user.id || x.createdBy === user.id
+  if (viewer || !manage || x?.local || x?.global)
     return (
       <Page title="没有配置权限" actions={<Btn onClick={close}>返回</Btn>}>
         <p>请联系定义维护者，或到 Cimi Code 管理本地定义。</p>
@@ -557,6 +665,7 @@ export function Builder({ name: type, data, close }) {
     )
   const valid = () => {
     if (!v.name.trim() || !v.job.trim()) return fail('请填写名称和' + (room ? 'Team 用途' : '专业职责'))
+    if (!room && live && !v.model.trim()) return fail('请填写模型标识')
     if (t[group].some((a) => a !== x && a.name === v.name.trim())) return fail('名称已被使用，请换一个名称')
     if (room && !v.members.some((id) => !findMember(t, id).role && isLive(findMember(t, id))))
       return fail('请至少选择一位可用的 Bot')
@@ -590,7 +699,7 @@ export function Builder({ name: type, data, close }) {
     if (valid()) setStep(1)
   }
   const save = () => {
-    const apply = () => {
+    const apply = async () => {
       const item = {
         ...v,
         name: v.name.trim(),
@@ -606,10 +715,14 @@ export function Builder({ name: type, data, close }) {
         delete item.members
         delete item.leader
         delete item.strategy
-        item.origin = x?.origin || 'Agent Hub'
+        item.origin = x?.origin || (live ? '工作空间' : 'Agent Hub')
         item.agentId = x?.agentId || item.id
-        item.scope = x ? x.scope : 'private'
-      } else item.owner = x?.owner || x?.createdBy || user.id
+        item.scope = x ? x.scope : live ? v.scope : 'private'
+      } else {
+        delete item.scope
+        item.owner = x?.owner || x?.createdBy || user.id
+        if (live && !x) item.canManage = true
+      }
       if (x) item.history = [{ ...x, history: undefined }, ...(x.history || [])]
       commit(
         () => {
@@ -624,16 +737,29 @@ export function Builder({ name: type, data, close }) {
               pub.strategy = item.strategy
               pub.response = item.response
             }
-            if (data.shareText) postToTeam(t, item.id, user.id, data.shareText)
+            if (!live && data.shareText) postToTeam(t, item.id, user.id, data.shareText)
           }
         },
         (x ? '修改' : '创建') + labels[type] + ' ' + item.name,
       )
+      if (live) {
+        setPendingId(item.id)
+        setSaving(true)
+        try {
+          await flushWorkbench()
+        } catch (error) {
+          fail(error.message)
+          return
+        } finally {
+          setSaving(false)
+        }
+      }
       close()
-      data.onCreated?.(item)
+      data.onCreated?.(x || item)
+      if (live && room && data.shareText && fromHome(item.id, data.shareText)) return
       go(chatLink(t, item.id), item.id)
     }
-    if (valid()) apply()
+    if (!saving && valid()) apply()
   }
   const skills = [
     ...new Set([
@@ -819,11 +945,14 @@ export function Builder({ name: type, data, close }) {
           ? x
             ? x.name
             : '创建后直接进入公共讨论。成员按任务需要参与。'
-          : 'Agent Hub · 当前为本地模拟。个人创建的 Bot 默认仅自己可用。'
+          : live
+            ? '确认后保存到工作空间。个人创建的 Bot 默认仅自己可用。'
+            : 'Agent Hub · 当前为本地模拟。个人创建的 Bot 默认仅自己可用。'
       }
       actions={
         <Btn
           icon={ArrowLeft}
+          disabled={saving}
           onClick={
             step
               ? () => {
@@ -921,11 +1050,23 @@ export function Builder({ name: type, data, close }) {
                         onChange={(e) => update('instructions', e.target.value)}
                       />
                     </Field>
+                    {live && !x && admin && (
+                      <Field label="Bot 可见范围">
+                        <select value={v.scope} onChange={(event) => update('scope', event.target.value)}>
+                          <option value="private">仅自己</option>
+                          <option value="workspace">工作空间成员</option>
+                        </select>
+                      </Field>
+                    )}
                     <div className="grid2">
-                      {field('model', '模型 · 模拟', ['通用模型', '分析模型', '代码模型'])}
-                      {field('env', '默认执行环境', ['云端', '本地', '混合'])}
+                      {standalone ? <Field label="执行服务"><input readOnly value="Teams 内置核算" /></Field> : field(
+                        'model',
+                        live ? '模型标识' : '模型 · 模拟',
+                        live ? null : ['通用模型', '分析模型', '代码模型'],
+                      )}
+                      {standalone ? <Field label="默认执行环境"><input readOnly value="本机 Teams 服务" /></Field> : field('env', '默认执行环境', ['云端', '本地', '混合'])}
                     </div>
-                    {v.env !== '云端' && !t.localOnline && (
+                    {!standalone && v.env !== '云端' && !t.localOnline && (
                       <p className="notice">本地设备离线。执行时需要等待设备上线并核对授权。</p>
                     )}
                     <h3>技能</h3>
@@ -1049,7 +1190,8 @@ export function Builder({ name: type, data, close }) {
               </>
             ) : (
               <p>
-                {v.env === '云端' ? 'Cimi Harness' : v.env} · {v.model} · {v.skills.length} 项技能
+                {standalone ? trialService : (v.env === '云端' ? 'Cimi Harness' : v.env) + ' · ' + v.model} ·{' '}
+                {v.skills.length} 项技能
               </p>
             )}
             <div className="subtle">保存前可试运行检查，私聊和个人权限不会随配置共享。</div>
@@ -1102,7 +1244,7 @@ export function Builder({ name: type, data, close }) {
           ) : (
             <>
               <p>
-                {v.model} · {v.env} · {v.memory}
+                {standalone ? trialService : v.model + ' · ' + v.env} · {v.memory}
               </p>
               <p>{v.skills.join('、') || '未附加技能'}</p>
             </>
@@ -1116,7 +1258,7 @@ export function Builder({ name: type, data, close }) {
               .join('、') || '未引用额外资源'}
           </p>
           {data.shareText && <blockquote>{data.shareText}</blockquote>}
-          {!room && (
+          {!standalone && !room && (
             <Field label="试聊">
               <input
                 value={sample}
@@ -1127,12 +1269,20 @@ export function Builder({ name: type, data, close }) {
               />
             </Field>
           )}
-          <div>
-            <Btn icon={Play} onClick={() => tryRun(true)}>
-              {room ? '试运行配置' : '开始试聊'}
-            </Btn>
-          </div>
-          {test && (
+          {standalone ? (
+            room ? (
+              <p className="notice">保存后可进入公共讨论提交真实数据，核对本次执行的记录与回复。当前服务支持退货率计算、支付对账和任务查询。</p>
+            ) : (
+              <DraftTrial />
+            )
+          ) : (
+            <div>
+              <Btn icon={Play} onClick={() => tryRun(true)}>
+                {room ? '试运行配置' : '开始试聊'}
+              </Btn>
+            </div>
+          )}
+          {!standalone && test && (
             <div className="notice">
               本地模拟 ·{' '}
               {v.env !== '云端' && !t.localOnline
@@ -1171,6 +1321,7 @@ export function Builder({ name: type, data, close }) {
             </Btn>
           )}
           <Btn
+            disabled={saving}
             onClick={
               step
                 ? () => {
@@ -1182,8 +1333,16 @@ export function Builder({ name: type, data, close }) {
           >
             {step ? '返回修改' : '取消'}
           </Btn>
-          <Btn variant="primary" onClick={step ? save : preview}>
-            {step ? (x ? '保存新版本' : room ? '确认创建' : '确认创建 Bot') : '预览配置'}
+          <Btn variant="primary" disabled={saving} onClick={step ? save : preview}>
+            {saving
+              ? '正在保存'
+              : step
+                ? x
+                  ? '保存新版本'
+                  : room
+                    ? '确认创建'
+                    : '确认创建 Bot'
+                : '预览配置'}
           </Btn>
         </div>
       </footer>

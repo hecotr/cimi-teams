@@ -1,3 +1,5 @@
+import { live } from './live/api'
+import { sendMessage, stopWaiting } from './live/messages'
 import { uid, now, go, commit, person, makeSession, getApp, allowedSession, toast, openModal } from './store'
 export const isLive = (x) => x?.status === '已启用'
 export const privateKey = (s, u) => s.id + '-' + u.id
@@ -11,7 +13,13 @@ export function assistantSource(t, userId) {
   const key = t.assistantSources?.[userId] || t.main
   return t.bots.find((b) => b.id === key && isLive(b) && botVisible(b, userId))
 }
-export function fromHome(target, text, draft = {}) {
+export function fromHome(target, text, draft) {
+  const sent = enqueueMessage(target, text, draft)
+  if (!sent) return false
+  toSession(sent.t, sent.s)
+  return true
+}
+export function enqueueMessage(target, text, draft = {}, clientId = uid()) {
   const { t, user, viewer } = getApp()
   const receiver = person(t, target)
   const room = isRoom(t, target)
@@ -32,7 +40,7 @@ export function fromHome(target, text, draft = {}) {
     : makeSession(target, user.id, text.trim().slice(0, 32) || '附件')
   if (!s || s.running) return problem('当前会话暂不可用，请稍后重试')
   const msg = {
-    id: uid(),
+    id: clientId,
     author: user.id,
     time: now(),
     text: text.trim() || '请查看附件',
@@ -45,8 +53,7 @@ export function fromHome(target, text, draft = {}) {
     s.updated = msg.time
   })
   respond(t, s, msg)
-  toSession(t, s)
-  return true
+  return { t, s, msg }
 }
 export function newSession(target) {
   const { t, user, viewer } = getApp()
@@ -529,6 +536,7 @@ export function reply(t, s, msg) {
 
 const pending = new Map()
 export function respond(t, s, msg) {
+  if (live && !t.tasks.some((q) => q.id === s.taskId && q.sample)) return sendMessage(t, s, msg)
   const token = uid()
   commit(() => {
     s.running = token
@@ -556,6 +564,7 @@ export function respond(t, s, msg) {
   pending.set(s.id, timer)
 }
 export function stop(s) {
+  if (live) stopWaiting(s)
   clearTimeout(pending.get(s.id))
   pending.delete(s.id)
   commit(() => {

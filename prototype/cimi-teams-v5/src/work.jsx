@@ -1,3 +1,5 @@
+import { attentionItems, attentionId, remind, selectRequest } from './live/attention.js'
+import { standalone } from './live/api'
 import React, { useState } from 'react'
 import {
   Plus,
@@ -30,6 +32,9 @@ import {
 import { Sheet as Dialog } from './taskV5UI.jsx'
 import { Page, Field, Search, Btn, IconBtn, TaskTabs, Avatar, Status, Empty, Tabs } from './ui.jsx'
 import {
+  connectedTask,
+  queueCreation,
+  queueTask,
   createTask,
   usableTaskSource,
   needsPlan,
@@ -149,6 +154,12 @@ export function TaskForm({ data = {}, close }) {
     if (viewer) return error('当前身份只读')
     const title = f.title.trim()
     if (!title) return error('请写下本次任务的目标')
+    if (connectedTask(f) && !draft) {
+      if (f.secret && teamTask) return error('团队任务对全队开放。机密任务请使用独立 Bot，或取消机密设置。')
+      if (teamTask ? !person(t, f.executor).members.includes(f.owner) : f.owner !== user.id)
+        return error('请选择承接团队内的业务负责人。独立 Bot 任务由本人负责。')
+      if (original?.remoteId && original.due && !f.due) return error('修改截止日期时请选择新的日期。')
+    }
     if (!choices.find((x) => x.id === f.executor)) return error('请选择可用的执行者')
     if (!f.criteria.trim()) return error('请填写成功条件')
     if (
@@ -194,6 +205,39 @@ export function TaskForm({ data = {}, close }) {
         (team) => {
           if (original) {
             q = original
+            if (q.remoteId) {
+              const {
+                title,
+                criteria,
+                scope,
+                context,
+                due,
+                priority,
+                ref,
+                format,
+                budget,
+                sources,
+                sourceIds,
+                resourceMode,
+              } = payload
+              queueTask(q, 'edit', {
+                fields: {
+                  title,
+                  criteria,
+                  scope,
+                  context,
+                  due,
+                  priority,
+                  ref,
+                  format,
+                  budget,
+                  sources,
+                  sourceIds,
+                  resourceMode,
+                },
+              })
+              return
+            }
             const replan =
               payload.executor !== q.executor ||
               payload.strategy !== q.strategy ||
@@ -232,9 +276,10 @@ export function TaskForm({ data = {}, close }) {
             )
           } else q = createTask(team, payload)
           if (original && !draft) {
+            if (connectedTask(q)) queueCreation(q)
             let session = ensureTaskConversation(team, q)
             Object.assign(session, { title: q.title, target: q.executor, mode: q.mode, strategy: q.strategy })
-            announce(team, q, '已更新当前任务。' + issueFor(q))
+            if (!connectedTask(q)) announce(team, q, '已更新当前任务。' + issueFor(q))
           }
           const origin = team.sessions.find(
             (s) => s.id === q.sessionId && !s.taskId && isRoom(team, s.target),
@@ -256,7 +301,8 @@ export function TaskForm({ data = {}, close }) {
       if (!draft) openTeamTask(q)
       else go('task', q.id)
     }
-    if (original && original.status !== '草稿')
+    if (original?.remoteId) save()
+    else if (original && original.status !== '草稿')
       ask(
         '更新这份工作契约？',
         '已提交的候选成果将失效。调整策略或执行者时将重新分工，历史记录保留。变更后重新核对权限和证据。',
@@ -323,48 +369,50 @@ export function TaskForm({ data = {}, close }) {
           {field('executor', '承接团队或 Bot', choices, {
             disabled: !!original && original.status !== '草稿',
           })}
-          {field('owner', '业务负责人', members(t))}
+          {field('owner', '业务负责人', members(t), { disabled: !!original?.remoteId })}
         </div>
         <Field label="成功条件">
           <textarea rows={2} value={f.criteria} onChange={(e) => update('criteria', e.target.value)} />
         </Field>
-        <details>
-          <summary>
-            分工与流程
-            <span>
-              {teamTask ? f.strategy : 'Bot 独立执行'} · {f.planning}
-            </span>
-          </summary>
-          <div className="stack">
-            {field('planning', '规划方式', ['自动判断', '先规划，确认后执行', '直接执行，动态规划'])}
-            {teamTask && field('strategy', '协作模式', strategies)}
-            {teamTask && (f.strategy === 'Leader 协调' || f.adjust === 'Leader Bot 决定') && (
-              <Field label="Leader Bot">
-                <select value={f.leader || ''} onChange={(e) => update('leader', e.target.value)}>
-                  <option value="">请选择</option>
-                  {options(t.bots.filter((b) => active(b) && person(t, f.executor).members.includes(b.id)))}
+        {!original?.remoteId && (
+          <details>
+            <summary>
+              分工与流程
+              <span>
+                {teamTask ? f.strategy : 'Bot 独立执行'} · {f.planning}
+              </span>
+            </summary>
+            <div className="stack">
+              {field('planning', '规划方式', ['自动判断', '先规划，确认后执行', '直接执行，动态规划'])}
+              {teamTask && field('strategy', '协作模式', strategies)}
+              {teamTask && (f.strategy === 'Leader 协调' || f.adjust === 'Leader Bot 决定') && (
+                <Field label="Leader Bot">
+                  <select value={f.leader || ''} onChange={(e) => update('leader', e.target.value)}>
+                    <option value="">请选择</option>
+                    {options(t.bots.filter((b) => active(b) && person(t, f.executor).members.includes(b.id)))}
+                  </select>
+                </Field>
+              )}
+              <Field label="流程模板">
+                <select value={f.template || ''} onChange={(e) => update('template', e.target.value)}>
+                  <option value="">按目标安排工作项</option>
+                  {options(t.policies.filter((p) => p.status === '已发布').map((p) => p.name))}
                 </select>
               </Field>
-            )}
-            <Field label="流程模板">
-              <select value={f.template || ''} onChange={(e) => update('template', e.target.value)}>
-                <option value="">按目标安排工作项</option>
-                {options(t.policies.filter((p) => p.status === '已发布').map((p) => p.name))}
-              </select>
-            </Field>
-            {field(
-              'adjust',
-              '执行过程中谁可以调整编排',
-              teamTask
-                ? ['用户确认', 'Leader Bot 决定', 'Agent 局部自主调整', 'Agent 自主调整整个任务的编排']
-                : ['用户确认', 'Agent 局部自主调整'],
-            )}
-            {field('mode', '工作模式', modes)}
-            <p className="subtle">
-              承接方根据职责分配工作，业务负责人负责决策与验收。改变授权范围仍需另行确认。
-            </p>
-          </div>
-        </details>
+              {field(
+                'adjust',
+                '执行过程中谁可以调整编排',
+                teamTask
+                  ? ['用户确认', 'Leader Bot 决定', 'Agent 局部自主调整', 'Agent 自主调整整个任务的编排']
+                  : ['用户确认', 'Agent 局部自主调整'],
+              )}
+              {field('mode', '工作模式', modes, { disabled: !!original?.remoteId })}
+              <p className="subtle">
+                承接方根据职责分配工作，业务负责人负责决策与验收。改变授权范围仍需另行确认。
+              </p>
+            </div>
+          </details>
+        )}
         <details>
           <summary>
             任务资源
@@ -411,13 +459,17 @@ export function TaskForm({ data = {}, close }) {
           <summary>
             执行设置
             <span>
-              {f.auth} · {f.env} · {f.budget} 点
+              {f.auth} · {standalone ? '本机 Teams 服务' : f.env} · {f.budget} 点
             </span>
           </summary>
           <div className="stack">
             <div className="grid2">
               <Field label="授权范围">
-                <select value={f.auth} onChange={(e) => update('auth', e.target.value)}>
+                <select
+                  disabled={!!original?.remoteId}
+                  value={f.auth}
+                  onChange={(e) => update('auth', e.target.value)}
+                >
                   {auths.map((s, i) => (
                     <option key={i} value={'A' + i} disabled={authRestricted && i > 1}>
                       {s}
@@ -425,7 +477,7 @@ export function TaskForm({ data = {}, close }) {
                   ))}
                 </select>
               </Field>
-              {field('env', '执行环境', ['云端', '本地', '混合'])}
+              {standalone ? <Field label="执行环境"><input readOnly value="本机 Teams 服务" /></Field> : field('env', '执行环境', ['云端', '本地', '混合'], { disabled: !!original?.remoteId })}
               {field('budget', '预算上限 · 剩余 ' + (t.budget - t.spent) + ' 点', null, {
                 type: 'number',
                 min: 1,
@@ -440,6 +492,7 @@ export function TaskForm({ data = {}, close }) {
               <input
                 type="checkbox"
                 checked={!!f.secret}
+                disabled={!!original?.remoteId}
                 onChange={(e) => update('secret', e.target.checked)}
               />
               机密任务，仅限负责人和明确指定的成员查看
@@ -541,7 +594,7 @@ function Tasks() {
     </select>
   )
   const grouped = [
-    ['未开始', ['草稿', '待开始']],
+    ['未开始', ['草稿', '待开始', '创建中', '同步失败']],
     ['执行中', ['执行中']],
     ['已暂停或等待', ['已暂停', '等待中', '失败', '已阻塞']],
     ['等待确认', ['待复核', '待审批', '待验收']],
@@ -671,7 +724,7 @@ function Attention() {
   const [tab, set] = useState('全部'),
     [transfer, edit] = useState(null),
     [next, pick] = useState('')
-  const all = t.tasks.filter((q) => canSeeTask(q) && !q.archived)
+  const all = attentionItems(t.tasks.filter((q) => canSeeTask(q) && !q.archived))
   const tasks = all
     .filter((q) =>
       tab === '稍后提醒'
@@ -709,7 +762,7 @@ function Attention() {
       )}
       {tasks.length ? (
         tasks.map((q) => (
-          <div className="list-row wk-item" key={q.id}>
+          <div className="list-row wk-item" key={attentionId(q)}>
             <Avatar id={q.executor} size={36} />
             <div className="stack grow">
               <div className="row wrap">
@@ -734,18 +787,20 @@ function Attention() {
                     icon={Clock3}
                     onClick={() =>
                       commit(() => {
-                        q.snooze = tab === '稍后提醒' ? 0 : Date.now() + 3600000
+                        remind(q, tab === '稍后提醒' ? 0 : Date.now() + 3600000)
                       }, '更新待办提醒')
                     }
                   />
-                  <IconBtn
-                    label="转派事项"
-                    icon={UserRoundCog}
-                    onClick={() => {
-                      edit(q)
-                      pick('')
-                    }}
-                  />
+                  {(!q.remoteId || (q.status === '待审批' && q.approval?.kind === 'GENERAL_APPROVAL')) && (
+                    <IconBtn
+                      label="转派事项"
+                      icon={UserRoundCog}
+                      onClick={() => {
+                        edit(q)
+                        pick('')
+                      }}
+                    />
+                  )}
                 </>
               )}
               <Btn
@@ -773,6 +828,10 @@ function Attention() {
               disabled={!next}
               onClick={() => {
                 commit(() => {
+                  if (transfer.remoteId) {
+                    queueTask(selectRequest(transfer), 'transfer', { todo: transfer.approval, owner: next })
+                    return
+                  }
                   transfer.attentionUser = next
                   transfer.snooze = 0
                   event(transfer, '转派至' + person(t, next).name)
@@ -791,7 +850,10 @@ function Attention() {
                 <option value="">选择成员</option>
                 {options(
                   members(t).filter(
-                    (m) => m.id !== user.id && (!transfer.secret || transfer.allowed?.includes(m.id)),
+                    (m) =>
+                      m.id !== user.id &&
+                      (!transfer.secret || transfer.allowed?.includes(m.id)) &&
+                      (!transfer.remoteId || person(t, transfer.executor).members?.includes(m.id)),
                   ),
                 )}
               </select>
@@ -804,7 +866,7 @@ function Attention() {
   )
 }
 function Goals() {
-  const { t, viewer } = useApp()
+  const { t, viewer, admin, user } = useApp()
   const [draft, set] = useState(null)
   const group = t.goals
   const related = (f, list, label) => (
@@ -868,10 +930,11 @@ function Goals() {
                 <div>
                   <p className="subtle">
                     {g.kind} · {g.due || '长期'} · {g.status}
+                    {standalone && g.owner && <> · 负责人 {person(t,g.owner).name} · v{g.libraryRevision}</>}
                   </p>
                   <h2>{g.title}</h2>
                 </div>
-                {!viewer && <Btn onClick={() => set({ ...g })}>管理目标</Btn>}
+                {!viewer && (!standalone || admin || !g.owner || g.owner === user.id) && <Btn onClick={() => set({ ...g })}>管理目标</Btn>}
               </div>
               <div className="between wrap">
                 <div>
@@ -957,8 +1020,9 @@ function Goals() {
             <Field label="数据来源与观察窗口">
               <input value={draft.source} onChange={(e) => set({ ...draft, source: e.target.value })} />
             </Field>
-            {related('taskIds', t.tasks.filter(canSeeTask), '关联任务')}
-            {related('routineIds', t.routines, '关联自动化')}
+            {standalone && <p className="notice">工作空间成员可见，仅有权查看全部关联任务的成员可读取目标。自动化按各自权限打开。完成单期任务不会结束长期职责。</p>}
+            {related('taskIds', t.tasks.filter(q => canSeeTask(q) && (!standalone || q.remoteId)), '关联任务')}
+            {related('routineIds', t.routines.filter(r=>!standalone || r.remoteId), '关联自动化')}
           </div>
         </Dialog>
       )}

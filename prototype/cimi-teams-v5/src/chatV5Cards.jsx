@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
-
+import { nativeHandoffs } from './live/TeamHandoff.jsx'
+import { useConfirmedShare } from './live/confirmedShare'
 import {
   useApp,
   go,
@@ -27,7 +28,7 @@ export function LinkExpert({ s, msg, card, children }) {
   const x = person(t, card.executor)
   const [sharing, edit] = useState(false)
   const [content, set] = useState(
-    () => s.messages.slice(0, s.messages.indexOf(msg)).findLast((m) => m.author === user.id)?.text || '',
+    () => msg.author === user.id ? msg.text : s.messages.slice(0, s.messages.indexOf(msg)).findLast((m) => m.author === user.id)?.text || '',
   )
   return (
     <div className="chat-card stack">
@@ -100,9 +101,9 @@ export function SuggestedAction({ card: c, s }) {
     if (draft) {
       if (!isLive(recipient)) return toast('承接方已停用，请重新选择')
       const team = isRoom(t, c.executor)
-      if (team ? !canJoin(recipient, user.id) : !botVisible(recipient, user.id))
-        return toast('你已无法访问这个接收方')
+      if (team ? !canJoin(recipient, user.id) : !botVisible(recipient, user.id)) return toast('你已无法访问这个接收方')
       const plan = {
+        ...(c.requestId && { id: c.requestId }),
         title: value.trim().slice(0, 70),
         context: value.trim(),
         executor: c.executor,
@@ -120,7 +121,7 @@ export function SuggestedAction({ card: c, s }) {
         mode: s.mode,
         sessionId: s.id,
         source: room ? target.name + ' · 公共讨论' : s.target === t.main ? 'Main Bot' : '独立对话',
-        env: recipient.env || '云端',
+        env: nativeHandoffs ? '本机 Teams 服务' : recipient.env || '云端',
         budget: 60,
         ref: recipient.id === s.target ? s.ref || '' : '',
         due: /明天|明早|明日/.test(value) ? today(1) : '',
@@ -170,6 +171,7 @@ export function SuggestedAction({ card: c, s }) {
       return
     }
     if (consult) {
+      if (nativeHandoffs) return go('services', target.id)
       if (!target.partnerIds?.includes(recipient.id) || !isLive(recipient)) return toast('该团队当前不可联系')
       const answer = /收藏|排序|偏好/.test(value)
         ? '现有偏好接口可保存配置，尚未提供收藏排序接口。需要支持排序时，请在对应工作项委托我们开发。'
@@ -329,28 +331,28 @@ export function MemoryList({ x, room }) {
   )
 }
 
-export function TeamHandoff({ card: c }) {
+export function TeamHandoff({ card: c, session, message }) {
   const { t, user, viewer } = useApp()
   const r = person(t, c.executor)
-  const [body, set] = useState(c.question)
-  const [refs, select] = useState([]),
-    [files, pick] = useState([])
+  const [body, set] = useState(c.question ?? message.text)
+  const [refs, select] = useState([]), [files, pick] = useState([])
+  const { busy, send: share, delivery, unavailable } = useConfirmedShare(t, session, message, c)
   const toggle = (arr, item) => (arr.includes(item) ? arr.filter((it) => it !== item) : [...arr, item])
   if (c.cancelled) return <small className="subtle">已取消，内容仍在私人对话中。</small>
-  if (c.done)
+  if (c.done || delivery)
     return (
-      <Btn size="sm" onClick={() => go('room', r.id)}>
-        已发送 · 返回{r.name}
+      <Btn size="sm" disabled={unavailable} onClick={() => go('room', r.id)}>
+        {c.done || delivery?.remoteId ? '已发送 · 返回' : '查看发送进度 · 前往'}{r.name}
       </Btn>
     )
   const send = () => {
     if (c.done || c.cancelled || !body.trim() || viewer || c.requester !== user.id) return
     if (!canJoin(r, user.id) || !isLive(r)) return toast('团队不可用，请重新选择')
+    if (share) return share(body, refs, files)
     if (fromHome(r.id, body, { refs, files: c.files.filter((f) => files.includes(f.id)) }))
-      commit(() => {
-        c.done = true
-      }, '经确认分享至 ' + r.name)
+      commit(() => (c.done = true), '经确认分享至 ' + r.name)
   }
+  if (unavailable) return <small className="subtle">团队或原消息不可用，未分享新内容。</small>
   return (
     <div className="chat-card stack">
       <div className="row">
@@ -360,25 +362,25 @@ export function TeamHandoff({ card: c }) {
           <p className="subtle">公共讨论 · 团队成员可见</p>
         </div>
       </div>
-      <textarea aria-label="发送到团队的内容" rows={3} value={body} onChange={(e) => set(e.target.value)} />
-      {c.refs.map((a) => (
+      <textarea aria-label="发送到团队的内容" rows={3} disabled={busy} value={body} onChange={(e) => set(e.target.value)} />
+      {(c.refs || message.refs || []).map((a) => (
         <label className="row" key={a}>
-          <input type="checkbox" checked={refs.includes(a)} onChange={() => select(toggle(refs, a))} />
+          <input type="checkbox" disabled={busy} checked={refs.includes(a)} onChange={() => select(toggle(refs, a))} />
           {a}
         </label>
       ))}
-      {c.files.map((f) => (
+      {(c.files || message.files || []).map((f) => (
         <label className="row" key={f.id}>
-          <input type="checkbox" checked={files.includes(f.id)} onChange={() => pick(toggle(files, f.id))} />
+          <input type="checkbox" disabled={busy} checked={files.includes(f.id)} onChange={() => pick(toggle(files, f.id))} />
           {f.name}
         </label>
       ))}
       <p className="subtle">只发送上面的文字和勾选的资料，私人对话和其他内容不共享。</p>
       <div className="row wrap">
-        <Btn size="sm" variant="primary" disabled={viewer || !body.trim()} onClick={send}>
-          确认发送
+        <Btn size="sm" variant="primary" disabled={viewer || busy || !body.trim()} onClick={send}>
+          {busy ? '准备附件…' : '确认发送'}
         </Btn>
-        <Btn size="sm" onClick={() => commit(() => (c.cancelled = true))} disabled={viewer}>
+        <Btn size="sm" onClick={() => commit(() => (c.cancelled = true))} disabled={viewer || busy}>
           取消
         </Btn>
       </div>

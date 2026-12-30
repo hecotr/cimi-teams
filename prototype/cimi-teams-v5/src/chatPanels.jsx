@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   Check,
   Star,
@@ -32,7 +32,17 @@ import { TeamRoster } from './chatV5People'
 import { MemoryList } from './chatV5Cards'
 import { strategies } from './store'
 import { FilePanel } from './resources'
-import { isRoom, isLive, toSession, chatLink, ensureSession, newSession, canJoin } from './conversation'
+import {
+  isRoom,
+  isLive,
+  toSession,
+  chatLink,
+  ensureSession,
+  newSession,
+  canJoin,
+  enqueueMessage,
+} from './conversation'
+import { live } from './live/api'
 
 function HistoryDialog({ data: { target }, close }) {
   const { t, user, sub, viewer, admin } = useApp()
@@ -162,28 +172,38 @@ function ShareDialog({ data: { s, text }, close }) {
   const list = t.rooms.filter((r) => canJoin(r, user.id) && isLive(r))
   const [where, set] = useState(list[0]?.id || 'new'),
     [value, edit] = useState(text || '')
+  const [pending, setPending] = useState(null)
+  // Keep the modal over the destination until the message is acknowledged or available for retry.
+  const ready = pending && (pending.msg.remoteId || !pending.s.running)
+  useEffect(() => {
+    if (ready && pending.t === t) toSession(t, pending.s)
+  }, [ready, pending, t])
   const send = () => {
+    if (pending) return
     if (where === 'new') return openModal('room', { initial: { members: [s.target] }, shareText: value })
     if (!list.some((r) => r.id === where)) return toast('请选择可访问的 Team')
+    if (live) return setPending(enqueueMessage(where, value))
     commit(() => postToTeam(t, where, user.id, value.trim()), '分享已确认摘要至 ' + person(t, where).name)
     go('room', where)
   }
   return (
     <Dialog
       title="分享到公共讨论"
-      onClose={close}
+      onClose={pending ? () => toSession(t, pending.s) : close}
       footer={
         <>
-          <Btn onClick={close}>取消</Btn>
-          <Btn variant="primary" onClick={send} disabled={!value.trim()}>
-            {where === 'new' ? '配置 Team' : '分享并开始讨论'}
+          <Btn onClick={close} disabled={!!pending}>
+            取消
+          </Btn>
+          <Btn variant="primary" onClick={send} disabled={!!pending || !value.trim()}>
+            {pending ? '正在分享…' : where === 'new' ? '配置 Team' : '分享并开始讨论'}
           </Btn>
         </>
       }
     >
       <div className="stack">
         <Field label="分享范围">
-          <select value={where} onChange={(e) => set(e.target.value)}>
+          <select disabled={!!pending} value={where} onChange={(e) => set(e.target.value)}>
             {list.map((x) => (
               <option key={x.id} value={x.id}>
                 {x.name} · {x.members.length} 位成员
@@ -203,6 +223,7 @@ function ShareDialog({ data: { s, text }, close }) {
           <textarea
             rows={5}
             value={value}
+            disabled={!!pending}
             onChange={(e) => edit(e.target.value)}
             placeholder="输入希望带入团队讨论的结论"
           />

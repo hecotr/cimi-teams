@@ -41,6 +41,9 @@ import {
 import { TaskTabs, Btn, IconBtn, Status, Page, Tabs, Dialog, Empty, Search, Field } from './ui.jsx'
 import { createTask } from './work.jsx'
 import { routineDefaults, examples, schedule, triggers, inferSchedule } from './resourceData.js'
+import { live, seeded } from './live/api.js'
+import { previewRoutine } from './live/routines.js'
+import { WorkflowPolicies } from './live/WorkflowPolicies.jsx'
 import {
   Text,
   Pick,
@@ -83,13 +86,13 @@ const ruleText = (r) =>
 const runState = (t, run) =>
   run.taskId ? t.tasks.find((task) => task.id === run.taskId)?.status || '未找到任务' : run.status
 const openRun = (t, run) =>
-  !['已完成', '已提醒', '已记录', '已取消', '已跳过', '失败', '已去重', '未找到任务'].includes(
+  !['已完成', '已提醒', '已记录', '已取消', '已归档', '已跳过', '失败', '已去重', '未找到任务'].includes(
     runState(t, run),
   )
 const executors = (t, member) =>
   [
     ...t.rooms.filter((r) => r.members.includes(member) || r.owner === member),
-    ...t.bots.filter((b) => b.scope !== 'private' || b.createdBy === member),
+    ...t.bots.filter((b) => (!live || !b.memberOnly) && (b.scope !== 'private' || b.createdBy === member)),
   ].filter((p) => p.status === '已启用')
 
 export function RoutineForm({ data = {}, close }) {
@@ -108,15 +111,29 @@ export function RoutineForm({ data = {}, close }) {
   )
   const [error, setError] = useState(''),
     [preview, show] = useState(false)
+  const generation = React.useRef(0)
   const guard = useGuard(t, admin, viewer)
   const canEdit = guard.write && (!existing || admin || existing.owner === user.id)
+  const eligibleTask = (q) =>
+    canSeeTask(q) && q.executor === d.executor && !q.archived && (!live || q.remoteId)
   const check = () => {
     if (!d.title.trim() || !d.goal.trim()) return '请填写自动化名称和交付目标。'
     if (t.routines.some((r) => r.title === d.title.trim() && r.id !== d.id && r.status !== '已归档'))
       return '已有同名的自动化，请修改名称。'
     if (!options.some((o) => o.id === d.executor)) return '请先添加一位可用的 Bot 或小队。'
+    const room = live && t.rooms.find((r) => r.id === d.executor)
+    if (room && !t.bots.some((b) => b.id === room.leader && b.status === '已启用' && room.members.includes(b.id)))
+      return '请先在团队设置里选择已启用的 Leader Bot，或更换执行者。'
     if (d.trigger === '定时' ? !d.time : d.trigger !== '手动' && !d.condition.trim())
       return '请说明何时触发自动化。'
+    if (
+      live &&
+      d.trigger === '指标' &&
+      !/^.{1,100}?(>=|<=|>|<|=)\s*-?\d{1,14}(?:\.\d{1,8})?$/.test(d.condition.trim())
+    )
+      return '请填写指标名称、比较符号和阈值，例如“反馈数量 >= 20”。'
+    if (live && d.trigger === '依赖' && !t.tasks.some((q) => eligibleTask(q) && q.remoteId === d.condition))
+      return '请选择当前执行者的上游任务。'
     if (!validNumber(d.budget) || Number(d.budget) > t.budget)
       return '单次预算必须为正整数，且不可超过工作空间限额。'
     if (!validNumber(d.retry, 0, 5) || !validNumber(d.cooldown, 0, 1440))
@@ -124,12 +141,7 @@ export function RoutineForm({ data = {}, close }) {
     if (
       d.action === '续办已有任务' &&
       !t.tasks.some(
-        (q) =>
-          q.id === d.continueId &&
-          canSeeTask(q) &&
-          q.executor === d.executor &&
-          !q.archived &&
-          !['已完成', '已取消'].includes(q.status),
+        (q) => q.id === d.continueId && eligibleTask(q) && !['已完成', '已取消', '已暂停', '失败'].includes(q.status),
       )
     )
       return '请选择执行者相同、尚未结束的任务。'
@@ -144,12 +156,13 @@ export function RoutineForm({ data = {}, close }) {
       ...d,
       title: d.title.trim(),
       goal: d.goal.trim(),
-      version: (existing?.version || 0) + 1,
+      version: (existing?.version || 0) + (live ? 0 : 1),
       budget: +d.budget,
       retry: +d.retry,
       cooldown: +d.cooldown,
       id: d.id || uid(),
       updated: now(),
+      ...(live && { condition: d.condition.trim(), status: '草稿', pendingRoutine: { kind: 'save' } }),
     }
     commit(
       (t) => {
@@ -167,6 +180,7 @@ export function RoutineForm({ data = {}, close }) {
     else go('routine', record.id)
   }
   const change = (fields) => {
+    generation.current++
     setError('')
     show(false)
     patch(fields)
@@ -184,17 +198,30 @@ export function RoutineForm({ data = {}, close }) {
           </Btn>
           <Btn
             icon={FlaskConical}
-            onClick={() => {
+            onClick={async () => {
               const e = check()
               setError(e)
-              show(!e)
+              if (e || !live) return show(!e)
+              const request = ++generation.current
+              show('pending')
+              try {
+                const result = await previewRoutine(t, {
+                  ...d, title: d.title.trim(), goal: d.goal.trim(), condition: d.condition.trim(),
+                  retry: +d.retry, cooldown: +d.cooldown, budget: +d.budget,
+                })
+                if (request === generation.current) show(result)
+              } catch (error) {
+                if (request !== generation.current) return
+                show(false)
+                setError(error.message)
+              }
             }}
-            disabled={!canEdit}
+            disabled={!canEdit || preview === 'pending'}
           >
             试运行
           </Btn>
           <Btn variant="primary" onClick={submit} disabled={!canEdit}>
-            {existing ? '保存修改' : '创建并启用'}
+            {live ? '保存草稿' : existing ? '保存修改' : '创建并启用'}
           </Btn>
         </>
       }
@@ -213,7 +240,17 @@ export function RoutineForm({ data = {}, close }) {
             k="trigger"
             label="触发方式"
             items={triggers}
-            patch={(f) => change({ ...f, condition: examples[f.trigger] })}
+            patch={(f) =>
+              change({
+                ...f,
+                condition:
+                  live && f.trigger === '依赖'
+                    ? ''
+                    : live && f.trigger === '指标'
+                      ? '反馈数量 >= 20'
+                      : examples[f.trigger],
+              })
+            }
           />
         </div>
         {d.trigger === '定时' ? (
@@ -232,9 +269,32 @@ export function RoutineForm({ data = {}, close }) {
               items={['Asia/Shanghai', 'America/New_York', 'Europe/London', 'UTC']}
             />
           </div>
+        ) : live && d.trigger === '依赖' ? (
+          <Pick
+            {...fields}
+            k="condition"
+            label="上游任务"
+            hint="收到完成事件后，核对上游任务的状态和版本。"
+            items={[
+              { id: '', name: '选择同一执行者的任务' },
+              ...t.tasks.filter(eligibleTask).map((q) => ({ id: q.remoteId, name: q.title })),
+            ]}
+          />
         ) : (
           d.trigger !== '手动' && (
-            <Text {...fields} k="condition" label="匹配条件" placeholder={examples[d.trigger]} />
+            <Text
+              {...fields}
+              k="condition"
+              label="匹配条件"
+              placeholder={examples[d.trigger]}
+              hint={
+                live
+                  ? d.trigger === '指标'
+                    ? '填写指标比较式，例如“反馈数量 >= 20”。'
+                    : '授权来源提交的事件名或已满足条件须与此处完全一致。'
+                  : ''
+              }
+            />
           )
         )}
         <div className="row subtle">
@@ -262,13 +322,7 @@ export function RoutineForm({ data = {}, close }) {
             items={[
               { id: '', name: '选择相同执行者的未结束任务' },
               ...t.tasks
-                .filter(
-                  (q) =>
-                    canSeeTask(q) &&
-                    q.executor === d.executor &&
-                    !q.archived &&
-                    !['已完成', '已取消'].includes(q.status),
-                )
+                .filter((q) => eligibleTask(q) && !['已完成', '已取消', '已暂停', '失败'].includes(q.status))
                 .map((q) => ({ id: q.id, name: q.title })),
             ]}
           />
@@ -307,11 +361,12 @@ export function RoutineForm({ data = {}, close }) {
           />
           <p className="subtle">达到重试上限或超出预算时停止运行。相同事件编号只处理一次。</p>
         </Fold>
-        {preview && (
+        {preview === 'pending' && <p role="status">正在核对规则和执行权限…</p>}
+        {preview && preview !== 'pending' && (
           <div className="notice stack" ref={(el) => el?.scrollIntoView({ block: 'nearest' })}>
             <strong className="row">
               <Check size={16} />
-              模拟试运行通过
+              {live ? '配置预览' : '模拟试运行通过'}
             </strong>
             <Meta
               items={[
@@ -321,11 +376,16 @@ export function RoutineForm({ data = {}, close }) {
                 ['上限', d.budget + ' 点 · 重叠时' + d.overlap],
               ]}
             />
+            {live && <small>服务已核对执行者与权限 · {preview.action}{preview.nextAt ? ' · 下次触发 ' + new Date(preview.nextAt).toLocaleString('zh-CN', { timeZone: d.zone }) + ' ' + d.zone : ''}</small>}
             <small>本次仅验证配置，不读取外部来源或创建任务。</small>
           </div>
         )}
         <ErrorText value={error || (!canEdit && guard.reason)} />
-        <p className="subtle">仅本地模拟。保存后可手动触发，浏览器不会在后台定时运行。</p>
+        <p className="subtle">
+          {live
+            ? '保存后为草稿。确认启用后才会接收事件或按计划运行，编辑后需要重新授权。'
+            : '仅本地模拟。保存后可手动触发，浏览器不会在后台定时运行。'}
+        </p>
       </div>
     </Dialog>
   )
@@ -347,7 +407,11 @@ function Routines() {
   return (
     <Page
       title="自动化任务"
-      desc="按时间或事件记录、提醒、继续工作或创建任务。当前为本地模拟。"
+      desc={
+        live
+          ? '按时间或事件记录、提醒、续办或创建任务。只有明确启用的规则才会运行。'
+          : '按时间或事件记录、提醒、继续工作或创建任务。当前为本地模拟。'
+      }
       actions={
         <Btn
           icon={Plus}
@@ -362,7 +426,11 @@ function Routines() {
     >
       <TaskTabs />
       <div className="between wrap rs-tools">
-        <Tabs items={['全部', '已启用', '已暂停', '已归档']} value={tab} onChange={select} />
+        <Tabs
+          items={['全部', ...(live ? ['草稿'] : []), '已启用', '已暂停', '已归档']}
+          value={tab}
+          onChange={select}
+        />
         <Search value={query} onChange={search} placeholder="搜索自动化" />
       </div>
       <div className="rs-list">
@@ -420,7 +488,8 @@ function Routine() {
   const { t, user, admin, viewer, id } = useApp()
   const r = t.routines.find((x) => x.id === id)
   const [detail, showDetail] = useState(''),
-    [eventKey, setKey] = useState('sample-01'),
+    [eventKey, setKey] = useState(live ? '' : 'sample-01'),
+    [metric, setMetric] = useState(''),
     [hint, setHint] = useState('')
   const { write, reason } = useGuard(t, admin, viewer)
   if (!r)
@@ -429,16 +498,41 @@ function Routine() {
         <Back onClick={() => go('routines')}>返回列表</Back>
       </Page>
     )
-  const allowed = write && (admin || r.owner === user.id),
+  const busy = live && !!r.pendingRoutine
+  const upstream = live && r.trigger === '依赖' && t.tasks.find((q) => q.remoteId === r.condition)
+  const allowed = write && (admin || r.owner === user.id) && !busy,
     canRun = allowed && r.status === '已启用'
+  const request = (intent) => {
+    setHint('')
+    commit((team) => {
+      const item = team.routines.find((x) => x.id === id)
+      if (item.pendingRoutine) return
+      delete item.syncError
+      delete item.runNotice
+      item.pendingRoutine = intent
+    }, '自动化 · ' + r.title)
+  }
   const change = (status) => {
     const close = status !== '已启用'
     ask(
-      status === '已归档' ? '归档这项自动化？' : close ? '暂停新的触发？' : '恢复自动化？',
+      status === '已归档'
+        ? '归档这项自动化？'
+        : close
+          ? '暂停新的触发？'
+          : live
+            ? '授权并启用自动化？'
+            : '恢复自动化？',
       close
         ? '新事件将停止触发，已经创建的任务仍可单独处理。'
-        : '后续可按原规则模拟触发，不会补跑暂停期间的事件。',
+        : live
+          ? '授权' +
+            person(t, r.executor).name +
+            '按当前规则' +
+            r.action +
+            '。定时规则在浏览器关闭后仍会运行，不补跑暂停期间的事件。'
+          : '后续可按原规则模拟触发，不会补跑暂停期间的事件。',
       () => {
+        if (live) return request({ kind: 'status', status })
         commit(
           (t) => {
             t.routines.find((x) => x.id === id).status = status
@@ -453,6 +547,25 @@ function Routine() {
   }
   const start = (trigger, event = '', fail = false, queueId = '') => {
     if (!canRun) return
+    if (live) {
+      if (trigger === '手动运行') return request({ kind: 'manual', eventId: uid() })
+      if (trigger === '失败重试') return request({ kind: 'retry', runId: queueId })
+      if (r.trigger === '依赖') {
+        if (!upstream?.remoteVersion) return setHint('请刷新并检查上游任务。')
+        return request({ kind: 'event', eventId: upstream.remoteId + '@' + upstream.remoteVersion })
+      }
+      if (!event.trim()) return setHint('请填写事件编号。')
+      if (r.trigger === '指标') {
+        if (metric === '' || !Number.isFinite(+metric)) return setHint('请填写本次指标值。')
+        return request({
+          kind: 'event',
+          eventId: event,
+          signal: r.condition.split(/[<>=]/)[0].trim(),
+          value: +metric,
+        })
+      }
+      return request({ kind: 'event', eventId: event, signal: r.condition })
+    }
     if (trigger === '模拟事件' && !event.trim()) {
       setHint('请填写事件编号。')
       return
@@ -582,6 +695,7 @@ function Routine() {
       '取消本次运行？',
       '将停止本次运行的后续步骤。已生成的内容仍会保留，外部在途操作可能无法撤回。',
       () => {
+        if (live) return request({ kind: 'cancel', runId: run.id })
         commit((t) => {
           const record = t.routines.find((x) => x.id === id).runs.find((x) => x.id === run.id)
           record.status = '已取消'
@@ -611,9 +725,9 @@ function Routine() {
               编辑
             </Btn>
           )}
-          {allowed && (
+          {allowed && (!live || (r.remoteId && !['已归档', '未同步'].includes(r.status))) && (
             <Btn icon={canRun ? Pause : Play} onClick={() => change(canRun ? '已暂停' : '已启用')}>
-              {canRun ? '暂停' : '重新启用'}
+              {canRun ? '暂停' : live && r.status === '草稿' ? '授权并启用' : '重新启用'}
             </Btn>
           )}
           {canRun && (
@@ -629,15 +743,22 @@ function Routine() {
           <div className="stack">
             <div className="row">
               <Status value={r.status} />
-              <strong>{ruleText(r)}</strong>
+              <strong>{upstream ? '上游任务 · ' + upstream.title : ruleText(r)}</strong>
             </div>
             <p className="subtle">
-              {r.status !== '已启用'
-                ? '新的触发已停止'
-                : r.trigger === '定时'
-                  ? '下两次计划 · ' + schedule(r)
-                  : '触发类型 · ' + r.trigger}{' '}
-              · 模拟运行
+              {r.status === '未同步'
+                ? '无法确认运行状态，请刷新运行记录。'
+                : r.status !== '已启用'
+                  ? '新的触发已停止'
+                  : r.trigger === '定时'
+                    ? '下两次计划 · ' + schedule(r)
+                    : '触发类型 · ' + r.trigger}{' '}
+              {live
+                ? r.nextAt
+                  ? ' · 下次触发 ' +
+                    new Date(r.nextAt).toLocaleString('zh-CN', { timeZone: r.zone, timeZoneName: 'short' })
+                  : ''
+                : '· 模拟运行'}
             </p>
             <div className="row wrap">
               <Owner t={t} id={r.executor} />
@@ -657,28 +778,63 @@ function Routine() {
             ]}
           />
         </div>
-        {canRun && (
-          <Fold title="模拟事件、重复触发与异常">
+        {live && busy && (
+          <p className="subtle" role="status">
+            正在同步自动化…
+          </p>
+        )}
+        {live && !r.remoteId && !busy && <p className="subtle">此草稿仅保存在工作台，请先编辑并保存规则。</p>}
+        {live && r.runNotice && (
+          <p className="subtle" role="status">
+            {r.runNotice}
+          </p>
+        )}
+        {canRun && (!live || !['定时', '手动'].includes(r.trigger)) && (
+          <Fold title={live ? '提交触发事件' : '模拟事件、重复触发与异常'} open={live || undefined}>
             <div className="row wrap">
-              <input
-                aria-label="事件编号"
-                className="rs-event"
-                value={eventKey}
-                onChange={(e) => setKey(e.target.value)}
-                placeholder="事件编号"
-              />
-              <Btn icon={Repeat2} onClick={() => start('模拟事件', eventKey.trim())}>
+              {live && r.trigger === '依赖' ? (
+                <span className="subtle">
+                  {upstream?.title || '上游任务不可用'} · v{upstream?.remoteVersion || '—'}
+                </span>
+              ) : (
+                <input
+                  aria-label="事件编号"
+                  className="rs-event"
+                  value={eventKey}
+                  onChange={(e) => setKey(e.target.value)}
+                  placeholder="事件编号"
+                />
+              )}
+              {live && r.trigger === '指标' && (
+                <input
+                  type="number"
+                  aria-label="本次指标值"
+                  placeholder="本次指标值"
+                  value={metric}
+                  onChange={(e) => setMetric(e.target.value)}
+                />
+              )}
+              <Btn icon={Repeat2} onClick={() => start(live ? '事件' : '模拟事件', eventKey.trim())}>
                 触发事件
               </Btn>
-              <Btn onClick={() => start('模拟异常', '', true)}>模拟门禁失败</Btn>
+              {!live && <Btn onClick={() => start('模拟异常', '', true)}>模拟门禁失败</Btn>}
             </div>
-            <p className="subtle">连续提交相同编号可检查事件去重。此处只模拟已满足触发条件的事件。</p>
+            <p className="subtle">
+              {live
+                ? '提交即确认触发条件已满足。相同编号或同一上游版本共用一份运行凭据。'
+                : '连续提交相同编号可检查事件去重。此处只模拟已满足触发条件的事件。'}
+            </p>
           </Fold>
         )}
-        {!allowed && <p className="subtle">{reason || '只有创建者与管理员可修改此自动化。'}</p>}
-        <ErrorText value={hint} />
+        {!allowed && !busy && <p className="subtle">{reason || '只有创建者与管理员可修改此自动化。'}</p>}
+        <ErrorText value={hint || r.syncError} />
         <div className="between">
           <h3>运行历史</h3>
+          {live && r.remoteId && (
+            <Btn size="sm" icon={RotateCcw} disabled={busy} onClick={() => request({ kind: 'refresh' })}>
+              刷新运行记录
+            </Btn>
+          )}
           <span className="subtle">共 {r.runs.length} 次</span>
         </div>
         <div className="rs-list">
@@ -708,7 +864,15 @@ function Routine() {
                         ['触发者', run.actor === '系统' ? '系统' : person(t, run.actor).name],
                         ['执行者', person(t, run.executor || r.executor).name + ' · ' + (run.auth || r.auth)],
                         ...(run.event ? [['事件编号', run.event]] : []),
-                        ['消耗', (task?.spent ?? run.cost) + ' 点 · 模拟'],
+                        ...(live
+                          ? [
+                              ['运行凭据', run.id],
+                              ['规则版本', 'v' + run.ruleVersion],
+                              ...(run.dueAt
+                                ? [['下次检查', new Date(run.dueAt).toLocaleString('zh-CN')]]
+                                : []),
+                            ]
+                          : [['消耗', (task?.spent ?? run.cost) + ' 点 · 模拟']]),
                       ]}
                     />
                     {run.reason && <p className="subtle">{run.reason}</p>}
@@ -728,26 +892,30 @@ function Routine() {
                             </Btn>
                           ))}
                       {!visible && <span className="muted">无权查看关联任务</span>}
-                      {canRun && state === '失败' && (
-                        <Btn
-                          icon={RotateCcw}
-                          onClick={() =>
-                            task && visible
-                              ? openTeamTask(task, 'manage')
-                              : start('失败重试', run.event || '')
-                          }
-                        >
-                          重试
-                        </Btn>
-                      )}
-                      {canRun && state === '排队中' && (
+                      {canRun &&
+                        state === '失败' &&
+                        (!live || (!run.dueAt && run.ruleVersion === r.version)) && (
+                          <Btn
+                            icon={RotateCcw}
+                            onClick={() =>
+                              task && visible
+                                ? openTeamTask(task, 'graph')
+                                : start('失败重试', run.event || '', false, live ? run.id : '')
+                            }
+                          >
+                            重试
+                          </Btn>
+                        )}
+                      {!live && canRun && state === '排队中' && (
                         <Btn icon={Play} onClick={() => start('队列恢复', run.event, false, run.id)}>
                           继续排队任务
                         </Btn>
                       )}
-                      {allowed && visible && run.action !== '续办已有任务' && openRun(t, run) && (
-                        <Btn onClick={() => cancel(run)}>取消运行</Btn>
-                      )}
+                      {allowed &&
+                        visible &&
+                        ((run.action !== '续办已有任务' && openRun(t, run)) || (live && run.dueAt)) && (
+                          <Btn onClick={() => cancel(run)}>取消运行</Btn>
+                        )}
                     </div>
                   </div>
                 )}
@@ -762,7 +930,7 @@ function Routine() {
             />
           )}
         </div>
-        {allowed && r.status !== '已归档' && (
+        {allowed && r.status !== '已归档' && (!live || r.remoteId) && (
           <div className="row">
             <Btn variant="ghost" size="sm" icon={Archive} onClick={() => change('已归档')}>
               归档自动化
@@ -782,7 +950,7 @@ export default function Resources() {
   ) : page === 'assets' ? (
     <Assets />
   ) : page === 'policies' ? (
-    <Policies />
+    live && !seeded ? <WorkflowPolicies /> : <Policies />
   ) : (
     <Lab />
   )

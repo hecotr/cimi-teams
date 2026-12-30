@@ -1,0 +1,12 @@
+{
+  "name": "cimi-teams-standalone",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "jose": "6.3.1",
+    "pg": "8.23.1"
+  }
+}

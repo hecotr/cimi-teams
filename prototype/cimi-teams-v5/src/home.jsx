@@ -1,3 +1,5 @@
+import { live, standalone } from './live/api'
+import { attentionId, attentionItems } from './live/attention'
 import React, { useRef, useState } from 'react'
 import {
   ArrowUp,
@@ -47,18 +49,18 @@ import { needsAttention, newestFirst, terminal } from './workData'
 import { pendingGrants } from './work'
 import { goTask } from './activity'
 import * as Conversation from './conversation'
-
+import { readMessageFiles } from './chat'
 function WorkDigest() {
   const { t, user } = useApp()
   const tasks = t.tasks.filter((q) => canSeeTask(q) && !q.archived).sort(newestFirst())
   const todo = [
-    ...tasks.filter(needsAttention),
+    ...attentionItems(tasks).filter(needsAttention),
     ...pendingGrants().map((g) => ({ ...g, grant: true, executor: g.subject, title: g.resource })),
   ]
   const active = tasks.filter(
     (q) =>
       !terminal(q) &&
-      !todo.includes(q) &&
+      !todo.some((x) => (x.attentionSource || x) === q) &&
       (q.owner === user.id ||
         q.allowed?.includes(user.id) ||
         q.nodes.some((n) => n.assignee === user.id) ||
@@ -74,12 +76,12 @@ function WorkDigest() {
           </button>
         </div>
         {todo.slice(0, 3).map((q) => (
-          <button key={q.id} className="digest-line decision" onClick={() => goTask(q)}>
+          <button key={attentionId(q)} className="digest-line decision" onClick={() => goTask(q)}>
             <span className={'todo-badge ' + (q.status === '待验收' ? 'accept' : '')}>
               {q.status === '待验收' ? <ClipboardCheck size={17} /> : <ShieldCheck size={17} />}
             </span>
             <span className="grow">
-              <b>{q.title}</b>
+              <b>{q.attentionSource ? q.approval.title : q.title}</b>
               <small>
                 <span>{q.status}</span> · {person(t, q.executor).name}
               </small>
@@ -129,8 +131,8 @@ export default function Home() {
   const [menu, popup] = useState(''),
     [filter, search] = useState(''),
     [kind, select] = useState('全部')
-  const field = useRef(null),
-    input = useRef(null)
+  const field = useRef(null), input = useRef(null)
+  const [reading, setReading] = useState(false)
   const save = (patch) =>
     commit(() => {
       t.drafts[dk] = { ...t.drafts[dk], ...patch }
@@ -157,12 +159,12 @@ export default function Home() {
     popup(key === menu ? '' : key)
   }
   function send() {
-    if (!body.trim() || viewer) return
+    if (!body.trim() || viewer || reading) return
+    if (live && files.some((f) => f.bytes == null)) return toast('草稿缺少附件原件，请移除后重新添加')
     const receiver = target ? chosen : auto
     if (!receiver) return toast('当前接收方不可用，请重新选择 Bot 或 Team')
-    if (Conversation.fromHome(receiver.id, body.trim(), { files, refs, auto: !target })) {
+    if (Conversation.fromHome(receiver.id, body.trim(), { files, refs, auto: !target }))
       commit(() => delete t.drafts[dk])
-    }
   }
   function choose(key) {
     save({ target: key })
@@ -247,26 +249,26 @@ export default function Home() {
                   <ChevronDown size={14} />
                 </button>
                 <i />
-                <IconBtn label="添加附件" icon={Paperclip} onClick={() => input.current.click()} />
+                <IconBtn label="添加附件" icon={Paperclip} disabled={reading || viewer} onClick={() => input.current.click()} />
                 <input
                   hidden
                   type="file"
                   ref={input}
                   multiple
+                  disabled={reading || viewer}
                   onChange={async (e) => {
-                    const items = Array.from(e.target.files)
-                    e.target.value = ''
-                    if (items.length + files.length > 6) return toast('演示最多保留 6 份附件')
-                    const data = await Promise.all(
-                      items.map(async (f) => ({
-                        id: uid(),
-                        name: f.name,
-                        size: f.size,
-                        text: f.size <= 30000 && /\.(txt|md|csv|json)$/i.test(f.name) ? await f.text() : '',
-                      })),
-                    )
-                    save({ files: files.concat(data) })
-                    toast('本地附件已添加，较大文件仅展示名称')
+                    if (!live && e.target.files.length + files.length > 6) {
+                      e.target.value = ''
+                      return toast('演示最多保留 6 份附件')
+                    }
+                    setReading(true)
+                    try {
+                      const added = await readMessageFiles(e.target, files)
+                      const remaining = t.drafts[dk]?.files || []
+                      if (added.length) save({ files: [...remaining, ...added] })
+                    } finally {
+                      setReading(false)
+                    }
                   }}
                 />
                 <IconBtn label="引用资源" icon={FolderOpen} onClick={() => changeMenu('引用资源')} />
@@ -274,7 +276,7 @@ export default function Home() {
               <button
                 aria-label="发送"
                 onClick={send}
-                disabled={viewer || !body.trim()}
+                disabled={viewer || reading || !body.trim()}
                 className="desk-send"
               >
                 <ArrowUp size={20} />
@@ -417,7 +419,7 @@ export function Review({ close }) {
           placeholder="这里用起来怎么样？记下问题或建议…"
         />
         <div className="between">
-          <small className="muted">仅保存在当前浏览器</small>
+          <small className="muted">{standalone ? '保存到当前空间的个人反馈' : '仅保存在当前浏览器'}</small>
           <Btn
             disabled={!body.trim()}
             variant="primary"
@@ -506,6 +508,10 @@ function AssistantPreference() {
           ? { enabled: memory.enabled, items: [...new Set([...saved.items, ...memory.items])] }
           : saved
       ;(bot.personalMemory ??= {})[user.id] = next
+      for (const session of t.sessions) {
+        if (session.target === t.main && session.userId === user.id && !session.taskId)
+          session.boundTarget ??= current
+      }
       ;(t.assistantSources ??= {})[user.id] = selected
     })
     include(false)

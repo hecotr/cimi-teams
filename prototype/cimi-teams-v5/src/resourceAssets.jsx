@@ -1,3 +1,4 @@
+import { live, standalone } from './live/api'
 import React, { useRef, useState } from 'react'
 import {
   BookOpen,
@@ -107,7 +108,7 @@ function FileEditor({ file, taskId, roomId, folder, scope, close, saved }) {
   const read = async (f) => {
     if (!f) return
     if (f.size > 256 * 1024) {
-      err('本地原型仅保存 256 KB 以内的文本、图片和 PDF 文件。')
+      err('仅保存 256 KB 以内的文本、图片和 PDF 文件。')
       return
     }
     err('')
@@ -141,7 +142,7 @@ function FileEditor({ file, taskId, roomId, folder, scope, close, saved }) {
     if (!write || busy) return
     if (!d.title.trim() || !d.folder.trim() || (!d.content.trim() && !d.binary))
       return err('文件名、目录和内容不能为空。')
-    if (d.content.length > 262144) return err('内容超过本地原型的存储上限。请缩减至 256 KB 以内。')
+    if (d.content.length > 262144) return err('内容超过存储上限。请缩减至 256 KB 以内。')
     if (conflict && !merge) return err('同名文件已有其他版本，请先确认如何处理。')
     const base = conflict || file
     if (base && !admin && base.owner !== user.id) return err('只有文件创建者或管理员可以保存新版本。')
@@ -198,7 +199,7 @@ function FileEditor({ file, taskId, roomId, folder, scope, close, saved }) {
       }
     >
       <div className="stack">
-        <Field label="从设备选择" hint="文本、图片或 PDF，上限 256 KB。文件保存在本机浏览器。">
+        <Field label="从设备选择" hint={live ? "文本、图片或 PDF，上限 256 KB。保存后按所选范围共享。" : "文本、图片或 PDF，上限 256 KB。文件保存在本机浏览器。"}>
           <input type="file" onChange={(e) => read(e.target.files?.[0])} />
         </Field>
         <Text
@@ -298,7 +299,7 @@ function FileDetails({ file, close, edit }) {
       q.status === '执行中' &&
       canSeeTask(q) &&
       (!file.taskId || q.id === file.taskId) &&
-      (q.owner === user.id || admin),
+      (q.owner === user.id || admin || (q.remoteId && person(t, q.executor).members?.includes(user.id))),
   )
   const dest = tasks.find((x) => x.id === choice)
   const upload = () => {
@@ -311,13 +312,15 @@ function FileDetails({ file, close, edit }) {
         item.version +
         ' 交给「' +
         dest.title +
-        '」的任务成员。该任务的工作步骤将结束并转入复核，验收后才正式交付。',
+        '」的任务成员。' + submissionNotice(dest),
       () => {
         let art
         commit((t) => {
           art = submitFile(t, dest.id, {
             title: item.title,
-            content: item.content || '附件引用 · ' + item.title + ' v' + item.version,
+            content: item.content || (dest.remoteId ? '' : '附件引用 · ' + item.title + ' v' + item.version),
+            binary: item.binary,
+            mime: item.mime,
             type: item.binary ? '文件' : '文档',
             sourceFile: item.title + ' v' + item.version,
           })
@@ -884,13 +887,13 @@ function AssetDetails({ x, close, edit }) {
         {x.type === '工具' && !old && (
           <div className="notice stack">
             <div className="between">
-              <strong>{localDown(t, x) ? '本地离线' : connected ? '可用 · 模拟' : '未连接'}</strong>
+              <strong>{standalone ? '外部工具未接入' : localDown(t, x) ? '本地离线' : connected ? '可用 · 模拟' : '未连接'}</strong>
               <span className="subtle">
                 {grant?.status || '未授权'} · {grant?.until || '等待申请'}
               </span>
             </div>
             <div className="row wrap">
-              {write && visible && !['待审批', '已授权'].includes(grant?.status) && (
+              {!standalone && write && visible && !['待审批', '已授权'].includes(grant?.status) && (
                 <Btn size="sm" icon={ShieldCheck} onClick={request}>
                   申请只读权限
                 </Btn>
@@ -1161,4 +1164,10 @@ export function Assets() {
       )}
     </Page>
   )
+}
+
+function submissionNotice(task) {
+  return task.remoteId
+    ? '请确认剩余工作步骤均已完成。提交后将锁定本版，交由负责人验收。'
+    : '该任务的工作步骤将结束并转入复核，验收后才正式交付。'
 }

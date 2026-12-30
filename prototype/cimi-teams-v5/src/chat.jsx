@@ -1,3 +1,7 @@
+import { live } from './live/api'
+import { nativeHandoffs } from './live/TeamHandoff.jsx'
+import { useTeamConsult } from './live/TeamHandoffConsult.jsx'
+import { downloadAttachment, watchConversation } from './live/messages'
 import React, { useRef, useEffect, useState, useLayoutEffect } from 'react'
 import {
   ArrowUp,
@@ -110,7 +114,7 @@ function Card({ card: c, s, msg }) {
       </div>
     )
   }
-  if (c.type === 'handoff') return <TeamHandoff card={c} />
+  if (c.type === 'handoff') return <TeamHandoff card={c} session={s} message={msg} />
   if (c.type === 'expert')
     return (
       <LinkExpert s={s} msg={msg} card={c}>
@@ -151,7 +155,7 @@ function Card({ card: c, s, msg }) {
               <span className="muted"> · {c.strategy}</span>
             </div>
           ) : c.type === 'bot' ? (
-            <p>{c.skills.join('、')} · A1 只读</p>
+            <p>{c.skills.join('、') || '未绑定技能'} · A1 只读</p>
           ) : (
             <div className="row">
               <span className="muted">执行方</span>
@@ -280,7 +284,7 @@ function Thread({ s, task, draft, update, focus }) {
               </div>
             )
           return (
-            <article key={m.id} className={'message ' + (me ? 'mine' : '')}>
+            <article key={m.id} data-message={m.remoteId} className={'message ' + (me ? 'mine' : '')}>
               <Avatar id={m.author} size={32} />
               <div className="grow">
                 <div className="message-meta row">
@@ -295,12 +299,25 @@ function Thread({ s, task, draft, update, focus }) {
                     {m.taskAction || '查看详情'} <ArrowUpRight size={14} />
                   </button>
                 )}
-                {m.files?.map((f) => (
-                  <span key={f.id} className="file-tag">
-                    <Paperclip size={14} />
-                    {f.name}
-                  </span>
-                ))}
+                {m.files?.map((f) =>
+                  live && m.remoteId && Number.isInteger(f.id) ? (
+                    <button
+                      key={f.id}
+                      type="button"
+                      className="file-tag"
+                      aria-label={'下载 ' + f.name}
+                      onClick={() => downloadAttachment(s, m, f)}
+                    >
+                      <Paperclip size={14} />
+                      {f.name}
+                    </button>
+                  ) : (
+                    <span key={f.id} className="file-tag">
+                      <Paperclip size={14} />
+                      {f.name}
+                    </span>
+                  ),
+                )}
                 {m.refs?.map((f) => (
                   <span key={f} className="file-tag">
                     <BookOpen size={14} />
@@ -376,7 +393,7 @@ function Thread({ s, task, draft, update, focus }) {
         )}
         {s.stopped && (
           <div className="row muted">
-            回复已中断，原消息已保留。
+            {s.sendError || (live ? '已停止等待，原消息已保留。' : '回复已中断，原消息已保留。')}
             <Btn
               size="sm"
               disabled={viewer}
@@ -404,6 +421,38 @@ function Thread({ s, task, draft, update, focus }) {
     </div>
   )
 }
+export async function readMessageFiles(input, attachments) {
+  const items = Array.from(input.files)
+  input.value = ''
+  const arr = []
+  for (const f of items) {
+    if (f.size > 1024 * 1024) {
+      toast('单个附件限 1 MB 以内，未添加 ' + f.name)
+      continue
+    }
+    const selected = [...attachments, ...arr]
+    if (live && (selected.length >= 8 || selected.reduce((n, item) => n + item.size, f.size) > 2097152)) {
+      toast('单条消息最多 8 个附件，总计不超过 2 MB')
+      continue
+    }
+    try {
+      const bytes = live
+        ? await new Promise((resolve, reject) => {
+            const reader = new FileReader()
+            reader.onload = () => resolve(reader.result.split(',')[1])
+            reader.onerror = () => reject(reader.error)
+            reader.readAsDataURL(f)
+          })
+        : undefined
+      const text = /text|json/.test(f.type) ? (await f.text()).slice(0, 4096) : ''
+      arr.push({ bytes, id: uid(), name: f.name, size: f.size, text })
+    } catch {
+      toast('无法读取附件 ' + f.name)
+    }
+  }
+  return arr
+}
+
 function Composer({ s, draft, update, submit, input, home }) {
   const { t, user, viewer, db } = useApp(),
     file = useRef(null)
@@ -425,7 +474,13 @@ function Composer({ s, draft, update, submit, input, home }) {
         ...(s.taskId ? t.tasks.find((q) => q.id === s.taskId)?.invites || [] : []),
       ]
     : []
-  const partners = room ? t.rooms.filter((r) => target.partnerIds?.includes(r.id) && isLive(r)) : []
+  const consult = useTeamConsult(t, room ? target : null, s, draft, update)
+  const partners = nativeHandoffs
+    ? consult.partners
+    : room ? t.rooms.filter((r) => target.partnerIds?.includes(r.id) && isLive(r)) : []
+  const deliver = () => {
+    if (!consult.route(text)) submit(text)
+  }
   const members = (
     room
       ? [...t.members, ...t.bots, ...(t.tempBots || []), ...partners].filter(
@@ -441,6 +496,12 @@ function Composer({ s, draft, update, submit, input, home }) {
     setMenu(/@[^\s@]*$/.test(val))
   }
   function mention(a) {
+    if (a.offer && nativeHandoffs) {
+      update({ text: text.replace(/@[^\s@]*$/, '') + '@' + a.name + ' ', consultName: a.name })
+      setMenu(false)
+      input.current?.focus()
+      return
+    }
     change(text.replace(/@[^\s@]*$/, '') + '@' + a.name + ' ')
     input.current?.focus()
   }
@@ -452,22 +513,8 @@ function Composer({ s, draft, update, submit, input, home }) {
     }
   }, [text, home])
   const attach = async (e) => {
-    const items = Array.from(e.target.files)
-    e.target.value = ''
-    const arr = []
-    for (const f of items) {
-      if (f.size > 1024 * 1024) {
-        toast('示例附件限 1 MB 以内，未添加 ' + f.name)
-        continue
-      }
-      arr.push({
-        id: uid(),
-        name: f.name,
-        size: f.size,
-        text: /text|json/.test(f.type) ? (await f.text()).slice(0, 4096) : '',
-      })
-    }
-    update({ files: [...attachments, ...arr] })
+    const added = await readMessageFiles(e.target, attachments)
+    if (added.length) update({ files: [...attachments, ...added] })
   }
   const removable = (title, remove) => (
     <button className="file-tag" key={title} onClick={remove} title={'移除 ' + title}>
@@ -477,6 +524,7 @@ function Composer({ s, draft, update, submit, input, home }) {
   )
   return (
     <div className={'composer ' + (home ? 'composer-home' : '')}>
+      {consult.panel}
       {menu && (
         <div className="mention-popup panel">
           {people.map((m) => (
@@ -491,7 +539,7 @@ function Composer({ s, draft, update, submit, input, home }) {
               <Avatar id={m.id} size={22} />
               {m.name}
               <span className="subtle truncate">
-                {partners.includes(m) ? '常用协作团队 · 确认后咨询' : m.job}
+                {partners.includes(m) ? (m.offer && !m.offer.pinned ? '已授权团队 · 确认后咨询' : '常用协作团队 · 确认后咨询') : m.job}
               </span>
             </button>
           ))}
@@ -539,7 +587,7 @@ function Composer({ s, draft, update, submit, input, home }) {
           ) {
             e.preventDefault()
             if (menu && people.length) mention(people[0])
-            else if (!s.running) submit(text)
+            else if (!s.running) deliver()
           }
         }}
       />
@@ -613,9 +661,9 @@ function Composer({ s, draft, update, submit, input, home }) {
         <button
           className="send"
           disabled={blocked || (!s.running && !text.trim() && !attachments.length)}
-          title={s.running ? '停止回复' : '发送消息'}
-          aria-label={s.running ? '停止回复' : '发送消息'}
-          onClick={() => (s.running ? stop(s) : submit(text))}
+          title={s.running ? (live ? '停止等待' : '停止回复') : '发送消息'}
+          aria-label={s.running ? (live ? '停止等待' : '停止回复') : '发送消息'}
+          onClick={() => (s.running ? stop(s) : deliver())}
         >
           {s.running ? <Square size={14} fill="currentColor" /> : <ArrowUp size={21} strokeWidth={2.2} />}
         </button>
@@ -648,7 +696,7 @@ export default function Chat() {
     const prefs = db.preferences?.[user.id]?.panel
     if (
       task &&
-      ((task.viewTab && task.viewTab !== 'graph') || ['待审批', '待验收', '待复核'].includes(task.status))
+      ((task.viewTab && task.viewTab !== 'graph') || ['待审批', '待验收', '待复核', '失败'].includes(task.status))
     )
       return '任务图'
     if (prefs === '收起' || (prefs !== '展开' && window.innerWidth <= 1220)) return ''
@@ -660,13 +708,27 @@ export default function Chat() {
     return () => window.removeEventListener('task-pane', reveal)
   }, [])
   const input = useRef()
+  const panelTrigger = useRef(null)
+  const panelWasOpen = useRef(!!panel)
+  useLayoutEffect(() => {
+    if (!panel && panelWasOpen.current && document.activeElement === document.body)
+      panelTrigger.current?.focus()
+    panelWasOpen.current = !!panel
+  }, [panel])
   const list = t.sessions.filter((x) => x.target === key && canRead(t, x))
+  const otherSource = (session) =>
+    live && key === t.main && !session.taskId && session.boundTarget &&
+    session.boundTarget !== assistantSource(t, user.id)?.id
   const s = sub
     ? list.find((x) => x.id === sub && (!x.taskId || task)) ||
       (task && !t.sessions.some((x) => x.id === sub) && canRead(t, blank) ? blank : null)
     : room
       ? list.find((x) => x.kind === 'public')
-      : list.find((x) => !x.past && !x.taskId) || blank
+      : list.find((x) => !x.past && !x.taskId && !otherSource(x)) || blank
+
+  useEffect(() => {
+    if (live) return watchConversation(t, s)
+  }, [t, s, s?.remoteId, task?.conversationId])
 
   if (
     !key ||
@@ -679,7 +741,7 @@ export default function Chat() {
   )
     return (
       <Empty title="当前身份无法查看此对话" description="会话可能已归档，或你不在可见范围内。">
-        <Btn onClick={() => go('overview')}>返回工作台</Btn>
+        <Btn onClick={() => go('home')}>返回工作台</Btn>
       </Empty>
     )
   const dk = privateKey(s, user),
@@ -691,7 +753,7 @@ export default function Chat() {
     })
   const submit = (text) => {
     if (
-      (key === t.main && !task && !assistantSource(t, user.id)) ||
+      otherSource(s) || (key === t.main && !task && !assistantSource(t, user.id)) ||
       viewer ||
       !isLive(subject) ||
       task?.archived ||
@@ -712,7 +774,7 @@ export default function Chat() {
     const partner =
       room &&
       t.rooms.find((r) => subject.partnerIds?.includes(r.id) && isLive(r) && msg.text.includes('@' + r.name))
-    if (task && !partner && handleTaskMessage(t, task, s, msg)) return
+    if (task && (!live || task.sample) && !partner && handleTaskMessage(t, task, s, msg)) return
     respond(t, s, msg)
   }
   const editor = <Composer s={s} draft={draft} update={update} submit={submit} input={input} home={false} />
@@ -749,6 +811,7 @@ export default function Chat() {
                   任务管理
                 </Btn>
                 <IconBtn
+                  ref={panelTrigger}
                   label={panel ? '收起任务详情' : '显示任务详情'}
                   icon={PanelRight}
                   onClick={() => show('任务图')}
@@ -786,6 +849,7 @@ export default function Chat() {
                   创建任务
                 </Btn>
                 <IconBtn
+                  ref={panelTrigger}
                   label="协作详情"
                   icon={PanelRight}
                   onClick={() => setPanel(panel ? '' : room ? '任务' : '上下文')}
@@ -805,7 +869,11 @@ export default function Chat() {
               或从工作台直接选择其他人。
             </div>
           )}
-          {editor}
+          {otherSource(s) ? (
+            <div className="notice">此对话属于原助理 {person(t, s.boundTarget).name}，历史记录和草稿已保留。
+              <Btn size="sm" onClick={() => newSession(key)}>与当前助理新建对话</Btn>
+            </div>
+          ) : editor}
           <div className="chat-foot">
             {task
               ? '仅在当前任务会话中讨论'
@@ -813,11 +881,16 @@ export default function Chat() {
                 ? s.kind === 'public'
                   ? '团队成员可见 · 创建任务前由你确认'
                   : '历史讨论'
+                : otherSource(s) ? '私有对话 · 只读'
                 : key === t.main && assistantSource(t, user.id)?.id !== t.main
                   ? '私有对话 · ' + (assistantSource(t, user.id)?.name || '助理不可用')
                   : '私有对话'}
             {' · '}
-            {db.preferences?.[user.id]?.ctrl ? 'Ctrl / ⌘ + Enter 发送' : '模拟回复与执行'}
+            {db.preferences?.[user.id]?.ctrl
+              ? 'Ctrl / ⌘ + Enter 发送'
+              : live && !task?.sample
+                ? 'Shift + Enter 换行'
+                : '模拟回复与执行'}
           </div>
         </div>
       </div>

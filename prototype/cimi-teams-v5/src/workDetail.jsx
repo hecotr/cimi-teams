@@ -41,8 +41,12 @@ import {
   postToTeam,
 } from './store.js'
 import { Sheet as Dialog, Inline } from './taskV5UI.jsx'
+import { LiveAction, SyncState, useSnapshots } from './workLive.jsx'
 import { Page, Field, Search, Btn, IconBtn, Avatar, Status, Empty, Tabs } from './ui.jsx'
 import {
+  connectedTask,
+  queueTask,
+  taskAction,
   active,
   waitingFor,
   usableTaskSource,
@@ -145,6 +149,25 @@ function Notes({ q, close, mode }) {
     [owner, select] = useState(q.owner)
   const change = mode === '交接任务'
   const save = () => {
+    if (q.remoteId && change) {
+      taskAction(q, 'owner', { owner, reason: value.trim() })
+      close()
+      return
+    }
+    if (q.remoteId && mode === '补充资料') {
+      taskAction(q, 'edit', {
+        fields: {
+          title: q.title,
+          scope: q.scope,
+          context: [q.context, value].filter(Boolean).join('\n'),
+          criteria: q.criteria,
+          priority: q.priority,
+          due: q.due,
+        },
+      })
+      close()
+      return
+    }
     commit(() => {
       if (change) {
         q.owner = owner
@@ -182,6 +205,7 @@ function Notes({ q, close, mode }) {
                 [q.status, q.title],
                 ['已完成', q.nodes.filter((n) => n.done).length + ' / ' + q.nodes.length + ' 项'],
                 ['当前范围', q.scope],
+                ['验收人', q.remoteId && q.acceptor ? person(t, q.acceptor).name + '（交接后不变）' : ''],
                 ['未决事项', q.issue || '无'],
               ]}
             />
@@ -189,7 +213,10 @@ function Notes({ q, close, mode }) {
               <select value={owner} onChange={(e) => select(e.target.value)}>
                 {t.members
                   .filter(
-                    (m) => m.role !== 'viewer' && (!q.secret || m.id === q.owner || q.allowed.includes(m.id)),
+                    (m) =>
+                      m.role !== 'viewer' &&
+                      (!q.secret || m.id === q.owner || q.allowed.includes(m.id)) &&
+                      (!q.remoteId || actorIds(t, q).includes(m.id)),
                   )
                   .map((m) => (
                     <option key={m.id} value={m.id}>
@@ -235,6 +262,13 @@ export function Approval({ q, close }) {
       return show('当前申请已更新。请返回任务会话处理最新请求。')
     if (choice !== '批准' && !text.trim()) return show('请写明原因，让执行者知道如何调整。')
     const run = () => {
+      if (q.remoteId) {
+        const todo = q.todos.find((x) => x.id === requestRef.current)
+        if (!todo) return show('这项审批已更改。请刷新。')
+        taskAction(q.attentionSource || q, 'decide', { todo, decision: choice === '批准' ? 'APPROVE' : 'REJECT', text })
+        close()
+        return
+      }
       commit(() => {
         if (choice === '批准') {
           q.approved = true
@@ -278,7 +312,8 @@ export function Approval({ q, close }) {
           person(t, q.executor).name +
           ' 在「' +
           resource +
-          '」内执行本次请求。模拟操作不会产生外部变更。',
+          '」内执行本次请求。' +
+          (q.remoteId ? '批准结果将写入审批记录。' : '模拟操作不会产生外部变更。'),
         run,
         '确认批准',
       )
@@ -321,7 +356,7 @@ export function Approval({ q, close }) {
         <div className="notice">
           批准后继续执行，可在权限管理中撤销后续授权。拒绝或要求修改将阻止本次操作。
         </div>
-        {q.auth < 'A3' && (
+        {!q.remoteId && q.auth < 'A3' && (
           <label className="row">
             <input type="checkbox" checked={!once} onChange={(e) => choose(!e.target.checked)} />{' '}
             本任务内允许同一执行者对该资源重复同类操作
@@ -347,6 +382,8 @@ export function Approval({ q, close }) {
 function Action({ q, tab, change, readOnly }) {
   const { t, user, admin } = useApp(),
     [approval, show] = useState(false)
+  if (connectedTask(q) && q.status !== '草稿')
+    return <LiveAction q={q} tab={tab} change={change} readOnly={readOnly} />
   const a = currentArtifact(t, q),
     next = readySteps(q)
   const done = terminal(q),
@@ -558,7 +595,8 @@ export function TaskDetail({ q }) {
   const a = versions[0]
   const done = terminal(q),
     readOnly = viewer || q.archived
-  const canModify = !readOnly && !done && (q.owner === user.id || admin || actorIds(t, q).includes(user.id))
+  const canModify =
+    !readOnly && !done && !q.pendingTask && (q.owner === user.id || admin || actorIds(t, q).includes(user.id))
   const edit = canModify && exec(q)
   const origin = t.sessions.find((s) => s.id === q.sessionId && allowedSession(t, s))
   const pause = () =>
@@ -566,11 +604,13 @@ export function TaskDetail({ q }) {
       '暂停执行？',
       '将停止安排新步骤。已完成 ' + q.nodes.filter((n) => n.done).length + ' 项，在途的外部操作仍可能完成。',
       () =>
-        commit(() => {
-          q.paused = { status: q.status, issue: q.issue, waitReason: q.waitReason }
-          setStatus(q, '已暂停')
-          event(q, '暂停新步骤')
-        }, '暂停任务'),
+        q.remoteId
+          ? taskAction(q, 'pause')
+          : commit(() => {
+              q.paused = { status: q.status, issue: q.issue, waitReason: q.waitReason }
+              setStatus(q, '已暂停')
+              event(q, '暂停新步骤')
+            }, '暂停任务'),
       '确认暂停',
     )
   const cancel = () =>
@@ -582,12 +622,14 @@ export function TaskDetail({ q }) {
         q.nodes.length +
         ' 项。后续工作将停止，现有文件和历史保留，外部已完成的操作无法保证撤销。',
       () =>
-        commit(() => {
-          setStatus(q, '已取消')
-          if (a && verifyStates.includes(a.status)) a.status = '已取消'
-          if (q.delegation?.status === '执行中') q.delegation.status = '已取消'
-          event(q, '取消任务，保留已有记录')
-        }, '取消协作任务'),
+        q.remoteId
+          ? taskAction(q, 'cancel', { reason: '用户取消任务' })
+          : commit(() => {
+              setStatus(q, '已取消')
+              if (a && verifyStates.includes(a.status)) a.status = '已取消'
+              if (q.delegation?.status === '执行中') q.delegation.status = '已取消'
+              event(q, '取消任务，保留已有记录')
+            }, '取消协作任务'),
       '确认取消',
       true,
     )
@@ -608,7 +650,7 @@ export function TaskDetail({ q }) {
             )}
           {canModify && (
             <>
-              {q.status !== '草稿' && (
+              {q.status !== '草稿' && (!q.remoteId || ['待开始', '执行中'].includes(q.status)) && (
                 <Btn icon={SquarePen} onClick={() => openModal('task', { editId: q.id })}>
                   调整任务
                 </Btn>
@@ -623,14 +665,16 @@ export function TaskDetail({ q }) {
               </Btn>
             </>
           )}
-          {done && !viewer && (
+          {done && !viewer && !(q.remoteId && q.archived) && (
             <Btn
               icon={Archive}
               onClick={() =>
-                commit(() => {
-                  q.archived = !q.archived
-                  event(q, q.archived ? '已归档' : '取消归档')
-                }, '更新归档状态')
+                q.remoteId
+                  ? taskAction(q, 'archive')
+                  : commit(() => {
+                      q.archived = !q.archived
+                      event(q, q.archived ? '已归档' : '取消归档')
+                    }, '更新归档状态')
               }
             >
               {q.archived ? '取消归档' : '归档'}
@@ -640,6 +684,7 @@ export function TaskDetail({ q }) {
       }
     >
       <div className="stack wk-detail">
+        <SyncState q={q} />
         <div className="row wrap wk-meta">
           <Status value={q.status} />
           {q.secret && (
@@ -723,7 +768,7 @@ export function TaskDetail({ q }) {
                   ['关联对象', q.ref || '无'],
                   ['优先级', q.priority],
                   ['授权', q.auth + (q.approved ? ' · 已批准' : '')],
-                  ['环境', q.env + ' · 模拟'],
+                  ['环境', q.remoteId ? '本机 Teams 服务' : q.env + ' · 模拟'],
                   ['执行消耗', q.spent + ' / ' + q.budget + ' 点'],
                   ['策略版本', q.policy ? 'v' + q.policy.version : '初始定义'],
                   ['门禁', q.policy?.hook || '提交后验证'],
@@ -738,7 +783,9 @@ export function TaskDetail({ q }) {
                   {canModify && (
                     <>
                       <Btn onClick={() => open('交接任务')}>交接任务</Btn>
-                      {q.status === '执行中' && <Btn onClick={() => open('等待事件')}>等待事件</Btn>}
+                      {q.status === '执行中' && !q.remoteId && (
+                        <Btn onClick={() => open('等待事件')}>等待事件</Btn>
+                      )}
                       {exec(q) && !q.secret && admin && (
                         <Btn onClick={() => go('services', q.id)}>跨团队委托</Btn>
                       )}
@@ -810,9 +857,23 @@ function Evidence({ a }) {
   return (
     <>
       <h3>
-        验证证据 <span className="subtle">模拟结果</span>
+        验证证据 <span className="subtle">{a.remoteId ? '提交记录' : '模拟结果'}</span>
       </h3>
-      {a.evidence.length ? (
+      {a.remoteId ? (
+        <div className="stack">
+          {a.records.map((r, i) => (
+            <p className="subtle" key={i}>
+              {r.text}
+            </p>
+          ))}
+          <p className="subtle">
+            {a.contentError ||
+              (a.content === undefined
+                ? '正在读取提交快照…'
+                : '已读取提交快照。检查依据由提交人提供，未自动执行独立测试。')}
+          </p>
+        </div>
+      ) : a.evidence.length ? (
         <div>
           {a.evidence.map((x, i) => (
             <div key={i} className="wk-evidence">
@@ -884,13 +945,28 @@ function Verify({ q, a, edit, inline = false, quote, onChange }) {
   const valid = a.evidence.length > 0 && a.evidence.every((e) => e.ok)
   const eligible =
     edit && currentArtifact(t, q)?.id === a.id && a.status === '待复核' && q.status === '待复核'
-  const canAccept =
-    edit &&
-    currentArtifact(t, q)?.id === a.id &&
-    q.status === '待验收' &&
-    a.status === '待验收' &&
-    a.review &&
-    valid
+  const delivery = q.delivery
+  const activeDelivery = !!(q.acceptance && delivery?.artifactVersionIds.includes(a.remoteId))
+  useSnapshots(
+    activeDelivery ? t.artifacts.filter((x) => delivery.artifactVersionIds.includes(x.remoteId)) : [a],
+  )
+  const canAccept = q.remoteId
+    ? activeDelivery &&
+      q.status === '待验收' &&
+      !q.pendingTask &&
+      !q.syncError &&
+      delivery.artifactVersionIds.every((id) =>
+        t.artifacts.some(
+          (item) =>
+            item.id === id && item.content !== undefined && !item.contentError && item.status === '待验收',
+        ),
+      )
+    : edit &&
+      currentArtifact(t, q)?.id === a.id &&
+      q.status === '待验收' &&
+      a.status === '待验收' &&
+      a.review &&
+      valid
   const begin = (mode) => {
     set('')
     show('')
@@ -913,6 +989,19 @@ function Verify({ q, a, edit, inline = false, quote, onChange }) {
     }, '模拟验证')
   }
   function decide() {
+    if (q.remoteId) {
+      if (!activeDelivery || q.pendingTask || q.status !== '待验收')
+        return show('本次提交或待办已更新，请重新打开。')
+      if (modal === '确认验收' && !canAccept) return show('请先核对所有成果版本。')
+      if (modal === '驳回返工' && !text.trim()) return show('请填写具体问题与返工要求。')
+      taskAction(q, 'decide', {
+        todo: q.acceptance,
+        decision: modal === '确认验收' ? 'APPROVE' : 'REJECT',
+        text,
+      })
+      open('')
+      return
+    }
     if (currentArtifact(t, q)?.id !== a.id || !(eligible || canAccept))
       return show('当前版本或处理人已改变，请打开最新的待办。')
     if (modal === '驳回返工' && !text.trim()) return show('请填写具体问题与返工要求。')
@@ -1011,10 +1100,14 @@ function Verify({ q, a, edit, inline = false, quote, onChange }) {
         <article className="wk-paper panel">
           <div className="row subtle">
             <FileText size={18} />
-            {a.type} · {person(t, a.author).name} · 模拟交付
+            {a.type} · {person(t, a.author).name} · {a.remoteId ? '提交快照' : '模拟交付'}
           </div>
           <h2>{a.title}</h2>
-          {a.type === '代码变更' ? (
+          {a.contentError ? (
+            <p role="alert">{a.contentError}</p>
+          ) : a.binary ? (
+            <Btn onClick={() => download(a)}>下载本版文件</Btn>
+          ) : a.type === '代码变更' ? (
             <pre className="wk-code">{a.content}</pre>
           ) : (
             <div className="wk-plain">{a.content}</div>
@@ -1022,6 +1115,23 @@ function Verify({ q, a, edit, inline = false, quote, onChange }) {
         </article>
       </div>
       <div className="stack wk-facts">
+        {activeDelivery && (
+          <>
+            <h3>第 {delivery.round} 轮验收清单</h3>
+            {delivery.artifactVersionIds.map((id) => {
+              const item = t.artifacts.find((x) => x.id === id)
+              return item ? (
+                <button className="link" key={id} onClick={() => go('artifact', id)}>
+                  {item.title} · v{item.version}
+                </button>
+              ) : (
+                <p role="alert" key={id}>
+                  清单中的版本不可用
+                </p>
+              )
+            })}
+          </>
+        )}
         <Evidence a={a} />
         {eligible && (
           <>
@@ -1062,7 +1172,9 @@ function Verify({ q, a, edit, inline = false, quote, onChange }) {
             验收通过
           </Btn>
         )}
-        {(eligible || canAccept) && <Btn onClick={() => begin('驳回返工')}>驳回返工</Btn>}
+        {(eligible || canAccept || (activeDelivery && !q.pendingTask)) && (
+          <Btn onClick={() => begin('驳回返工')}>驳回返工</Btn>
+        )}
         {verifyStates.includes(q.status) && !edit && (
           <p className="subtle">
             由 {person(t, q.attentionUser || q.owner).name} 处理。当前身份可查看本次证据。
@@ -1127,12 +1239,17 @@ function Verify({ q, a, edit, inline = false, quote, onChange }) {
               ))}
             {modal === '确认验收' && (
               <div className="notice">
-                将按「{q.criteria}」验收本次提交的 {a.items?.length || 1}{' '}
+                将按「{q.criteria}」验收本次提交的{' '}
+                {delivery?.artifactVersionIds.length || a.items?.length || 1}{' '}
                 项成果。此次确认不会对外发布或改变业务系统的验收状态。
               </div>
             )}
             {modal === '驳回返工' && (
-              <div className="notice">保留本版证据和意见，重新打开最后一个交付节点。下次提交生成新版本。</div>
+              <div className="notice">
+                {q.remoteId
+                  ? '本轮清单将退回，保留版本和意见。重新提交会生成新版本。'
+                  : '保留本版证据和意见，重新打开最后一个交付节点。下次提交生成新版本。'}
+              </div>
             )}
             <Field
               label={
@@ -1273,6 +1390,14 @@ export function Artifacts() {
 }
 function download(a) {
   const link = document.createElement('a')
+  if (a.remoteId) {
+    if (a.contentError) return toast(a.contentError)
+    link.href = a.binary || URL.createObjectURL(new Blob([a.content], { type: 'text/plain;charset=utf-8' }))
+    link.download = a.title
+    link.click()
+    if (!a.binary) setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+    return
+  }
   link.href = URL.createObjectURL(
     new Blob(
       [
@@ -1296,10 +1421,11 @@ export function RecordView({ q, a }) {
     [modal, open] = useState(false),
     [to, pick] = useState('')
   const versions = t.artifacts.filter((x) => x.taskId === q.id && artifactSeries(x) === artifactSeries(a))
+  useSnapshots(versions)
   const key = t.id + ':' + user.id,
     starred = a.starred?.includes(key)
   const accepted = a.accept && a.status === '已验收'
-  const canPublish = !viewer && (user.id === q.owner || admin)
+  const canPublish = !a.remoteId && !viewer && (user.id === q.owner || admin)
   const revoke = a.status === '已验收'
   const related = !viewer && a.id === currentArtifact(t, q)?.id && verifyStates.includes(q.status)
   const options = t.rooms.filter((r) => active(r) && r.members.includes(user.id))
@@ -1349,7 +1475,7 @@ export function RecordView({ q, a }) {
             {starred ? '取消收藏' : '收藏'}
           </Btn>
           {accepted && (
-            <Btn icon={Download} onClick={() => download(a)}>
+            <Btn icon={Download} disabled={a.remoteId && a.content === undefined} onClick={() => download(a)}>
               下载
             </Btn>
           )}
@@ -1376,7 +1502,8 @@ export function RecordView({ q, a }) {
           <div className="row wrap">
             <Status value={a.status} />
             <span className="subtle">
-              v{a.version} · {a.type} · {person(t, a.author).name} · {a.updated} · 模拟成果
+              v{a.version} · {a.type} · {person(t, a.author).name} · {a.updated} ·{' '}
+              {a.remoteId ? '提交快照' : '模拟成果'}
             </span>
           </div>
           <button
@@ -1392,7 +1519,9 @@ export function RecordView({ q, a }) {
           {a.status === '已撤回' ? (
             <Empty title="该版本已撤回" description="验收记录保留，暂停分享与下载。" />
           ) : (
-            <article className="panel wk-paper wk-plain">{a.content}</article>
+            <article className="panel wk-paper wk-plain">
+              {a.contentError || a.content || (a.binary && '文件可下载查看')}
+            </article>
           )}
           {versions.length > 1 && (
             <details>
@@ -1502,7 +1631,7 @@ export function TaskPanel({ task: q, close, quote }) {
     done = terminal(q),
     belongs = admin || q.owner === user.id || actorIds(t, q).includes(user.id)
   const adminTask = (q.owner === user.id || admin) && !readonly
-  const canEdit = !readonly && belongs && !done
+  const canEdit = !readonly && belongs && !done && !q.pendingTask
   const reviewing = (q.attentionUser || q.owner) === user.id && !readonly
   const parent = t.tasks.find((x) => x.id === q.parentId && canSeeTask(x))
   const a = currentArtifact(t, q)
@@ -1525,6 +1654,11 @@ export function TaskPanel({ task: q, close, quote }) {
         done: false,
         added: true,
       }
+      if (q.remoteId) {
+        if (n.assignee === q.executor && isRoom(t, q.executor)) n.assignee = q.owner
+        queueTask(q, 'extend', { node: n, criteria: q.criteria + '；' + n.title })
+        return
+      }
       q.priorPlans = [...(q.priorPlans || []), { time: now(), nodes: structuredClone(q.nodes) }]
       const last = q.nodes.at(-1)
       if (last && !last.childId) {
@@ -1544,12 +1678,14 @@ export function TaskPanel({ task: q, close, quote }) {
       q.changeProposal = null
     })
   const pause = () =>
-    mutate('暂停后续工作', () => {
-      q.paused = { status: q.status, issue: q.issue, waitReason: q.waitReason }
-      setStatus(q, '已暂停')
-      announce(t, q, '已暂停新工作，已发出的操作仍需核对。')
-      change('graph')
-    })
+    q.remoteId
+      ? taskAction(q, 'pause')
+      : mutate('暂停后续工作', () => {
+          q.paused = { status: q.status, issue: q.issue, waitReason: q.waitReason }
+          setStatus(q, '已暂停')
+          announce(t, q, '已暂停新工作，已发出的操作仍需核对。')
+          change('graph')
+        })
   return (
     <aside className={'chat-inspector wk-sidebar' + (wide ? ' wk-expanded' : '')} aria-label="任务信息">
       <div className="wk-top">
@@ -1581,6 +1717,7 @@ export function TaskPanel({ task: q, close, quote }) {
         <Tabs items={panelTabs} value={files ? 'files' : tab} onChange={change} />
       </div>
       <div className="wk-scroll stack" ref={body}>
+        <SyncState q={q} />
         {tab === 'graph' && (
           <>
             {proposal && (
@@ -1590,7 +1727,12 @@ export function TaskPanel({ task: q, close, quote }) {
                 <p className="subtle">补充工作项并复验关联交付。其余有效记录保留，额外耗时仍需核对。</p>
                 {adminTask && (
                   <div className="row wrap">
-                    <Btn size="sm" variant="primary" onClick={applyChange}>
+                    <Btn
+                      size="sm"
+                      variant="primary"
+                      onClick={applyChange}
+                      disabled={q.remoteId && (q.pendingTask || !['待开始', '执行中'].includes(q.status))}
+                    >
                       本次加入
                     </Btn>
                     <Btn
@@ -1688,7 +1830,7 @@ export function TaskPanel({ task: q, close, quote }) {
               <h3>本次提交</h3>
               {a && (
                 <span className="subtle">
-                  {a.items?.length || 1} 项 · {a.status}
+                  {q.delivery?.artifactVersionIds.length || a.items?.length || 1} 项 · {a.status}
                 </span>
               )}
             </div>
@@ -1751,7 +1893,7 @@ export function TaskPanel({ task: q, close, quote }) {
             <h3>运行与权限</h3>
             <DataList
               items={[
-                ['执行环境', q.env + ' · 模拟'],
+                ['执行环境', q.remoteId ? '本机 Teams 服务' : q.env + ' · 模拟'],
                 ['额度', q.spent + ' / ' + q.budget + ' 点'],
                 ['操作范围', q.scope],
                 [
@@ -1767,14 +1909,20 @@ export function TaskPanel({ task: q, close, quote }) {
             {canEdit && (
               <>
                 <div className="row wrap">
-                  <Btn onClick={() => openModal('task', { editId: q.id })}>调整任务</Btn>
-                  <Btn onClick={() => open('交接任务')}>交接任务</Btn>
+                  {(!q.remoteId || ['待开始', '执行中'].includes(q.status)) && (
+                    <Btn onClick={() => openModal('task', { editId: q.id })}>调整任务</Btn>
+                  )}
+                  {(!q.remoteId || !['待验收', '待审批'].includes(q.status)) && (
+                    <Btn onClick={() => open('交接任务')}>交接任务</Btn>
+                  )}
                   {q.status === '执行中' && (
                     <Btn icon={Pause} onClick={pause}>
                       暂停
                     </Btn>
                   )}
-                  {q.status === '执行中' && <Btn onClick={() => open('等待事件')}>等待事件</Btn>}
+                  {q.status === '执行中' && !q.remoteId && (
+                    <Btn onClick={() => open('等待事件')}>等待事件</Btn>
+                  )}
                   {admin && !q.secret && exec(q) && (
                     <Btn onClick={() => go('services', q.id)}>委托专项检查</Btn>
                   )}
@@ -1786,14 +1934,16 @@ export function TaskPanel({ task: q, close, quote }) {
                           '确认结束任务？',
                           '将停止后续派工，核对在途操作。已受理的独立任务及交付记录保留。',
                           () =>
-                            mutate('停止本次任务', () => {
-                              setStatus(q, '已取消')
-                              if (a && verifyStates.includes(a.status)) {
-                                a.status = '已取消'
-                                updatePackage(t, a)
-                              }
-                              change('graph')
-                            }),
+                            q.remoteId
+                              ? taskAction(q, 'cancel', { reason: '用户取消任务' })
+                              : mutate('停止本次任务', () => {
+                                  setStatus(q, '已取消')
+                                  if (a && verifyStates.includes(a.status)) {
+                                    a.status = '已取消'
+                                    updatePackage(t, a)
+                                  }
+                                  change('graph')
+                                }),
                           '确认结束',
                           true,
                         )
@@ -1805,8 +1955,15 @@ export function TaskPanel({ task: q, close, quote }) {
                 </div>
               </>
             )}
-            {done && !viewer && (
-              <Btn icon={Archive} onClick={() => mutate('切换归档状态', () => (q.archived = !q.archived))}>
+            {done && !viewer && !(q.remoteId && q.archived) && (
+              <Btn
+                icon={Archive}
+                onClick={() =>
+                  q.remoteId
+                    ? taskAction(q, 'archive')
+                    : mutate('切换归档状态', () => (q.archived = !q.archived))
+                }
+              >
                 {q.archived ? '恢复任务' : '归档任务'}
               </Btn>
             )}

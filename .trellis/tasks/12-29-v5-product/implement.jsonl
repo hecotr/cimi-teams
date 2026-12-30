@@ -1,0 +1,7 @@
+{"file":"docs/product/Cimi_Teams_V5_联调与验收.md","reason":"All 15 modules and PR01 through PR52, tested boundaries and full blueprint link. Read the relevant rows in docs/product/Cimi_Teams_V5.0_产品设计与完整蓝图.md directly."}
+{"file":".trellis/spec/frontend/v5-service-contracts.md","reason":"Session, task and execution contracts and replay checks"}
+{"file":"prototype/cimi-teams-v5/docs/评审对照.md","reason":"UI behavior and limitations by module"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"Java checks and module boundaries"}
+{"file":".trellis/spec/frontend/index.md","reason":"React UI scope"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"Boundary ownership and error cases"}
+{"file":"docs/architecture/backend-implementation.md","reason":"Worker RPC and delivery rules"}

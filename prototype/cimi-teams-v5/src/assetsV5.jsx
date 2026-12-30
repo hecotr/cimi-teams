@@ -183,7 +183,7 @@ function MemoryEditor({ room }) {
   const manage = write && (admin || room.owner === user.id || room.createdBy === user.id)
   const chat = t.sessions.find((s) => s.target === room.id && s.kind === 'public')
   const cards = (chat?.messages || [])
-    .filter((m) => m.card?.type === 'memory' && !m.card.cancelled && !m.card.done)
+    .filter((m) => m.card?.type === 'memory' && !m.card.suggestionId && !m.card.cancelled && !m.card.done)
     .map((m) => ({
       id: m.id,
       source: chat.id,
